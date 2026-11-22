@@ -1,0 +1,20 @@
+# Maintainer: AngelOS! Kernel Team <kernel@angelos.invalid>
+# Baut das Keyring-Paket aus dem öffentlichen Repository-Schlüssel.
+# Voraussetzung: ../tools/sign-repo.sh export
+
+pkgname=angelos-keyring
+pkgver=2026.11.22
+pkgrel=1
+pkgdesc='AngelOS! Repository-Signaturschlüssel'
+arch=('any')
+url='https://angelos.invalid'
+license=('MIT')
+depends=('gnupg')
+source=('angelos-repo.asc')
+sha256sums=('SKIP')
+install=angelos-keyring.install
+
+package() {
+  install -Dm644 "${srcdir}/angelos-repo.asc" \
+    "${pkgdir}/usr/share/pacman/keyrings/angelos-repo.asc"
+}

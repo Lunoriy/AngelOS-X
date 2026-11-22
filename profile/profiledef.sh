@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034
+#
+# archiso-Profil für AngelOS! 1.0 (Auriel)
+# Erzeugt ein UEFI-bootfähiges, offline installierbares Live-System mit
+# AngelOS! Kernel 1.0 (Fable) und terminal-only Oberfläche (Hyprland + kitty + Zsh).
+
+iso_name="angelos"
+iso_label="ANGELOS_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
+iso_publisher="AngelOS! Project <https://angelos.invalid>"
+iso_application="AngelOS! 1.0 (Auriel) – Live-System"
+iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
+install_dir="arch"
+buildmodes=('iso')
+bootmodes=('uefi.systemd-boot')
+arch="x86_64"
+pacman_conf="pacman.conf"
+airootfs_image_type="squashfs"
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M' '-noappend')
+kernel_params_x86_64="loglevel=6"
+
+file_permissions=(
+  ["/etc/shadow"]="0:0:400"
+  ["/etc/gshadow"]="0:0:400"
+  ["/root"]="0:0:750"
+  ["/usr/local/bin/angel"]="0:0:755"
+  ["/usr/local/bin/angellog"]="0:0:755"
+  ["/usr/local/bin/angelboot"]="0:0:755"
+  ["/usr/local/bin/angelbootd"]="0:0:755"
+  ["/usr/local/bin/angelbg"]="0:0:755"
+  ["/usr/local/bin/angel-session"]="0:0:755"
+  ["/usr/local/bin/angel-user-setup"]="0:0:755"
+  ["/usr/local/bin/angelos-install"]="0:0:755"
+  ["/usr/local/bin/angelos-extra-packages"]="0:0:755"
+  ["/usr/local/bin/angel-vencord"]="0:0:755"
+  ["/usr/local/bin/angel-passwd"]="0:0:755"
+  ["/usr/local/bin/angelVD"]="0:0:755"
+  ["/usr/local/bin/angel-media"]="0:0:755"
+  ["/usr/local/bin/angel-bt"]="0:0:755"
+  ["/usr/local/bin/angel-net"]="0:0:755"
+  ["/usr/local/bin/angel-audio"]="0:0:755"
+  ["/usr/local/bin/angel-settings"]="0:0:755"
+  ["/usr/local/bin/angel-center"]="0:0:755"
+  ["/etc/sudoers.d/angel"]="0:0:440"
+)

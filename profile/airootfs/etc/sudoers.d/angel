@@ -1,0 +1,4 @@
+# AngelOS! Live-System: der Benutzer `angel` darf ohne Passwort
+# administrative Aufgaben ausführen. Auf installierten Systemen
+# sollte diese Datei entfernt oder durch eine Passwortabfrage ersetzt werden.
+angel ALL=(ALL:ALL) NOPASSWD: ALL

@@ -1,0 +1,15 @@
+[Unit]
+Description=AngelOS! Live-Benutzer anlegen
+DefaultDependencies=no
+After=local-fs.target
+Before=getty@tty1.service
+ConditionPathExists=!/etc/passwd.angelos-done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/angel-user-setup
+ExecStartPost=/usr/bin/touch /etc/passwd.angelos-done
+
+[Install]
+WantedBy=multi-user.target

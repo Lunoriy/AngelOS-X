@@ -1,0 +1,16 @@
+post_install() {
+  echo ">>> AngelOS! Kernel 1.0 (Fable): Initramfs wird erzeugt ..."
+  mkinitcpio -p linux-angel
+}
+
+post_upgrade() {
+  post_install
+}
+
+pre_remove() {
+  rm -f /boot/vmlinuz-linux-angel \
+        /boot/config-linux-angel \
+        /boot/System.map-linux-angel \
+        /boot/initramfs-linux-angel.img \
+        /boot/initramfs-linux-angel-fallback.img
+}

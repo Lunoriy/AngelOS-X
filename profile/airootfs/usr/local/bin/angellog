@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""AngelLog – zentrales, farbiges Log-Frontend für AngelOS!
+
+Liest das systemd-Journal (und damit auch Kernel-Meldungen) und stellt es
+mit Zeitstempel, Priorität, Quelle und Filtermöglichkeiten dar.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import shlex
+import subprocess
+import sys
+from datetime import datetime
+
+PRIORITY_NAMES = {
+    "0": "emerg",
+    "1": "alert",
+    "2": "crit",
+    "3": "err",
+    "4": "warning",
+    "5": "notice",
+    "6": "info",
+    "7": "debug",
+}
+
+PRIORITY_COLORS = {
+    "0": "\x1b[1;97;41m",
+    "1": "\x1b[1;97;41m",
+    "2": "\x1b[1;97;41m",
+    "3": "\x1b[1;31m",
+    "4": "\x1b[1;33m",
+    "5": "\x1b[36m",
+    "6": "\x1b[0m",
+    "7": "\x1b[2m",
+}
+
+RESET = "\x1b[0m"
+DIM = "\x1b[2m"
+
+
+def color_enabled(mode: bool, stream) -> bool:
+    if not mode:
+        return False
+    if os.environ.get("NO_COLOR"):
+        return False
+    return stream.isatty()
+
+
+def parse_message(value) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        try:
+            return bytes(value).decode("utf-8", errors="replace")
+        except (TypeError, ValueError):
+            return str(value)
+    return str(value)
+
+
+def entry_time(entry: dict) -> str:
+    raw = entry.get("__REALTIME_TIMESTAMP")
+    if not raw:
+        return "--:--:--.---"
+    try:
+        stamp = int(raw) / 1_000_000
+    except ValueError:
+        return "--:--:--.---"
+    return datetime.fromtimestamp(stamp).strftime("%H:%M:%S.%f")[:-3]
+
+
+def entry_priority(entry: dict) -> str:
+    value = entry.get("PRIORITY", "6")
+    if isinstance(value, int):
+        value = str(value)
+    return value if value in PRIORITY_NAMES else "6"
+
+
+def entry_source(entry: dict) -> str:
+    unit = entry.get("_SYSTEMD_UNIT") or ""
+    if unit.endswith(".service"):
+        unit = unit[: -len(".service")]
+    if unit:
+        return unit
+    for key in ("SYSLOG_IDENTIFIER", "_COMM", "SYSLOG_IDENTIFIER"):
+        value = entry.get(key)
+        if value:
+            return parse_message(value)
+    return "system"
+
+
+def is_kernel(entry: dict) -> bool:
+    return entry.get("_TRANSPORT") == "kernel" or entry.get(
+        "SYSLOG_IDENTIFIER"
+    ) == "kernel"
+
+
+def build_command(args) -> list[str]:
+    cmd = ["journalctl", "--no-pager", "--output=json"]
+    if args.lines is not None and not args.follow:
+        cmd.append(f"--lines={args.lines}")
+    elif args.follow:
+        cmd.append("--lines=40")
+    if args.boot:
+        cmd.append("--boot")
+    if args.since:
+        cmd.extend(["--since", args.since])
+    if args.until:
+        cmd.extend(["--until", args.until])
+    if args.priority:
+        cmd.extend(["--priority", args.priority])
+    for unit in args.unit or []:
+        cmd.extend(["--unit", unit])
+    if args.follow:
+        cmd.append("--follow")
+    return cmd
+
+
+def render(entry: dict, color: bool, width: int) -> str | None:
+    message = parse_message(entry.get("MESSAGE", "")).rstrip()
+    if not message:
+        return None
+
+    priority = entry_priority(entry)
+    source = entry_source(entry)
+    stamp = entry_time(entry)
+
+    if color:
+        level_color = PRIORITY_COLORS.get(priority, "")
+        level = f"{level_color}{PRIORITY_NAMES[priority].upper():<7}{RESET}"
+        source_text = f"{DIM}{source[:22]:<22}{RESET}"
+        stamp_text = f"{DIM}{stamp}{RESET}"
+    else:
+        level = f"{PRIORITY_NAMES[priority].upper():<7}"
+        source_text = f"{source[:22]:<22}"
+        stamp_text = stamp
+
+    prefix = f"{stamp_text}  {level} {source_text}  "
+    indent = " " * min(len(stamp) + 2 + 8 + 23, width - 8)
+
+    lines = message.splitlines() or [""]
+    output = [prefix + lines[0]]
+    for line in lines[1:]:
+        output.append(indent + line)
+    return "\n".join(output)
+
+
+def run(args) -> int:
+    color = color_enabled(not args.no_color, sys.stdout)
+    width = shutil.get_terminal_size((120, 24)).columns
+    command = build_command(args)
+
+    if args.verbose:
+        print(f"{DIM}» {shlex.join(command)}{RESET}", file=sys.stderr)
+
+    try:
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+    except FileNotFoundError:
+        print("angellog: journalctl nicht gefunden.", file=sys.stderr)
+        return 1
+
+    assert process.stdout is not None
+    shown = 0
+    try:
+        for line in process.stdout:
+            if args.json:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                continue
+
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            if args.source == "kernel" and not is_kernel(entry):
+                continue
+            if args.source == "system" and is_kernel(entry):
+                continue
+            if args.grep:
+                haystack = parse_message(entry.get("MESSAGE", "")).lower()
+                if args.grep.lower() not in haystack:
+                    continue
+
+            rendered = render(entry, color, width)
+            if rendered is None:
+                continue
+            print(rendered, flush=True)
+            shown += 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+    stderr = process.stderr.read() if process.stderr else ""
+    if process.returncode not in (0, -15) and stderr:
+        print(stderr.strip(), file=sys.stderr)
+        return 1
+    if shown == 0 and not args.json:
+        print(f"{DIM}Keine passenden Meldungen.{RESET}", file=sys.stderr)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="angellog",
+        description="AngelLog – farbiges Live-Logging für AngelOS!",
+        epilog="Beispiele: angellog -f  ·  angellog -p err -b  ·  angellog -u NetworkManager",
+    )
+    parser.add_argument("-f", "--follow", action="store_true", help="live mitlesen")
+    parser.add_argument(
+        "-n", "--lines", type=int, default=30, help="Anzahl Zeilen (Standard: 30)"
+    )
+    parser.add_argument(
+        "-p",
+        "--priority",
+        help="Mindestpriorität: emerg|alert|crit|err|warning|notice|info|debug oder 0-7",
+    )
+    parser.add_argument("-u", "--unit", action="append", help="Systemd-Unit filtern")
+    parser.add_argument("-b", "--boot", action="store_true", help="nur aktueller Boot")
+    parser.add_argument("-s", "--since", help="ab Zeitpunkt (journalctl-Syntax)")
+    parser.add_argument("--until", help="bis Zeitpunkt (journalctl-Syntax)")
+    parser.add_argument(
+        "--source",
+        choices=["all", "kernel", "system"],
+        default="all",
+        help="Kernel- oder Systemmeldungen",
+    )
+    parser.add_argument("-g", "--grep", help="Textsuche in der Meldung")
+    parser.add_argument("--json", action="store_true", help="Roh-JSON ausgeben")
+    parser.add_argument("--no-color", action="store_true", help="ohne Farben")
+    parser.add_argument("-v", "--verbose", action="store_true", help="journalctl-Aufruf zeigen")
+    args = parser.parse_args()
+
+    if args.priority and args.priority not in PRIORITY_NAMES:
+        if args.priority not in PRIORITY_NAMES.values():
+            parser.error("unbekannte Priorität: %s" % args.priority)
+
+    return run(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# AngelOS! – legt den Live-Benutzer `angel` an (idempotent).
+set -euo pipefail
+
+if id angel >/dev/null 2>&1; then
+  exit 0
+fi
+
+useradd --create-home --groups wheel --shell /bin/zsh angel
+passwd --delete angel >/dev/null
+
+if [[ -d /etc/skel ]]; then
+  cp -aT /etc/skel /home/angel
+fi
+chown -R angel:angel /home/angel
+
+echo "AngelOS!: Benutzer 'angel' angelegt."

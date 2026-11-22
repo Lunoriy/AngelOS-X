@@ -1,0 +1,12 @@
+# AngelOS! – Release-Identität
+# Diese Datei ist die einzige Quelle für Version, Codename und Release-Kanal.
+ANGELOS_NAME="AngelOS!"
+ANGELOS_VERSION="1.0"
+ANGELOS_CODENAME="Auriel"
+ANGELOS_CHANNEL="stable"
+ANGELOS_KERNEL="fable"
+ANGELOS_KERNEL_PACKAGE="linux-angel"
+ANGELOS_KERNEL_CODENAME="Fable"
+ANGELOS_KERNEL_VERSION="1.0"
+ANGELOS_KERNEL_LOCALVERSION="-fable1"
+ANGELOS_BASE="arch"

@@ -1,0 +1,79 @@
+# Installiertes AngelOS! – Pakete für das Zielsystem
+# (pacstrap; alle Pakete und Abhängigkeiten liegen im lokalen [angelos-local]-
+#  Repository auf der ISO. Der Installer benötigt kein bestehendes System und
+#  kein Netzwerk.)
+
+base
+linux-angel
+linux-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+
+# Werkzeuge und System
+sudo
+polkit
+networkmanager
+efibootmgr
+dosfstools
+e2fsprogs
+btrfs-progs
+cryptsetup
+libpwquality
+xdg-utils
+curl
+procps-ng
+psmisc
+pciutils
+usbutils
+lm_sensors
+iproute2
+jq
+git
+less
+nano
+python
+
+# AngelShell
+zsh
+zsh-completions
+zsh-autosuggestions
+zsh-syntax-highlighting
+fzf
+btop
+fastfetch
+eza
+
+# AngelTerminal UI
+hyprland
+hyprlock
+xdg-desktop-portal-hyprland
+kitty
+hyprpaper
+mpv
+
+# AngelVD – libVLC-Engine und Plugins
+libvlc
+vlc-plugins-base
+vlc-plugins-extra
+vlc-plugins-video-output
+vlc-plugin-pulse
+
+# Netzwerk, Bluetooth & Audio
+bluez
+bluez-utils
+pipewire
+pipewire-pulse
+wireplumber
+alsa-utils
+alsa-ucm-conf
+sof-firmware
+
+# Portale für Desktop-Apps
+xdg-desktop-portal
+
+# Schriften
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji
+fontconfig

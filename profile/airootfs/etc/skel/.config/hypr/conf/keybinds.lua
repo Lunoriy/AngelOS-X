@@ -1,0 +1,80 @@
+-- AngelOS! – globale Tastenkürzel
+-- Terminal-first: SUPER + Return öffnet ein Terminal, SUPER + D das Dashboard.
+
+local mod = "SUPER"
+local term = "kitty"
+
+-- Terminal und Sitzung
+hl.bind(mod .. " + Return", hl.dsp.exec_cmd(term))
+hl.bind(mod .. " + SHIFT + Return", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Shell'"))
+hl.bind(mod .. " + Q", hl.dsp.window.close())
+hl.bind(mod .. " + M", hl.dsp.exit())
+hl.bind(mod .. " + R", hl.dsp.reload_config())
+hl.bind(mod .. " + L", hl.dsp.exec_cmd("hyprlock"))
+
+-- AngelOS!-Werkzeuge
+hl.bind(mod .. " + D", hl.dsp.exec_cmd(term .. " --class angel-dashboard --title 'AngelOS! Monitor' -e angel monitor"))
+hl.bind(mod .. " + SHIFT + L", hl.dsp.exec_cmd(term .. " --title 'AngelLog' -e angel logs -f"))
+hl.bind(mod .. " + B", hl.dsp.exec_cmd("angelbg next"))
+hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Hintergründe' -e angelbg status"))
+
+-- Preset-Apps: Kontrollzentrum und die fünf Terminal-Werkzeuge
+hl.bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Kontrollzentrum' -e angel center"))
+hl.bind(mod .. " + ALT + M", hl.dsp.exec_cmd(term .. " --title 'AngelPlayer' -e angel media"))
+hl.bind(mod .. " + ALT + B", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Bluetooth' -e angel bt"))
+hl.bind(mod .. " + ALT + N", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Netzwerk' -e angel net"))
+hl.bind(mod .. " + ALT + A", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Audio' -e angel audio"))
+hl.bind(mod .. " + ALT + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Einstellungen' -e angel settings"))
+
+-- Desktop-Apps im Preset (transparent über conf/rules.lua)
+hl.bind(mod .. " + ALT + F", hl.dsp.exec_cmd("firefox"))
+hl.bind(mod .. " + ALT + D", hl.dsp.exec_cmd("discord"))
+hl.bind(mod .. " + ALT + T", hl.dsp.exec_cmd("telegram-desktop"))
+
+-- Fenster
+hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ action = "toggle" }))
+hl.bind(mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(mod .. " + P", hl.dsp.window.pseudo())
+hl.bind(mod .. " + J", hl.dsp.layout("togglesplit"))
+hl.bind(mod .. " + Tab", hl.dsp.window.cycle_next())
+hl.bind(mod .. " + SHIFT + Tab", hl.dsp.window.cycle_next({ next = false }))
+hl.bind(mod .. " + S", hl.dsp.workspace.toggle_special("angel"))
+hl.bind(mod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:angel" }))
+
+-- Fokus
+hl.bind(mod .. " + left", hl.dsp.focus({ direction = "left" }))
+hl.bind(mod .. " + right", hl.dsp.focus({ direction = "right" }))
+hl.bind(mod .. " + up", hl.dsp.focus({ direction = "up" }))
+hl.bind(mod .. " + down", hl.dsp.focus({ direction = "down" }))
+
+-- Fenster verschieben
+hl.bind(mod .. " + SHIFT + left", hl.dsp.window.move({ direction = "left" }))
+hl.bind(mod .. " + SHIFT + right", hl.dsp.window.move({ direction = "right" }))
+hl.bind(mod .. " + SHIFT + up", hl.dsp.window.move({ direction = "up" }))
+hl.bind(mod .. " + SHIFT + down", hl.dsp.window.move({ direction = "down" }))
+
+-- Fenster skalieren
+hl.bind(mod .. " + CTRL + left", hl.dsp.window.resize({ x = -40, y = 0, relative = true }))
+hl.bind(mod .. " + CTRL + right", hl.dsp.window.resize({ x = 40, y = 0, relative = true }))
+hl.bind(mod .. " + CTRL + up", hl.dsp.window.resize({ x = 0, y = -40, relative = true }))
+hl.bind(mod .. " + CTRL + down", hl.dsp.window.resize({ x = 0, y = 40, relative = true }))
+
+-- Workspaces
+for i = 1, 10 do
+  local key = i % 10
+  hl.bind(mod .. " + " .. key, hl.dsp.focus({ workspace = i }))
+  hl.bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
+end
+
+hl.bind(mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
+hl.bind(mod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
+
+-- Maus
+hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
+hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
+
+-- Lautstärke und Helligkeit
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true, repeating = true })
+hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true, repeating = true })

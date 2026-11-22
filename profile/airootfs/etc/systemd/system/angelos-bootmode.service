@@ -1,0 +1,14 @@
+[Unit]
+Description=AngelOS! Boot-Modus auswerten
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target angelbootd.service
+ConditionKernelCommandLine=|angelos.boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/angelboot mode apply
+
+[Install]
+WantedBy=sysinit.target

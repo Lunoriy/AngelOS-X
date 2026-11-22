@@ -1,0 +1,8 @@
+# AngelOS! – globale Zsh-Umgebung (wird für jede Shell gelesen)
+export PATH="/usr/local/bin:/usr/local/sbin:${PATH}"
+export LANG="${LANG:-C.UTF-8}"
+export EDITOR="${EDITOR:-nano}"
+export VISUAL="${VISUAL:-$EDITOR}"
+export PAGER="${PAGER:-less}"
+export LESS="-R -F -X"
+export ANGELOS_SHELL=1

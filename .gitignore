@@ -1,0 +1,20 @@
+# Build-Artefakte
+/build/
+/out/
+/work/
+/kernel/src/
+/kernel/pkg/
+/kernel/*.pkg.tar.zst
+/profile/repo/
+/profile/airootfs/usr/share/angelos/repo/
+/profile/pacman.conf
+/profile/airootfs/usr/local/bin/angelbootd
+/profile/airootfs/usr/share/angelos/splash/*/logo.rgba
+/profile/airootfs/usr/share/angelos/splash/*/banner.rgba
+
+# Signierung: privater Schlüssel bleibt in build/, Keyring-Kopie in keyring/
+/keyring/angelos-repo.asc
+
+# Python
+__pycache__/
+*.pyc

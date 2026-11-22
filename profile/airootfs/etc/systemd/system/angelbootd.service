@@ -1,0 +1,18 @@
+[Unit]
+Description=AngelBoot – transparentes Logo-Overlay über der Kernel-Konsole
+Documentation=man:angelbootd(8)
+DefaultDependencies=no
+After=systemd-udev-trigger.service angelos-bootmode.service
+Before=sysinit.target
+ConditionPathExists=/dev/dri
+ConditionPathExists=/etc/angelos/boot.conf
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/angelbootd --config /etc/angelos/boot.conf
+Restart=no
+TimeoutStopSec=2
+SuccessExitStatus=0 3
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,9 @@
+ALL_config="/etc/mkinitcpio.conf"
+ALL_kver="/boot/vmlinuz-linux-angel"
+# AngelOS! Kernel 1.0 (Fable)
+
+PRESETS=('default' 'fallback')
+
+default_image="/boot/initramfs-linux-angel.img"
+fallback_image="/boot/initramfs-linux-angel-fallback.img"
+fallback_options="-S autodetect"

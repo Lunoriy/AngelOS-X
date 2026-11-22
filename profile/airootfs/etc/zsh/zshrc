@@ -1,0 +1,63 @@
+# ============================================================================
+#  AngelShell – globale interaktive Zsh-Konfiguration für AngelOS!
+#  Module liegen unter /usr/share/angelos/shell/*.zsh
+#  Standard-Look: das mitgelieferte Preset (schwarz/weiß, transparent).
+# ============================================================================
+
+[[ -o interactive ]] || return 0
+
+[[ -r /etc/angelos/release ]] && source /etc/angelos/release
+
+# --- Konfiguration (System -> Benutzer) ------------------------------------
+typeset -gA ANGEL_CFG
+typeset -gA ANGEL_THEME
+
+_angel_cfg_read() {
+  local file=$1 key val
+  [[ -r $file ]] || return 0
+  while IFS='=' read -r key val; do
+    [[ -z $key || $key == \#* ]] && continue
+    val=${val%$'\r'}
+    val=${val#\"}
+    val=${val%\"}
+    ANGEL_CFG[$key]=$val
+  done < "$file"
+}
+
+_angel_cfg_read /etc/angelos/terminal.conf
+_angel_cfg_read /etc/angelos/boot.conf
+_angel_cfg_read "$HOME/.config/angelos/settings.conf"
+
+# Preset-Schalter (Icons / fastfetch); können per Umgebung überschrieben werden.
+export ANGELOS_ICONS=${ANGELOS_ICONS:-${ANGEL_CFG[PRESET_ICONS]:-1}}
+
+# --- Theme einlesen --------------------------------------------------------
+_angel_theme_read() {
+  local name=${ANGEL_CFG[THEME]:-preset}
+  local file="/usr/share/angelos/themes/${name}/theme.conf"
+  [[ -r $file ]] || file=/usr/share/angelos/themes/preset/theme.conf
+  ANGEL_THEME=()
+  local key val
+  [[ -r $file ]] || return 0
+  while IFS='=' read -r key val; do
+    [[ -z $key || $key == \#* ]] && continue
+    val=${val%$'\r'}
+    val=${val#\"}
+    val=${val%\"}
+    ANGEL_THEME[$key]=$val
+  done < "$file"
+}
+_angel_theme_read
+export ANGEL_THEME_NAME=${ANGEL_CFG[THEME]:-preset}
+
+# --- Module ----------------------------------------------------------------
+for _angel_module in themes profiles icons prompt plugins aliases history keys guard banner; do
+  [[ -r /usr/share/angelos/shell/${_angel_module}.zsh ]] && \
+    source /usr/share/angelos/shell/${_angel_module}.zsh
+done
+unset _angel_module
+
+# --- Grundverhalten --------------------------------------------------------
+setopt AUTO_CD AUTO_PUSHD PUSHD_IGNORE_DUPS INTERACTIVE_COMMENTS
+setopt NO_BEEP NO_FLOW_CONTROL
+setopt PROMPT_SUBST

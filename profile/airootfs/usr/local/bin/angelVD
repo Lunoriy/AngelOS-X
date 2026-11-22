@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""AngelOS!-Starter – lädt AngelVD aus der gemeinsamen TUI."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("ANGELOS_TUI_DIR", "/usr/share/angelos/tui"))
+from angelvd import main  # noqa: E402
+
+raise SystemExit(main())

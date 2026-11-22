@@ -1,0 +1,13 @@
+NAME="AngelOS!"
+PRETTY_NAME="AngelOS! 1.0 (Auriel)"
+ID=angelos
+ID_LIKE=arch
+BUILD_ID=rolling
+VERSION_ID=1.0
+VERSION="1.0 (Auriel)"
+VERSION_CODENAME=auriel
+ANSI_COLOR="38;2;185;140;255"
+HOME_URL="https://angelos.invalid/"
+SUPPORT_URL="https://angelos.invalid/support"
+BUG_REPORT_URL="https://angelos.invalid/bugs"
+LOGO=angelos

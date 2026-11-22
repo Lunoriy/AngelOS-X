@@ -1,0 +1,151 @@
+# Maintainer: AngelOS! Kernel Team <kernel@angelos.invalid>
+#
+# AngelOS! Kernel 1.0 – Codename Fable
+# Basis: offizielles Arch-Linux-`linux`-Kernelpaket und dessen Konfiguration
+#        (`/boot/config-linux`) plus AngelOS!-Konfigurationsfragment.
+#        Das Paket ersetzt das Arch-Paket `linux` im ISO und im Zielsystem.
+#
+# Bauen:  make kernel
+# ISO:    make iso   (baut Kernel, Offline-Repository und ISO)
+#
+# Das Paket heißt linux-angel, stellt `linux` bereit und steht mit dem
+# offiziellen `linux`-Paket in Konflikt, damit nie zwei Kernel parallel
+# installiert werden.
+
+pkgbase=linux-angel
+pkgname=("${pkgbase}")
+pkgver=7.3.5
+pkgrel=1
+pkgdesc='AngelOS! Kernel 1.0 (Fable) – Linux 7.3.5, terminal-optimiert'
+arch=('x86_64')
+url='https://angelos.invalid/kernel'
+license=('GPL-2.0-only')
+makedepends=('bc' 'bison' 'cpio' 'flex' 'gettext' 'git' 'kmod' 'libelf' 'pahole'
+             'perl' 'python' 'tar' 'xz' 'zstd')
+depends=('coreutils' 'kmod' 'mkinitcpio' 'linux-firmware')
+provides=("linux=${pkgver}")
+conflicts=('linux')
+options=('!strip')
+install=linux-angel.install
+
+source=("https://cdn.kernel.org/pub/linux/kernel/v${pkgver%%.*}.x/linux-${pkgver}.tar.xz"
+        'angelos.fragment'
+        'linux-angel.preset'
+        '0001-angelos-boot-announcement.patch')
+# Quelle am 22.11.2026 gegen cdn.kernel.org/sha256sums.asc geprüft; der Patch
+# wurde zusätzlich mit `patch --dry-run` gegen Linux 7.3.5 getestet.
+sha256sums=('8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990'
+            'SKIP'
+            'SKIP'
+            'd686d6df119de8e6b2b8b37897a7af82cb68a1090aab150954cb07fedcfb44fb')
+
+prepare() {
+  cd "linux-${pkgver}"
+
+  # Die offizielle Arch-Konfiguration ist die Basis. Sie wird beim Build aus
+  # dem installierten Paket `linux` gelesen; alternativ kann eine geprüfte
+  # arch.config neben diesem PKGBUILD liegen.
+  local base_config=""
+  if [[ -r /boot/config-linux ]]; then
+    base_config=/boot/config-linux
+  elif [[ -r "${startdir}/arch.config" ]]; then
+    base_config="${startdir}/arch.config"
+  fi
+  if [[ -z $base_config ]]; then
+    printf 'FEHLER: /boot/config-linux fehlt. Installiere das Arch-Paket linux\n' >&2
+    printf '        oder lege eine geprüfte arch.config neben das PKGBUILD.\n' >&2
+    exit 1
+  fi
+  cp "$base_config" .config
+
+  # AngelOS!-Anpassungen über die Arch-Konfiguration legen. Unbekannte oder
+  # nicht verfügbare Optionen werden von olddefconfig auf die Arch-Vorgabe
+  # zurückgeführt.
+  cp "${srcdir}/angelos.fragment" .
+  scripts/kconfig/merge_config.sh -m .config angelos.fragment >/dev/null
+  make olddefconfig
+
+  # Eingetragene Kernel-Patches in lexikografischer Reihenfolge anwenden.
+  local _patch
+  while IFS= read -r -d '' _patch; do
+    [[ -f $_patch ]] || continue
+    patch -Np1 -i "$_patch"
+  done < <(find "${srcdir}" -maxdepth 2 -type f -name '*.patch' -print0 | sort -z)
+}
+
+build() {
+  cd "linux-${pkgver}"
+  make -j"$(nproc)" bzImage modules
+
+  # AngelOS!-Identitätsmodul gegen den frisch gebauten Baum.
+  install -d "${srcdir}/angelos_ident"
+  cp -a "${startdir}/modules/angelos_ident/." "${srcdir}/angelos_ident/"
+  make M="${srcdir}/angelos_ident" modules
+}
+
+package() {
+  cd "linux-${pkgver}"
+
+  local _kver
+  _kver=$(make -s kernelrelease)
+
+  install -Dm644 arch/x86/boot/bzImage "${pkgdir}/boot/vmlinuz-${pkgbase}"
+  install -Dm644 .config "${pkgdir}/boot/config-${pkgbase}"
+  install -Dm644 System.map "${pkgdir}/boot/System.map-${pkgbase}"
+
+  make INSTALL_MOD_PATH="${pkgdir}/usr" INSTALL_MOD_STRIP=1 modules_install
+  install -Dm644 arch/x86/boot/bzImage \
+    "${pkgdir}/usr/lib/modules/${_kver}/vmlinuz"
+  # archiso/mkinitcpio erkennen den Paketnamen des Kernels über diese Datei.
+  install -Dm644 /dev/stdin \
+    "${pkgdir}/usr/lib/modules/${_kver}/pkgbase" <<EOF
+${pkgbase}
+EOF
+
+  install -Dm644 "${srcdir}/linux-angel.preset" \
+    "${pkgdir}/etc/mkinitcpio.d/${pkgbase}.preset"
+  install -Dm644 "${srcdir}/angelos.fragment" \
+    "${pkgdir}/usr/share/angelos/kernel/angelos.fragment"
+
+  # Eigene Module (angelos_ident) und Patch-Serie ausliefern.
+  install -Dm644 "${srcdir}/angelos_ident/angelos_ident.ko" \
+    "${pkgdir}/usr/lib/modules/${_kver}/updates/angelos/angelos_ident.ko"
+  local _patch_src
+  _patch_src=$(find "${srcdir}" -maxdepth 2 -type f \
+    -name '0001-angelos-boot-announcement.patch' -print -quit)
+  [[ -n $_patch_src ]] || {
+    printf 'FEHLER: Boot-Ankündigungspatch fehlt im Quellverzeichnis.\n' >&2
+    exit 1
+  }
+  install -Dm644 "$_patch_src" \
+    "${pkgdir}/usr/share/angelos/kernel/patches/0001-angelos-boot-announcement.patch"
+
+  # Identitätsmodul beim Booten laden; /dev/angelos und
+  # /sys/kernel/angelos/identity stehen damit sofort bereit.
+  install -Dm644 /dev/stdin \
+    "${pkgdir}/usr/lib/modules-load.d/angelos-ident.conf" <<'EOF'
+angelos_ident
+EOF
+
+  # Kernel-Identität für `angel status` / `angel doctor`.
+  # Bei einem Build aus einem Clean-Chroot kann ../VERSION fehlen; dann wird
+  # die Identität aus dem Paket selbst bereitgestellt.
+  if [[ -r ${startdir}/../VERSION ]]; then
+    install -Dm644 "${startdir}/../VERSION" \
+      "${pkgdir}/usr/share/angelos/VERSION"
+  else
+    install -Dm644 /dev/stdin "${pkgdir}/usr/share/angelos/VERSION" <<'EOF'
+ANGELOS_NAME="AngelOS!"
+ANGELOS_VERSION="1.0"
+ANGELOS_CODENAME="Auriel"
+ANGELOS_KERNEL="fable"
+ANGELOS_KERNEL_PACKAGE="linux-angel"
+ANGELOS_KERNEL_CODENAME="Fable"
+ANGELOS_KERNEL_VERSION="1.0"
+ANGELOS_KERNEL_LOCALVERSION="-fable1"
+EOF
+  fi
+
+  # Module dependency metadata for the initramfs and module loading.
+  depmod -b "${pkgdir}/usr" "${_kver}"
+}

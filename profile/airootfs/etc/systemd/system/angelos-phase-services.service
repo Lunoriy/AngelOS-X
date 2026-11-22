@@ -1,0 +1,13 @@
+[Unit]
+Description=AngelBoot-Phase: Dienste
+DefaultDependencies=no
+After=multi-user.target
+Before=graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/angelboot phase services "Dienste"
+
+[Install]
+WantedBy=multi-user.target

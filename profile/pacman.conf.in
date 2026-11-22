@@ -1,0 +1,26 @@
+#
+# pacman.conf für den AngelOS!-ISO-Build.
+# @ANGELOS_REPO@ wird von build.sh durch den absoluten Pfad zu profile/repo
+# ersetzt. Dort liegt das vollständige Offline-Repository inklusive linux-angel.
+#
+[options]
+HoldPkg     = pacman glibc
+# Der Stock-Kernel darf nie neben linux-angel installiert werden.
+IgnorePkg   = linux
+Architecture = auto
+Color
+ILoveCandy
+CheckSpace
+ParallelDownloads = 10
+SigLevel    = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+[angelos]
+SigLevel = Optional TrustAll
+Server = file://@ANGELOS_REPO@
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
