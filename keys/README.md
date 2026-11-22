@@ -1,21 +1,21 @@
-# Repository-Schlüssel
+# Repository key
 
-Hier liegt ausschließlich der **öffentliche** Signaturschlüssel:
+This directory contains only the **public** signing key:
 
 ```
-keys/angelos-repo.asc     Ed25519, Armor, von `tools/sign-repo.sh export`
+keys/angelos-repo.asc     Ed25519, armored, from `tools/sign-repo.sh export`
 ```
 
-Erzeugen und exportieren:
+Create and export it:
 
 ```bash
 make keys
 ```
 
-Der private Schlüssel liegt unter `build/gnupg/` (gitignored) und darf niemals
-committet werden. Für einen produktiven Buildserver den Schlüssel mit
-Passphrase schützen und `GNUPGHOME` außerhalb des Repositories setzen.
+The private key is stored under `build/gnupg/` (gitignored) and must never be
+committed. For a production build server, protect the key with a passphrase and
+set `GNUPGHOME` outside the repository.
 
-Der Schlüssel wird über `keyring/` als `angelos-keyring`-Paket verteilt und
-vom Installer in die pacman-Keyrings des Zielsystems importiert. Details:
+The key is distributed through `keyring/` as the `angelos-keyring` package and
+imported by the installer into the target system's pacman keyrings. Details:
 `keyring/README.md`.

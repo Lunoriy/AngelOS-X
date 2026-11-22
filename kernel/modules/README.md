@@ -1,24 +1,23 @@
-# AngelOS! Kernel 1.0 (Fable) – Module
+# AngelOS! Kernel 1.0 (Fable) — Modules
 
-Diese Module sind fester Bestandteil des Pakets `linux-angel` und werden mit
-`make kernel` gegen den frisch gebauten Kernel gebaut. Das Modul
-`angelos_ident` wird über `/usr/lib/modules-load.d/angelos-ident.conf` beim
-Boot geladen.
+These modules are a permanent part of the `linux-angel` package and are built
+against the freshly built kernel by `make kernel`. The `angelos_ident` module is
+loaded at boot through `/usr/lib/modules-load.d/angelos-ident.conf`.
 
-Eigene Module liegen unter `kernel/modules/<name>/` und werden vom PKGBUILD
-mit dem Kernel gebaut und nach `/usr/lib/modules/<kver>/updates/angelos/`
-installiert. Sie bleiben damit unabhängig von `linux-firmware` und werden bei
-`mkinitcpio` berücksichtigt.
+Custom modules live under `kernel/modules/<name>/` and are built with the kernel
+by the PKGBUILD and installed to
+`/usr/lib/modules/<kver>/updates/angelos/`. They therefore remain independent
+of `linux-firmware` and are considered by `mkinitcpio`.
 
 ## angelos_ident
 
-Referenzmodul und Identitätsquelle:
+Reference module and identity source:
 
 - `/dev/angelos` (read-only): `AngelOS! Kernel 1.0 (Fable) - 7.3.5-fable1`
-- `/sys/kernel/angelos/identity`: dieselbe Zeile
-- `dmesg | grep angelos_ident` zeigt die Identität beim Laden
+- `/sys/kernel/angelos/identity`: the same line
+- `dmesg | grep angelos_ident` shows the identity when loading
 
-Bauen gegen den laufenden Kernel:
+Build against the running kernel:
 
 ```bash
 make -C kernel/modules/angelos_ident
@@ -27,8 +26,9 @@ cat /dev/angelos
 sudo rmmod angelos_ident
 ```
 
-DKMS: `dkms.conf` liegt bei; für eine Installation über DKMS das Verzeichnis
-nach `/usr/src/angelos_ident-1.0/` kopieren und `dkms install` ausführen.
+DKMS: `dkms.conf` is included; to install through DKMS, copy the directory to
+`/usr/src/angelos_ident-1.0/` and run `dkms install`.
 
-Neue Module: eigenes Unterverzeichnis mit `Kbuild` und Quellen anlegen und in
-`kernel/PKGBUILD` in `build()`/`package()` ergänzen (Muster `angelos_ident`).
+New modules: create a dedicated subdirectory with a `Kbuild` file and sources,
+then add it to `build()`/`package()` in `kernel/PKGBUILD` (follow the
+`angelos_ident` pattern).

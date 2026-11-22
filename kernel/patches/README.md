@@ -1,42 +1,41 @@
-# AngelOS! Kernel 1.0 (Fable) – Patches
+# AngelOS! Kernel 1.0 (Fable) — Patches
 
-Patches sind Bestandteil des Pakets `linux-angel` und werden bei `make kernel`
-auf den Linux-Quellbaum angewendet. Zusammen mit der Arch-Konfiguration und dem
-Fragment `angelos.fragment` bilden sie den AngelOS!-Kernel.
+Patches are part of the `linux-angel` package and are applied to the Linux
+source tree during `make kernel`. Together with the Arch configuration and the
+`angelos.fragment` fragment, they form the AngelOS! kernel.
 
-Der aktive Boot-Ankündigungspatch liegt als
-`../0001-angelos-boot-announcement.patch` direkt neben dem `PKGBUILD`. Das ist
-nötig, weil `makepkg` lokale `source=()`-Dateien im PKGBUILD-Verzeichnis
-erwartet. Der `prepare()`-Schritt durchsucht zusätzlich dieses `patches/`-
-Verzeichnis nach weiteren `*.patch`-Dateien; jede dort abgelegte Datei muss
-ebenfalls in `source=()` und `sha256sums=()` eingetragen werden.
+The active boot announcement patch is stored as
+`../0001-angelos-boot-announcement.patch` directly next to the `PKGBUILD`. This
+is necessary because `makepkg` expects local `source=()` files in the PKGBUILD
+directory. The `prepare()` step also searches this `patches/` directory for
+additional `*.patch` files; every file placed there must also be listed in
+`source=()` and `sha256sums=()`.
 
-Patches werden in lexikografischer Reihenfolge auf den Linux-7.3.5-Quellbaum
-angewendet (`prepare()` in `../PKGBUILD`).
+Patches are applied to the Linux 7.3.5 source tree in lexicographic order
+(`prepare()` in `../PKGBUILD`).
 
-Konvention:
+Convention:
 
-- `NNNN-kurzbeschreibung.patch` – z. B. `0001-angelos-boot-announcement.patch`
-- Erzeugt mit `diff -Naur` oder `git format-patch`, anwendbar mit `patch -p1`.
-- Nur Änderungen am Kernelbaum; reine Konfiguration gehört in
+- `NNNN-short-description.patch` — for example `0001-angelos-boot-announcement.patch`
+- Created with `diff -Naur` or `git format-patch`, applicable with `patch -p1`.
+- Changes to the kernel tree only; pure configuration belongs in
   `../angelos.fragment`.
 
-## Aktiv
+## Active
 
-| Patch | Wirkung |
+| Patch | Effect |
 | --- | --- |
-| `0001-angelos-boot-announcement.patch` | Gibt direkt nach `linux_banner` die Zeile `AngelOS! Kernel 1.0 (Fable)` im Kernel-Log aus (`dmesg`, Boot-Konsole) |
+| `0001-angelos-boot-announcement.patch` | Prints the line `AngelOS! Kernel 1.0 (Fable)` in the kernel log immediately after `linux_banner` (`dmesg`, boot console) |
 
-Der Patch wurde gegen `init/main.c` aus Linux 7.3.5 erzeugt und geprüft:
+The patch was created and verified against `init/main.c` from Linux 7.3.5:
 
 ```bash
-make check-patches     # lädt init/main.c v7.3.5 und testet patch --dry-run
+make check-patches     # downloads init/main.c v7.3.5 and tests patch --dry-run
 ```
 
-## Eigene Patches hinzufügen
+## Adding custom patches
 
-1. Patch gegen den exakten `pkgver`-Baum erzeugen.
-2. Datei neben dem `PKGBUILD` oder in diesem Verzeichnis ablegen und in
-   `source=()` sowie `sha256sums=()` des PKGBUILD eintragen (oder `'SKIP'`
-   verwenden).
-3. `make check-patches` ausführen.
+1. Create the patch against the exact `pkgver` tree.
+2. Place the file next to the `PKGBUILD` or in this directory and add it to
+   `source=()` and `sha256sums=()` in the PKGBUILD (or use `'SKIP'`).
+3. Run `make check-patches`.

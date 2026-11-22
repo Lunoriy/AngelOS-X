@@ -1,58 +1,57 @@
-# AngelOS Preset – fest eingebaut
+# AngelOS Preset — built in
 
-Das mitgelieferte Preset ist der Standard-Look von AngelOS!: **schwarz/weiß,
-transparent, video-tauglich**. Es besteht aus fastfetch, dem btop-Theme und dem
-Zsh-Prompt mit Nerd-Font-Icons. Alle Dateien liegen zusätzlich unter
-`/usr/share/angelos/preset` und werden beim Anlegen eines Benutzers aus
-`/etc/skel` übernommen.
+The bundled preset is the default look of AngelOS!: **black/white,
+transparent, video-friendly**. It consists of fastfetch, the btop theme, and the
+Zsh prompt with Nerd Font icons. All files are also available under
+`/usr/share/angelos/preset` and are copied from `/etc/skel` when a user is
+created.
 
-## Was beim ersten Login aktiv ist
+## What is active at first login
 
-| Ort | Inhalt |
+| Location | Content |
 | --- | --- |
-| `~/.config/fastfetch/` | Text-Logo, Bild-Logo, drei Konfigurationen |
-| `~/.config/btop/` | Theme `angelos`, transparenter Hintergrund |
-| `/usr/share/angelos/preset/zsh/` | Referenz-Prompt (der System-Prompt ist eingebaut) |
-| `/usr/share/angelos/preset/ICONS.md` | vollständige Icon-Tabelle |
+| `~/.config/fastfetch/` | text logo, image logo, three configurations |
+| `~/.config/btop/` | `angelos` theme, transparent background |
+| `/usr/share/angelos/preset/zsh/` | reference prompt (the system prompt is built in) |
+| `/usr/share/angelos/preset/ICONS.md` | complete icon table |
 
-`fastfetch` erscheint automatisch in der ersten interaktiven Shell
-(`SHLVL=1`). Abschalten:
-
-```bash
-export ANGELOS_NO_FETCH=1          # nur für diese Sitzung
-angel config set PRESET_FETCH off  # dauerhaft
-```
-
-Icons abschalten (für Terminals ohne Nerd Font):
+`fastfetch` appears automatically in the first interactive shell
+(`SHLVL=1`). Disable it:
 
 ```bash
-export ANGELOS_ICONS=0             # nur für diese Sitzung
-angel config set PRESET_ICONS 0    # dauerhaft
+export ANGELOS_NO_FETCH=1          # current session only
+angel config set PRESET_FETCH off  # permanently
 ```
 
-## Reparieren oder zurücksetzen
+Disable icons (for terminals without a Nerd Font):
+
+```bash
+export ANGELOS_ICONS=0             # current session only
+angel config set PRESET_ICONS 0    # permanently
+```
+
+## Repair or reset
 
 ```bash
 angel preset status
-angel preset install              # kopiert fastfetch/btop neu nach ~/.config
+angel preset install              # copies fastfetch/btop to ~/.config again
 ```
 
-`angel preset install` legt vor dem Überschreiben Backups mit Zeitstempel an.
-Die Shell selbst wird nicht überschrieben: Prompt und Icons kommen aus
-`/usr/share/angelos/shell` und werden über `angel config` gesteuert.
+`angel preset install` creates timestamped backups before overwriting. The shell
+itself is not overwritten: the prompt and icons come from
+`/usr/share/angelos/shell` and are controlled through `angel config`.
 
-## Anpassen
+## Customizing
 
-- Farbe: ausschließlich helle Graustufen (xterm 245–255), keine
-  Hintergrundfarben. So bleibt das Video oder der transparente Hintergrund
-  sichtbar.
-- fastfetch: `~/.config/fastfetch/config.jsonc` (Text),
-  `config-image.jsonc` (Kitty/Sixel/Chafa) oder `config-plain.jsonc`.
+- Color: light grayscale only (xterm 245–255), no background colors. This keeps
+  the video or transparent background visible.
+- fastfetch: `~/.config/fastfetch/config.jsonc` (text),
+  `config-image.jsonc` (Kitty/Sixel/Chafa), or `config-plain.jsonc`.
 - btop: `Esc → Options → Color theme: angelos`, `theme_background = False`.
-- Der System-Prompt liest `PRESET_ICONS` und `PRESET_FETCH` aus
+- The system prompt reads `PRESET_ICONS` and `PRESET_FETCH` from
   `~/.config/angelos/settings.conf`.
 
-## Dateien
+## Files
 
 ```
 preset/
@@ -60,13 +59,13 @@ preset/
 ├── ICONS.md
 ├── test-icons.sh
 ├── fastfetch/
-│   ├── config.jsonc           Text-Logo, mit Icons
-│   ├── config-plain.jsonc     ohne Icons
-│   ├── config-image.jsonc     Bild-Logo
-│   ├── config-system.jsonc    Fallback mit absolutem Pfad
-│   ├── angelos.txt            Logo 56×22
-│   ├── angelos-ascii.txt      Logo nur ASCII
-│   └── angelos.png            Logo transparent
+│   ├── config.jsonc           text logo, with icons
+│   ├── config-plain.jsonc     without icons
+│   ├── config-image.jsonc     image logo
+│   ├── config-system.jsonc    fallback with absolute path
+│   ├── angelos.txt            logo 56×22
+│   ├── angelos-ascii.txt      ASCII-only logo
+│   └── angelos.png            transparent logo
 ├── btop/angelos.theme
 └── zsh/
     ├── angelos.zsh

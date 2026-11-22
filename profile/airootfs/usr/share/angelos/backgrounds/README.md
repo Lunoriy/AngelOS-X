@@ -1,28 +1,28 @@
-# AngelOS! – Hintergründe
+# AngelOS! — Backgrounds
 
-Mitgeliefert:
+Included:
 
-| Datei | Format | Verwendung |
+| File | Format | Use |
 | --- | --- | --- |
-| `angelos-auriel.jpg` | JPEG 1920 × 1080 | statischer Standard (hyprpaper) |
-| `angelos-auriel.mp4` | H.264, 1280 × 720, 12 s, nahtloser Loop | animiert (mpvpaper) |
+| `angelos-auriel.jpg` | JPEG 1920 × 1080 | static default (hyprpaper) |
+| `angelos-auriel.mp4` | H.264, 1280 × 720, 12 s, seamless loop | animated (mpvpaper) |
 
-`angelbg` wählt automatisch nach `BACKGROUND_MODE`:
+`angelbg` selects automatically according to `BACKGROUND_MODE`:
 
-- `jpeg` (Standard): hyprpaper mit dem ersten JPEG/PNG im Ordner;
-  `angelbg next` wechselt zufällig.
-- `video`: mpvpaper mit der ersten `.mp4` im Ordner.
+- `jpeg` (default): hyprpaper with the first JPEG/PNG in the directory;
+  `angelbg next` switches randomly.
+- `video`: mpvpaper with the first `.mp4` in the directory.
 
-mpvpaper ist ein AUR-Paket (`yay -S mpvpaper`). Fehlt es, fällt `angelbg`
-auf den statischen Hintergrund zurück.
+mpvpaper is an AUR package (`yay -S mpvpaper`). If it is missing, `angelbg`
+falls back to the static background.
 
-Modus setzen:
+Set the mode:
 
 ```bash
 angel config set BACKGROUND_MODE video
-angelbg start     # bzw. neu anmelden
+angelbg start     # or sign in again
 ```
 
-Die Medien lassen sich mit `make media` reproduzieren (benötigt ffmpeg,
-numpy und Pillow). Die Deckkraft der Terminalfenster ist davon unabhängig:
+The media can be reproduced with `make media` (requires ffmpeg, numpy, and
+Pillow). Terminal window opacity is independent of this:
 `angel transparency 0.85`.

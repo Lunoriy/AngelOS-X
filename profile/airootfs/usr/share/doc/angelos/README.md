@@ -1,56 +1,56 @@
-# AngelOS! 1.0 (Auriel) – Kurzreferenz
+# AngelOS! 1.0 (Auriel) — Quick reference
 
-## Erste Schritte
+## First steps
 
 ```bash
-angel status              # Systemübersicht
-angel doctor              # Diagnose
-angel monitor             # Live-Monitoring
-angellog -f               # Systemmeldungen live
+angel status              # system overview
+angel doctor              # diagnostics
+angel monitor             # live monitoring
+angellog -f               # live system messages
 ```
 
 ## Boot
 
 ```bash
-angel boot timeline       # Phasen mit Millisekunden
-angel boot status         # Modus, Theme, Deckkraft
-angel boot splash minimal # Splash-Theme für den nächsten Start
+angel boot timeline       # phases with milliseconds
+angel boot status         # mode, theme, opacity
+angel boot splash minimal # splash theme for the next boot
 angel boot sound on|off
-make splash SPLASH=<banner.png>   # eigenes Boot-Banner (im Quellbaum)
-make assets                       # Banner + Emblem aus branding/boot-splash.png
+make splash SPLASH=<banner.png>   # custom boot banner (in the source tree)
+make assets                       # banner + emblem from branding/boot-splash.png
 ```
 
-Boot-Modi werden im systemd-boot-Menü gewählt (Einträge „Installer“,
-„Normal“, „Verbose“, „Recovery“, „Debug“) oder über den Kernel-Parameter
-`angelos.boot=<modus>`. Das Installer-ISO startet standardmäßig im Installer.
+Boot modes are selected in the systemd-boot menu (entries “Installer”,
+“Normal”, “Verbose”, “Recovery”, “Debug”) or through the kernel parameter
+`angelos.boot=<mode>`. The installer ISO starts in the installer by default.
 
-## Installation, Kanäle und Passwörter
+## Installation, channels, and passwords
 
-Das Installer-ISO enthält **AngelOS! Kernel 1.0 (Fable)** als Paket
-`linux-angel` und das vollständige Ziel-Repository. Darin liegen auch die
-optionalen Installer-Pakete und ihre Abhängigkeiten. Die Installation auf
-einer leeren Platte benötigt weder ein bestehendes Betriebssystem noch eine
-Netzwerkverbindung. Die späteren Update-Kanäle sind
-davon unabhängig und benötigen einen erreichbaren Repository-Host.
+The installer ISO contains **AngelOS! Kernel 1.0 (Fable)** as the package
+`linux-angel` and the complete target repository. It also contains the optional
+installer packages and their dependencies. Installation on an empty disk
+requires neither an existing operating system nor a network connection. The
+later update channels are independent of this and require a reachable
+repository host.
 
 ```bash
-sudo angel install                # Installer für Festplattensysteme
-sudo angelos-install --user angel --extras yazi,cava   # ohne Checkliste
+sudo angel install                # disk installer
+sudo angelos-install --user angel --extras yazi,cava   # without checklist
 angel channel list                # stable / preview / nightly
-sudo angel channel set preview    # Kanal wechseln
-angel update                      # pacman -Syu über den Kanal
-angel-passwd                      # Passwort mit Richtlinienprüfung
+sudo angel channel set preview    # switch channel
+angel update                      # pacman -Syu through the channel
+angel-passwd                      # password with policy validation
 ```
 
-Der Installer fragt nach Benutzername, root-Passwort und Benutzer-Passwort.
-Danach folgt eine Checkliste für Zusatzpakete wie yazi, cava, firefox,
-discord oder htop. `btop`, `fastfetch`, `eza` und `fzf` sind bereits in der
-Basisinstallation.
-Installierte Systeme nutzen `pam_pwquality`: mindestens 12 Zeichen, drei
-Zeichengruppen, keine vier gleichen Zeichen hintereinander, kein Benutzername
-und keine gängigen Passwörter. `angel-passwd` prüft dieselben Regeln.
+The installer asks for the username, root password, and user password. It then
+shows a checklist for extra packages such as yazi, cava, firefox, discord, or
+htop. `btop`, `fastfetch`, `eza`, and `fzf` are already part of the base
+installation.
+Installed systems use `pam_pwquality`: at least 12 characters, three character
+classes, no four identical characters in a row, no username, and no common
+passwords. `angel-passwd` checks the same rules.
 
-## Oberfläche
+## Interface
 
 ```bash
 angel theme list
@@ -60,69 +60,69 @@ angel profile set monitoring
 angelbg next
 ```
 
-- `SUPER + Return` – Terminal
-- `SUPER + D` – Monitor
-- `SUPER + SHIFT + L` – AngelLog
-- `SUPER + B` – Hintergrund wechseln
-- `SUPER + ALT + F` – Firefox, `SUPER + ALT + D` – Discord/Vencord,
-  `SUPER + ALT + T` – Telegram
-- `SUPER + 1…0` / `SUPER + SHIFT + 1…0` – Workspace wechseln / Fenster verschieben
-- `SUPER + F` – Vollbild, `SUPER + V` – schweben, `SUPER + Q` – schließen
-- `SUPER + M` – Sitzung beenden
+- `SUPER + Return` — terminal
+- `SUPER + D` — monitor
+- `SUPER + SHIFT + L` — AngelLog
+- `SUPER + B` — change background
+- `SUPER + ALT + F` — Firefox, `SUPER + ALT + D` — Discord/Vencord,
+  `SUPER + ALT + T` — Telegram
+- `SUPER + 1…0` / `SUPER + SHIFT + 1…0` — switch workspace / move window
+- `SUPER + F` — fullscreen, `SUPER + V` — floating, `SUPER + Q` — close
+- `SUPER + M` — end session
 
-## Terminal-Apps
+## Terminal apps
 
 ```bash
-angel center              # fünf System-Apps an einem Ort
-angel vd <URL>            # AngelVD: Video/Audio über libVLC
-angelVD --audio <URL>     # Audio ohne Videofenster
-angelVD --fullscreen <URL>  # Video im Vollbild
-angelVD stop              # laufende Wiedergabe beenden
-angel vencord             # Vencord für Discord einrichten
-angel media               # AngelPlayer (VLC-Umbau, mpv)
-angel bt                  # Bluetooth-Manager
-angel net                 # WLAN-/LAN-Manager
-angel audio               # Audio-Ausgabe/-Eingabe und Streams
-angel settings            # Einstellungen
-angel preset install      # fastfetch/btop-Preset reparieren
+angel center              # five system apps in one place
+angel vd <URL>            # AngelVD: video/audio through libVLC
+angelVD --audio <URL>     # audio without a video window
+angelVD --fullscreen <URL>  # fullscreen video
+angelVD stop              # stop current playback
+angel vencord             # set up Vencord for Discord
+angel media               # AngelPlayer (VLC rebuild, mpv)
+angel bt                  # Bluetooth manager
+angel net                 # Wi-Fi/LAN manager
+angel audio               # audio output/input and streams
+angel settings            # settings
+angel preset install      # repair fastfetch/btop preset
 ```
 
-Die Apps nutzen dieselbe schwarz/weiße TUI. AngelVD lädt libVLC direkt und
-unterstützt HTTP/HTTPS, lokale Dateien, Pause, Spulen, Lautstärke, Tempo,
-Vollbild, Untertitel und Audio-/Videospuren. `--audio` und `--terminal` bleiben
-ohne Videofenster; sichtbares Video läuft im grafischen Modus. Schreibende
-Systemaktionen eskalieren nur bei Bedarf nach sudo. Globale Tastenkürzel: `SUPER+SHIFT+C`
-Kontrollzentrum, `SUPER+ALT+M` Medien, `SUPER+ALT+B` Bluetooth,
-`SUPER+ALT+N` Netzwerk, `SUPER+ALT+A` Audio, `SUPER+ALT+E` Einstellungen,
-`SUPER+ALT+F` Firefox, `SUPER+ALT+D` Discord/Vencord, `SUPER+ALT+T` Telegram.
+The apps use the same black/white TUI. AngelVD loads libVLC directly and
+supports HTTP/HTTPS, local files, pause, seek, volume, speed, fullscreen,
+subtitles, and audio/video tracks. `--audio` and `--terminal` remain without a
+video window; visible video runs in graphical mode. Write actions escalate to
+sudo only when needed. Global shortcuts: `SUPER+SHIFT+C` control center,
+`SUPER+ALT+M` media, `SUPER+ALT+B` Bluetooth, `SUPER+ALT+N` network,
+`SUPER+ALT+A` audio, `SUPER+ALT+E` settings, `SUPER+ALT+F` Firefox,
+`SUPER+ALT+D` Discord/Vencord, `SUPER+ALT+T` Telegram.
 
-Firefox, Discord, Telegram Desktop und Thunderbird lassen sich im Installer
-als Zusatzpakete wählen. Hyprland zeigt ihre Fenster transparent (aktiv 0.92,
-inaktiv 0.88) und im Vollbild deckend. Vencord ist kein Arch-Paket: Nach dem
-ersten Discord-Start richtet `angel vencord` die vorhandene Installation mit
-dem offiziellen Vencord-Installer ein.
+Firefox, Discord, Telegram Desktop, and Thunderbird can be selected as extra
+packages in the installer. Hyprland shows their windows transparently (active
+0.92, inactive 0.88) and opaque in fullscreen. Vencord is not an Arch package:
+after the first Discord start, `angel vencord` configures the existing
+installation with the official Vencord installer.
 
-## Dateien
+## Files
 
-| Pfad | Inhalt |
+| Path | Content |
 | --- | --- |
-| `/etc/angelos/terminal.conf` | Systemweite Terminal-/Theme-Standards |
-| `/etc/angelos/boot.conf` | AngelBoot (Modus, Splash, Startsound) |
-| `~/.config/angelos/settings.conf` | Benutzer-Overrides, u. a. `ANGELVD_*` |
-| `/etc/zsh/zshrc` | AngelShell-Einstieg |
-| `/usr/share/angelos/shell/` | Shell-Module |
-| `~/.config/hypr/hyprland.lua` | Hyprland-Konfiguration (Lua) |
+| `/etc/angelos/terminal.conf` | system-wide terminal/theme defaults |
+| `/etc/angelos/boot.conf` | AngelBoot (mode, splash, start sound) |
+| `~/.config/angelos/settings.conf` | user overrides, including `ANGELVD_*` |
+| `/etc/zsh/zshrc` | AngelShell entry point |
+| `/usr/share/angelos/shell/` | shell modules |
+| `~/.config/hypr/hyprland.lua` | Hyprland configuration (Lua) |
 | `~/.config/kitty/kitty.conf` | AngelTerminal |
-| `/usr/share/angelos/themes/` | Themes |
-| `/usr/share/angelos/install/` | Paketlisten, Extra-Katalog und Vorlagen |
-| `/usr/share/angelos/repo/` | Offline-Repository im Live-System (nicht im Zielsystem) |
-| `/etc/angelos/channels/` | Update-Kanäle |
-| `/etc/security/pwquality.conf` | Passwortrichtlinie |
-| `/run/angelos/boot.timeline` | Boot-Zeitmessung |
+| `/usr/share/angelos/themes/` | themes |
+| `/usr/share/angelos/install/` | package lists, extras catalog, and templates |
+| `/usr/share/angelos/repo/` | offline repository in the live system (not in the target system) |
+| `/etc/angelos/channels/` | update channels |
+| `/etc/security/pwquality.conf` | password policy |
+| `/run/angelos/boot.timeline` | boot timing |
 
-## Schutz
+## Protection
 
-`AngelShell` fragt vor potenziell zerstörerischen Befehlen (`rm -rf /`,
-`mkfs`, `dd of=/dev/…`, `wipefs`, …) nach Bestätigung. Abschalten:
-`angel config set GUARD off`. Im Recovery-Profil gilt zusätzlich der strikte
-Modus für Systembefehle.
+`AngelShell` asks for confirmation before potentially destructive commands
+(`rm -rf /`, `mkfs`, `dd of=/dev/…`, `wipefs`, …). Disable:
+`angel config set GUARD off`. The recovery profile additionally enables strict
+mode for system commands.

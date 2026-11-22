@@ -1,41 +1,42 @@
-# AngelOS! – Branding
+# AngelOS! — Branding
 
-Alle Markenassets entstehen aus **einer** Bilddatei:
+All brand assets originate from **one** image file:
 
 ```
-branding/boot-splash.png   2103 × 748, weiß auf transparent
+branding/boot-splash.png   2103 × 748, white on transparent
 ```
 
-`make assets` (bzw. `python3 tools/make-branding.py`) erzeugt daraus:
+`make assets` (or `python3 tools/make-branding.py`) creates the following from
+it:
 
-| Datei | Zweck |
+| File | Purpose |
 | --- | --- |
-| `branding/angelos-logo.png` | freigestelltes Emblem, 1024 × 1024 RGBA |
-| `branding/angelos-wordmark.png` | freigestellte Wortmarke, RGBA |
-| `branding/boot-splash-preview.png` | auf 1200 px normalisiertes Banner |
-| `profile/.../splash/<theme>/banner.rgba` | Banner für `angelbootd` (ANGR-Header) |
-| `profile/.../splash/<theme>/logo.rgba` | Emblem für `angelbootd` |
+| `branding/angelos-logo.png` | extracted emblem, 1024 × 1024 RGBA |
+| `branding/angelos-wordmark.png` | extracted wordmark, RGBA |
+| `branding/boot-splash-preview.png` | banner normalized to 1200 px |
+| `profile/.../splash/<theme>/banner.rgba` | banner for `angelbootd` (ANGR header) |
+| `profile/.../splash/<theme>/logo.rgba` | emblem for `angelbootd` |
 
-Es gibt keine separat gezeichneten Theme-Logos mehr. Emblem und Wortmarke
-werden am ersten geschlossenen Bereich bzw. am größten Abstand im Alpha-Kanal
-getrennt; ein dünner Trennstrich zwischen beiden wird übersprungen. Das Emblem
-wird quadratisch mit 6 % Rand auf 1024 px skaliert.
+There are no separately drawn theme logos anymore. The emblem and wordmark are
+separated at the first enclosed area or the largest gap in the alpha channel; a
+thin divider between them is skipped. The emblem is scaled to a square with a
+6% margin at 1024 px.
 
-## Banner austauschen
+## Replacing the banner
 
 ```bash
-# neue Datei als branding/boot-splash.png ablegen, dann:
+# place the new file at branding/boot-splash.png, then:
 make assets
 ```
 
-Nur das Boot-Banner ersetzen, ohne das Emblem neu zu schneiden:
+Replace only the boot banner without extracting the emblem again:
 
 ```bash
-make splash SPLASH=pfad/zum/banner.png
-# oder mit Transparenz und einem Theme:
+make splash SPLASH=path/to/banner.png
+# or with transparency and a specific theme:
 python3 tools/splash-import.py banner.png --themes dark-angel --opacity 0.85
 ```
 
-`banner.rgba` hat Vorrang vor `logo.rgba`. `angelbootd` skaliert das Banner auf
-höchstens 42 % der Bildschirmbreite und setzt es mittig in den oberen Bereich.
-Das Weiß auf transparentem Grund bleibt auf dem dunklen Terminal lesbar.
+`banner.rgba` takes precedence over `logo.rgba`. `angelbootd` scales the banner
+to at most 42% of the screen width and centers it in the upper area. The white
+on a transparent background remains readable over the dark terminal.
