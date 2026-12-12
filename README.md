@@ -1,5 +1,9 @@
 # AngelOS!
 
+[![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Shell](https://img.shields.io/badge/Shell-121011?logo=gnu-bash&logoColor=white)](https://www.gnu.org/software/bash/)
+[![Arch Linux](https://img.shields.io/badge/Arch%20Linux-1793D1?logo=arch-linux&logoColor=white)](https://archlinux.org/)
+
 Terminal-first, Arch-based installation image with its own kernel: **1.0 "Auriel"**, Kernel **1.0 "Fable"** (`linux-angel`), an offline installer, the AngelBoot boot overlay and signed update channels. UEFI, systemd-boot, ext4/btrfs, optional LUKS2.
 
 ## Build
