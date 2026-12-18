@@ -41,6 +41,16 @@ hl.bind(mod .. " + SHIFT + Tab", hl.dsp.window.cycle_next({ next = false }))
 hl.bind(mod .. " + S", hl.dsp.workspace.toggle_special("angel"))
 hl.bind(mod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:angel" }))
 
+-- Gruppen / Tabs
+hl.bind(mod .. " + G", hl.dsp.group.toggle())
+hl.bind(mod .. " + SHIFT + G", hl.dsp.window.move({ out_of_group = true }))
+hl.bind(mod .. " + CTRL + Tab", hl.dsp.group.next())
+hl.bind(mod .. " + CTRL + SHIFT + Tab", hl.dsp.group.prev())
+hl.bind(mod .. " + ALT + left", hl.dsp.group.move_window({ forward = false }))
+hl.bind(mod .. " + ALT + right", hl.dsp.group.move_window({ forward = true }))
+hl.bind(mod .. " + CTRL + ALT + left", hl.dsp.window.move({ into_or_create_group = "left" }))
+hl.bind(mod .. " + CTRL + ALT + right", hl.dsp.window.move({ into_or_create_group = "right" }))
+
 -- Fokus
 hl.bind(mod .. " + left", hl.dsp.focus({ direction = "left" }))
 hl.bind(mod .. " + right", hl.dsp.focus({ direction = "right" }))
