@@ -1,0 +1,271 @@
+/* AngelOS! Firefox Glass - dark monochrome profile theme.
+ *
+ * Tabs, toolbar and sidebar are milky glass; the wallpaper shows through them
+ * and Hyprland blurs what is behind the transparent pixels. Web content stays
+ * on an opaque backstop, and fullscreen falls back to solid black.
+ *
+ * Base rules are an opaque monochrome theme (works without compositor blur).
+ * The glass layer sits behind the pref angelos.firefox.glass (see user.js).
+ * Delete this file and Firefox looks normal again.
+ *
+ * Selector structure adapted from blurredfox (MIT, Copyright (c) 2020
+ * Gerome Matilla); rewritten for current Firefox and a monochrome palette.
+ */
+
+@namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+@namespace html url("http://www.w3.org/1999/xhtml");
+
+html|html {
+  --ag-bg: #141416;
+  --ag-surface: #1b1b1e;
+  --ag-line: #2c2c31;
+  --ag-fg: #e6e6e9;
+  --ag-dim: #9a9aa3;
+  --ag-bar: rgb(18 18 20 / 0.34);
+  --ag-field: #1f1f23;
+  --ag-field-focus: rgb(20 20 23 / 0.97);
+  --ag-solid: rgb(20 20 23 / 0.97);
+  --ag-tab-selected: rgb(255 255 255 / 0.15);
+  --ag-tab-hover: rgb(255 255 255 / 0.07);
+
+  background-color: var(--ag-bg) !important;
+  background-image: none !important;
+  --lwt-accent-color: var(--ag-bg) !important;
+  --lwt-accent-color-inactive: var(--ag-bg) !important;
+  --lwt-text-color: var(--ag-fg) !important;
+  --toolbar-bgcolor: var(--ag-surface) !important;
+  --toolbox-bgcolor: var(--ag-surface) !important;
+  --toolbar-color: var(--ag-fg) !important;
+  --toolbar-field-background-color: var(--ag-field) !important;
+  --toolbar-field-color: var(--ag-fg) !important;
+  --toolbar-field-focus-background-color: var(--ag-bg) !important;
+  --toolbar-field-border-color: var(--ag-line) !important;
+  --tab-text-color: var(--ag-fg) !important;
+  --tab-selected-textcolor: var(--ag-fg) !important;
+  --tab-selected-bgcolor: var(--ag-tab-selected) !important;
+  --tab-hover-background-color: var(--ag-tab-hover) !important;
+  --sidebar-background-color: var(--ag-surface) !important;
+  --sidebar-text-color: var(--ag-fg) !important;
+  --chrome-content-separator-color: var(--ag-line) !important;
+  --toolbarbutton-icon-fill: var(--ag-fg) !important;
+  --lwt-toolbarbutton-icon-fill: var(--ag-fg) !important;
+}
+
+html|body {
+  background-color: var(--ag-bg) !important;
+  background-image: none !important;
+}
+
+html|html#main-window {
+  background-color: var(--ag-bg) !important;
+  background-image: none !important;
+}
+
+/* Toolbar band */
+#navigator-toolbox,
+#titlebar,
+#toolbar-menubar,
+#TabsToolbar,
+#tabbrowser-tabs,
+#nav-bar,
+#PersonalToolbar {
+  appearance: none !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+
+#navigator-toolbox {
+  background-color: var(--ag-surface) !important;
+  border-bottom: 1px solid var(--ag-line) !important;
+}
+
+#titlebar,
+#toolbar-menubar,
+#TabsToolbar,
+#tabbrowser-tabs,
+#nav-bar,
+#PersonalToolbar {
+  background: transparent !important;
+  color: var(--ag-fg) !important;
+}
+
+/* Tabs */
+.tab-background {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.tabbrowser-tab:hover .tab-background {
+  background-color: var(--ag-tab-hover) !important;
+}
+
+.tabbrowser-tab[selected] .tab-background {
+  background-color: var(--ag-tab-selected) !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14) !important;
+}
+
+.tab-line,
+.tab-bottom-line {
+  display: none !important;
+}
+
+.tab-label {
+  color: var(--ag-fg) !important;
+}
+
+.tabbrowser-tab:not([selected]) .tab-label {
+  color: var(--ag-dim) !important;
+}
+
+/* Address bar: translucent tint at rest, solid when open/focused */
+#urlbar-background {
+  background-color: var(--ag-field) !important;
+  border-color: var(--ag-line) !important;
+  box-shadow: none !important;
+}
+
+#urlbar[focused="true"] > #urlbar-background,
+#urlbar[open] > #urlbar-background {
+  background-color: var(--ag-field-focus) !important;
+}
+
+#urlbar,
+#searchbar,
+html|input#urlbar-input,
+#urlbar-input,
+#urlbar-scheme,
+.searchbar-textbox {
+  color: var(--ag-fg) !important;
+}
+
+html|input#urlbar-input::placeholder,
+#urlbar-input::placeholder {
+  color: var(--ag-dim) !important;
+}
+
+html|input#urlbar-input,
+#urlbar-input,
+#searchbar {
+  text-shadow: none !important;
+}
+
+/* Sidebar (revamp and classic layouts) */
+#sidebar-container,
+#sidebar-box,
+#sidebar-header,
+#sidebar,
+.sidebar-panel,
+html|sidebar-main {
+  appearance: none !important;
+  background-color: var(--ag-surface) !important;
+  background-image: none !important;
+  --sidebar-background-color: var(--ag-surface) !important;
+  --sidebar-text-color: var(--ag-fg) !important;
+  color: var(--ag-fg) !important;
+}
+
+#sidebar,
+.sidebar-panel {
+  background-color: transparent !important;
+}
+
+/* Menus, popups, panels and findbar stay solid so text stays readable */
+menupopup,
+panel,
+.panel-arrowcontent,
+.browserContainer > findbar {
+  --panel-background: var(--ag-surface) !important;
+  --panel-color: var(--ag-fg) !important;
+  --panel-border-color: var(--ag-line) !important;
+  --panel-separator-color: var(--ag-line) !important;
+  --menuitem-hover-background-color: rgb(255 255 255 / 0.10) !important;
+  background-color: var(--ag-surface) !important;
+  color: var(--ag-fg) !important;
+}
+
+/* Web content and video: always opaque, never see-through */
+#tabbrowser-tabpanels,
+#appcontent,
+#tabbrowser-tabpanels > .browserContainer,
+.browserContainer {
+  background-color: var(--ag-bg) !important;
+  background-image: none !important;
+}
+
+/* Frosted glass layer: only while the pref is true */
+@media -moz-pref("angelos.firefox.glass") {
+  html|html {
+    --ag-bar: rgb(18 18 20 / 0.34);
+    --ag-field: rgb(28 28 32 / 0.62);
+    background-color: transparent !important;
+    background-image: none !important;
+    --lwt-accent-color: transparent !important;
+    --lwt-accent-color-inactive: transparent !important;
+    --toolbox-background-color-inactive: transparent !important;
+    --toolbox-bgcolor: transparent !important;
+    --chrome-content-separator-color: transparent !important;
+  }
+
+  html|body,
+  html|html#main-window {
+    background-color: transparent !important;
+    background-image: none !important;
+  }
+
+  #navigator-toolbox {
+    background-color: var(--ag-bar) !important;
+    background-image: none !important;
+    border-bottom: none !important;
+  }
+
+  #titlebar,
+  #toolbar-menubar,
+  #TabsToolbar,
+  #tabbrowser-tabs,
+  #nav-bar,
+  #PersonalToolbar {
+    background: transparent !important;
+  }
+
+  #sidebar-container,
+  #sidebar-box,
+  #sidebar-header,
+  #sidebar,
+  .sidebar-panel,
+  html|sidebar-main {
+    background-color: transparent !important;
+    background-image: none !important;
+    --sidebar-background-color: transparent !important;
+  }
+
+  #sidebar-box {
+    background-color: var(--ag-bar) !important;
+  }
+
+  #TabsToolbar,
+  #nav-bar,
+  #PersonalToolbar,
+  #sidebar-header {
+    text-shadow: 0 1px 1px rgb(0 0 0 / 0.55) !important;
+  }
+}
+
+/* Fullscreen video and fullscreen pages: solid, no transparency */
+html|html[inFullscreen] {
+  background-color: #000000 !important;
+  background-image: none !important;
+  --lwt-accent-color: #000000 !important;
+  --lwt-accent-color-inactive: #000000 !important;
+}
+
+html|html[inFullscreen] #navigator-toolbox {
+  background-color: var(--ag-bg) !important;
+}
+
+html|html[inFullscreen] #tabbrowser-tabpanels,
+html|html[inFullscreen] #appcontent,
+html|html[inFullscreen] .browserContainer {
+  background-color: #000000 !important;
+}
