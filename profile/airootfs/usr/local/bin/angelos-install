@@ -515,7 +515,7 @@ copy_live_assets() {
 %wheel ALL=(ALL:ALL) ALL
 EOF
   printf '%s\n' "$USERNAME" >"$TARGET/etc/angelos/session-user"
-  printf '%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf"
+  printf 'KEYMAP=%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf"
   install -Dm644 "$MKINITCPIO_TEMPLATE" "$TARGET/etc/mkinitcpio.conf"
   install -Dm644 "$PACMAN_TEMPLATE" "$TARGET/etc/pacman.conf"
   printf '%s\n' "$HOSTNAME" >"$TARGET/etc/hostname"
