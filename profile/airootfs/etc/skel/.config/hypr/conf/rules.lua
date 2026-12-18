@@ -14,7 +14,7 @@ hl.window_rule({
   match = { class = "angel-dashboard" },
 
   float  = true,
-  size   = "70% 70%",
+  size   = { "monitor_w * 0.7", "monitor_h * 0.7" },
   center = true,
 })
 
