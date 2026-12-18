@@ -464,6 +464,7 @@ copy_live_assets() {
     /etc/angelos \
     /etc/zsh \
     /etc/skel/.config \
+    /etc/skel/.mozilla \
     /etc/security/pwquality.conf \
     /etc/pam.d/system-auth \
     /etc/pacman.d/angelos-repo.conf \
