@@ -35,8 +35,8 @@ source=("https://cdn.kernel.org/pub/linux/kernel/v${pkgver%%.*}.x/linux-${pkgver
 # Quelle am 22.11.2026 gegen cdn.kernel.org/sha256sums.asc geprüft; der Patch
 # wurde zusätzlich mit `patch --dry-run` gegen Linux 7.3.5 getestet.
 sha256sums=('8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990'
-            'SKIP'
-            'SKIP'
+            'c73681da4c41ad3df7aeeed5f903a795952249c37d8f175181834911fb8e9648'
+            '796fe260e1b581bf8f59c652892e6a7197833d290e4f2f5600126d5e8d07f152'
             'd686d6df119de8e6b2b8b37897a7af82cb68a1090aab150954cb07fedcfb44fb')
 
 prepare() {
@@ -70,7 +70,7 @@ prepare() {
   while IFS= read -r -d '' _patch; do
     [[ -f $_patch ]] || continue
     patch -Np1 -i "$_patch"
-  done < <(find "${srcdir}" -maxdepth 2 -type f -name '*.patch' -print0 | sort -z)
+  done < <(find -L "${srcdir}" -maxdepth 2 -type f -name '*.patch' -print0 | sort -z)
 }
 
 build() {
@@ -94,6 +94,9 @@ package() {
   install -Dm644 System.map "${pkgdir}/boot/System.map-${pkgbase}"
 
   make INSTALL_MOD_PATH="${pkgdir}/usr" INSTALL_MOD_STRIP=1 modules_install
+  # modules_install creates build/source links into the build tree; do not package them.
+  rm -f "${pkgdir}/usr/lib/modules/${_kver}/build" \
+        "${pkgdir}/usr/lib/modules/${_kver}/source"
   install -Dm644 arch/x86/boot/bzImage \
     "${pkgdir}/usr/lib/modules/${_kver}/vmlinuz"
   # archiso/mkinitcpio erkennen den Paketnamen des Kernels über diese Datei.
@@ -111,7 +114,7 @@ EOF
   install -Dm644 "${srcdir}/angelos_ident/angelos_ident.ko" \
     "${pkgdir}/usr/lib/modules/${_kver}/updates/angelos/angelos_ident.ko"
   local _patch_src
-  _patch_src=$(find "${srcdir}" -maxdepth 2 -type f \
+  _patch_src=$(find -L "${srcdir}" -maxdepth 2 -type f \
     -name '0001-angelos-boot-announcement.patch' -print -quit)
   [[ -n $_patch_src ]] || {
     printf 'FEHLER: Boot-Ankündigungspatch fehlt im Quellverzeichnis.\n' >&2
