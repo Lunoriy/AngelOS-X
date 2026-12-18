@@ -1,14 +1,6 @@
 # AngelShell – Preset-Aliase
-# eza ist im Live-System und in installierten Systemen vorinstalliert.
+# ls, ll, la und tree kommen aus listing.zsh (angel-ls / angel-tree).
 
-if (( $+commands[eza] )); then
-  _angel_eza='--icons=never'
-  [[ ${ANGELOS_ICONS:-1} == 1 ]] && _angel_eza='--icons=always'
-  alias ls="eza --group-directories-first $_angel_eza"
-  alias ll="eza -lah --group-directories-first $_angel_eza"
-  alias la="eza -lah --group-directories-first $_angel_eza"
-  alias tree="eza --tree $_angel_eza"
-fi
 
 alias grep='grep --color=auto'
 alias ..='cd ..'
