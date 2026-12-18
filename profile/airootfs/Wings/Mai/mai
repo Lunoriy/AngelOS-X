@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# ============================================================================
+#  mai – Mai, the desktop pet from the old Rust AngelOS kernel
+#  (kernel/src/gfx/desktop_pet.rs, kernel/src/gfx/pet_model.rs).
+#  The original pet is a non-interactive compositor surface. Its sprite
+#  atlases (assets/pets/mai.png, assets/pets/mai-extra.png) are not part of
+#  that repository. This script keeps the old command surface and gesture
+#  list; without the atlases it reports the missing assets instead of drawing.
+# ============================================================================
+set -uo pipefail
+
+MAI_WINGS=${MAI_WINGS:-/Wings/Mai}
+MAI_ETC=${MAI_ETC:-/etc/angelos/mai.conf}
+MAI_USER_CONF="${XDG_CONFIG_HOME:-${HOME:-/root}/.config}/angelos/mai.conf"
+STATE_DIR="${XDG_STATE_HOME:-${HOME:-/root}/.local/state}/angelos/mai"
+STATE_FILE="$STATE_DIR/mai.state"
+
+MAI_ATLAS="$MAI_WINGS/assets/mai.png"
+MAI_EXTRA="$MAI_WINGS/assets/mai-extra.png"
+
+load_conf() {
+  local file=$1 line key value
+  [[ -r $file ]] || return 0
+  while IFS= read -r line; do
+    [[ -z $line || $line == \#* || $line != *=* ]] && continue
+    key=${line%%=*}
+    value=${line#*=}
+    value=${value%$'\r'}
+    value=${value#\"}
+    value=${value%\"}
+    case $key in
+      MAI_ATLAS) MAI_ATLAS=$value ;;
+      MAI_EXTRA) MAI_EXTRA=$value ;;
+    esac
+  done < "$file"
+}
+
+load_conf "$MAI_ETC"
+load_conf "$MAI_USER_CONF"
+
+# Gestures from kernel/src/gfx/pet_model.rs (row and per-frame durations in ms).
+declare -A GESTURE_DURATIONS=(
+  [run-right]="120 120 120 120 120 120 120 220"
+  [run-left]="120 120 120 120 120 120 120 220"
+  [wave]="140 140 140 280"
+  [jump]="140 140 140 140 280"
+  [fail]="140 140 140 140 140 140 140 240"
+  [wait]="150 150 150 150 150 260"
+  [work]="120 120 120 120 120 220"
+  [review]="150 150 150 150 150 280"
+  [bow]="110 125 135 250 140 180"
+  [cheer]="110 100 120 310 120 180"
+)
+
+usage() {
+  printf '%s\n' "mai [on|off|status|stop|wave|jump|bow|cheer|patrol|wait|work|review|fail|run-left|run-right]"
+}
+
+sprites_ready() {
+  [[ -r $MAI_ATLAS && -r $MAI_EXTRA ]]
+}
+
+unavailable_reason() {
+  if ! sprites_ready; then
+    printf 'unavailable: sprite atlas missing: %s or %s' "$MAI_ATLAS" "$MAI_EXTRA"
+    return 0
+  fi
+  printf 'unavailable without the compositor terminal'
+}
+
+visible() {
+  [[ -r $STATE_FILE && $(<"$STATE_FILE") == visible ]]
+}
+
+write_state() {
+  mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+  printf '%s\n' "$1" > "$STATE_FILE" 2>/dev/null || true
+}
+
+show() {
+  if ! sprites_ready; then
+    printf '[mai] %s\n' "$(unavailable_reason)"
+    return 1
+  fi
+  write_state visible
+  return 0
+}
+
+hide() {
+  write_state hidden
+}
+
+case ${1:-on} in
+  help | --help | -h)
+    usage
+    ;;
+  on)
+    if show; then
+      printf '[mai] visible\n'
+    fi
+    ;;
+  off)
+    hide
+    printf '[mai] hidden\n'
+    ;;
+  status)
+    if visible; then
+      printf '[mai] visible\n'
+    else
+      printf '[mai] hidden\n'
+    fi
+    ;;
+  stop)
+    if visible; then
+      hide
+      printf '[mai] stopped\n'
+    else
+      printf '[mai] hidden\n'
+    fi
+    ;;
+  patrol)
+    if show; then
+      printf '[mai] patrolling\n'
+    fi
+    ;;
+  wave | jump | bow | cheer | wait | work | review | fail | run-left | run-right)
+    name=$1
+    if show; then
+      total=0
+      for ms in ${GESTURE_DURATIONS[$name]}; do
+        total=$((total + ms))
+      done
+      printf '[mai] playing %s\n' "$name"
+      if [[ ${MAI_VERBOSE:-0} == 1 ]]; then
+        printf '[mai] gesture %s: %d ms\n' "$name" "$total"
+      fi
+    fi
+    ;;
+  *)
+    printf 'usage: ' >&2
+    usage >&2
+    exit 1
+    ;;
+esac

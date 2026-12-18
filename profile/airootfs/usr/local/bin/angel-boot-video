@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# ============================================================================
+#  angel-boot-video – plays the AngelOS boot clip before getty on tty1.
+#  The clip is the recording from the old AngelOS repo
+#  (scripts/boot-video.sh -> build/boot-video/angelos-boot.mp4, H.264 yuv420p).
+#  It is not committed there. If the file is missing, or DRM/mpv is not
+#  available, the script exits 0 so the existing boot splash stays unchanged.
+# ============================================================================
+set -uo pipefail
+
+CONF=/etc/angelos/boot-video.conf
+BOOT_VIDEO=on
+BOOT_VIDEO_FILE=/usr/share/angelos/boot/angelos-boot.mp4
+BOOT_VIDEO_TIMEOUT=20
+BOOT_VIDEO_AUDIO=off
+
+if [[ -r $CONF ]]; then
+  while IFS= read -r line; do
+    [[ -z $line || $line == \#* || $line != *=* ]] && continue
+    key=${line%%=*}
+    value=${line#*=}
+    value=${value%$'\r'}
+    value=${value#\"}
+    value=${value%\"}
+    case $key in
+      BOOT_VIDEO) BOOT_VIDEO=$value ;;
+      BOOT_VIDEO_FILE) BOOT_VIDEO_FILE=$value ;;
+      BOOT_VIDEO_TIMEOUT) BOOT_VIDEO_TIMEOUT=$value ;;
+      BOOT_VIDEO_AUDIO) BOOT_VIDEO_AUDIO=$value ;;
+    esac
+  done < "$CONF"
+fi
+
+BOOT_VIDEO_FILE=${ANGEL_BOOT_VIDEO_FILE:-$BOOT_VIDEO_FILE}
+
+case ${1:-} in
+  --status)
+    printf 'enabled: %s\n' "$BOOT_VIDEO"
+    printf 'file:    %s (%s)\n' "$BOOT_VIDEO_FILE" \
+      "$([[ -s $BOOT_VIDEO_FILE ]] && printf 'present' || printf 'missing')"
+    printf 'timeout: %ss\n' "$BOOT_VIDEO_TIMEOUT"
+    printf 'drm:     %s\n' "$([[ -d /dev/dri ]] && printf 'present' || printf 'missing')"
+    printf 'mpv:     %s\n' "$(command -v mpv >/dev/null 2>&1 && printf 'present' || printf 'missing')"
+    exit 0
+    ;;
+esac
+
+[[ $BOOT_VIDEO == on ]] || exit 0
+
+if [[ ! -s $BOOT_VIDEO_FILE ]]; then
+  printf 'angel-boot-video: clip missing: %s (boot splash unchanged)\n' "$BOOT_VIDEO_FILE" >&2
+  exit 0
+fi
+
+if [[ ! -d /dev/dri ]]; then
+  printf 'angel-boot-video: no /dev/dri (boot splash unchanged)\n' >&2
+  exit 0
+fi
+
+if ! command -v mpv >/dev/null 2>&1; then
+  printf 'angel-boot-video: mpv missing (boot splash unchanged)\n' >&2
+  exit 0
+fi
+
+case $BOOT_VIDEO_TIMEOUT in
+  '' | *[!0-9]*) BOOT_VIDEO_TIMEOUT=20 ;;
+esac
+
+args=(
+  --no-config --really-quiet --no-osc --no-border --fs
+  --vo=drm --keep-open=no
+  --length="$BOOT_VIDEO_TIMEOUT"
+)
+[[ $BOOT_VIDEO_AUDIO == on ]] || args+=(--no-audio)
+
+if ! timeout "${BOOT_VIDEO_TIMEOUT}s" mpv "${args[@]}" "$BOOT_VIDEO_FILE"; then
+  printf 'angel-boot-video: playback failed (boot splash unchanged)\n' >&2
+fi
+exit 0
