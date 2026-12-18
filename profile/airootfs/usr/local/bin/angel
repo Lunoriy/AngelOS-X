@@ -75,16 +75,37 @@ load_theme() {
   done < "$file"
 }
 
-# --- Farben ----------------------------------------------------------------
+# --- Farben / Farbmodi -----------------------------------------------------
+# color = Dawn-Palette, mono = Black-Grayscale-White (nur Schwarz/Grau/Weiß).
+color_mode() {
+  local raw=${ANGELOS_COLOR_MODE:-$(get_setting COLOR_MODE color)}
+  case ${raw,,} in
+    mono|bw|gray|grayscale|black-grayscale-white|black_grayscale_white) printf 'mono\n' ;;
+    *) printf 'color\n' ;;
+  esac
+}
+
 setup_colors() {
+  local mode
+  mode=$(color_mode)
   if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
-    # Preset-Palette: nur helle Graustufen, keine Hintergrundfarben.
-    C_ACCENT=$'\e[38;2;240;240;240m'
-    C_ACCENT2=$'\e[38;2;208;208;208m'
-    C_DIM=$'\e[38;2;158;158;158m'
-    C_OK=$'\e[38;2;255;255;255m'
-    C_WARN=$'\e[38;2;198;198;198m'
-    C_ERR=$'\e[1;38;2;255;255;255m'
+    if [[ $mode == mono ]]; then
+      # Schwarz/Grau/Weiß: ok/warn/err sind Helligkeitsstufen, kein Farbton.
+      C_ACCENT=$'\e[38;2;242;242;242m'
+      C_ACCENT2=$'\e[38;2;140;140;140m'
+      C_DIM=$'\e[38;2;140;140;140m'
+      C_OK=$'\e[1;38;2;255;255;255m'
+      C_WARN=$'\e[38;2;196;196;196m'
+      C_ERR=$'\e[1;38;2;255;255;255m'
+    else
+      # Dawn-Palette (dunkel, einheitlich mit Prompt, ls, tree, Wingline).
+      C_ACCENT=$'\e[38;2;230;234;242m'
+      C_ACCENT2=$'\e[38;2;138;147;168m'
+      C_DIM=$'\e[38;2;138;147;168m'
+      C_OK=$'\e[38;2;143;227;176m'
+      C_WARN=$'\e[38;2;255;210;138m'
+      C_ERR=$'\e[1;38;2;255;143;163m'
+    fi
     C_BOLD=$'\e[1m'
     C_RESET=$'\e[0m'
   else
@@ -222,28 +243,37 @@ kitty_dir() {
 }
 
 write_kitty_theme() {
-  local dir conf opacity
+  local dir conf opacity mode fg bg cursor sel dim warn mode_name
   dir=$(kitty_dir)
   mkdir -p "$dir"
   conf="$dir/angel-theme.conf"
   opacity="$dir/angel-opacity.conf"
+  mode=$(color_mode)
+  if [[ $mode == mono ]]; then
+    mode_name="Black-Grayscale-White"
+    fg="#F2F2F2" bg="#000000" cursor="#FFFFFF" sel="#8C8C8C" dim="#8C8C8C" warn="#C4C4C4"
+  else
+    mode_name="Dawn-Palette"
+    fg="#E6EAF2" bg="#10131A" cursor="#8EC5FF" sel="#8A93A8" dim="#8A93A8" warn="#FFD28A"
+  fi
 
   cat > "$conf" <<EOF
-# Erzeugt von \`angel theme\` – nicht manuell bearbeiten.
-foreground            ${THEME[FG]:-#f0f0f0}
-background            ${THEME[BG]:-#000000}
-cursor                ${THEME[ACCENT]:-#f0f0f0}
-cursor_text_color     ${THEME[BG]:-#000000}
-selection_background  ${THEME[ACCENT2]:-#d0d0d0}
-selection_foreground  ${THEME[BG]:-#000000}
-url_color             ${THEME[ACCENT2]:-#d0d0d0}
-active_border_color   ${THEME[ACCENT]:-#f0f0f0}
-inactive_border_color ${THEME[DIM]:-#9e9e9e}
-bell_border_color     ${THEME[WARN]:-#c6c6c6}
-active_tab_background   ${THEME[ACCENT]:-#f0f0f0}
-active_tab_foreground   ${THEME[BG]:-#000000}
-inactive_tab_background ${THEME[DIM]:-#9e9e9e}
-inactive_tab_foreground ${THEME[FG]:-#f0f0f0}
+# Erzeugt von \`angel theme\`/\`angel color\` – nicht manuell bearbeiten.
+# $mode_name
+foreground            $fg
+background            $bg
+cursor                $cursor
+cursor_text_color     $bg
+selection_background  $sel
+selection_foreground  $bg
+url_color             $cursor
+active_border_color   $cursor
+inactive_border_color $dim
+bell_border_color     $warn
+active_tab_background   $fg
+active_tab_foreground   $bg
+inactive_tab_background $bg
+inactive_tab_foreground $dim
 EOF
 
   printf 'background_opacity %s\n' "$(get_setting TRANSPARENCY 0.82)" > "$opacity"
@@ -308,6 +338,39 @@ cmd_theme() {
       ;;
     *)
       printf 'Verwendung: angel theme [list|current|set <name>]\n' >&2
+      return 1
+      ;;
+  esac
+}
+
+cmd_color() {
+  local action=${1:-show} value=${2:-}
+  case $action in
+    show | current)
+      color_mode
+      ;;
+    list)
+      printf 'Farbmodi:\n'
+      printf '  * color  Color Mode (Dawn-Palette, einheitlich)\n'
+      printf '    mono   Black-Grayscale-White (Schwarz/Grau/Weiß)\n'
+      printf '\nWechseln mit: angel color set color|mono\n'
+      ;;
+    set)
+      case ${value,,} in
+        color|dawn|colour) value=color ;;
+        mono|bw|gray|grayscale|black-grayscale-white|black_grayscale_white) value=mono ;;
+        *) printf 'Unbekannter Farbmodus: %s (color|mono)\n' "${value:-}" >&2; return 1 ;;
+      esac
+      set_setting COLOR_MODE "$value"
+      export ANGELOS_COLOR_MODE="$value"
+      setup_colors
+      write_kitty_theme
+      reload_session
+      printf 'Farbmodus aktiv: %s%s%s\n' "$C_ACCENT" "$value" "$C_RESET"
+      printf 'Bestehende Shells übernehmen es nach `exec zsh`, neue Fenster sofort.\n'
+      ;;
+    *)
+      printf 'Verwendung: angel color [show|list|set color|mono]\n' >&2
       return 1
       ;;
   esac
@@ -411,10 +474,16 @@ cmd_update() {
   local current
   current=$(cat "$ANGEL_ETC/channel" 2>/dev/null || printf 'stable')
   printf 'Update-Kanal: %s%s%s\n' "$C_ACCENT" "$current" "$C_RESET"
+  local -a pac
   if [[ $EUID -eq 0 ]]; then
-    exec pacman -Syu "$@"
+    pac=(pacman -Syu "$@")
+  else
+    pac=(sudo pacman -Syu "$@")
   fi
-  exec sudo pacman -Syu "$@"
+  if command -v angel-wingline >/dev/null 2>&1 && [[ -t 2 ]]; then
+    exec angel-wingline run --phase Applying --subject "System updates" -- "${pac[@]}"
+  fi
+  exec "${pac[@]}"
 }
 
 cmd_config() {
@@ -436,6 +505,7 @@ cmd_config() {
       printf '%-16s %s\n' "STARTSOUND" "$(get_setting STARTSOUND off)"
       printf '%-16s %s\n' "PRESET_ICONS" "$(get_setting PRESET_ICONS 1)"
       printf '%-16s %s\n' "PRESET_FETCH" "$(get_setting PRESET_FETCH on)"
+      printf '%-16s %s\n' "COLOR_MODE" "$(color_mode)"
       printf '%-16s %s\n' "ANGELVD_VOLUME" "$(get_setting ANGELVD_VOLUME 80)"
       printf '%-16s %s\n' "ANGELVD_SPEED" "$(get_setting ANGELVD_SPEED 1.0)"
       printf '%-16s %s\n' "ANGELVD_MODE" "$(get_setting ANGELVD_MODE graphical)"
@@ -451,6 +521,7 @@ cmd_config() {
       printf '%s=%s gespeichert.\n' "$key" "$value"
       [[ $key == THEME ]] && cmd_theme set "$value"
       [[ $key == TRANSPARENCY ]] && cmd_transparency "$value"
+      [[ $key == COLOR_MODE ]] && cmd_color set "$value"
       if [[ $key == PRESET_ICONS ]]; then
         local src="$ANGEL_SHARE/preset/fastfetch/config.jsonc" dest
         [[ $value == 0 ]] && src="$ANGEL_SHARE/preset/fastfetch/config-plain.jsonc"
@@ -682,6 +753,8 @@ AngelOS! – System-CLI
   angel config set <K> <V>  Einstellung schreiben
   angel config edit [ziel]  Konfiguration bearbeiten
   angel theme [list|set]    Shell-/Terminal-Theme
+  angel color [show|list]   Farbmodus anzeigen
+  angel color set <mode>    color (Dawn) oder mono (Schwarz/Grau/Weiß)
   angel transparency <0-1>  Deckkraft der Terminals
   angel profile [list|set]  Shell-Profil
   angel history [suche]     Durchsuchbare History
@@ -716,6 +789,7 @@ case ${1:-help} in
   install) shift; exec angelos-install "$@" ;;
   config) shift; cmd_config "$@" ;;
   theme) shift; cmd_theme "$@" ;;
+  color | colors | mode) shift; cmd_color "$@" ;;
   transparency | opacity) shift; cmd_transparency "$@" ;;
   profile) shift; cmd_profile "$@" ;;
   history) shift; cmd_history "$@" ;;
