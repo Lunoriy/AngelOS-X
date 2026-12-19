@@ -24,7 +24,7 @@ before signing a new release.
 
 The public key is used by:
 
-- `keyring/PKGBUILD` → `/usr/share/pacman/keyrings/angelos-repo.asc`
+- `keyring/PKGBUILD` → `/usr/share/pacman/keyrings/angelos-repo.gpg`
 - `build.sh` → `/usr/share/angelos/keys/angelos-repo.asc` on the live ISO
 - `angelos-install` → imports and locally signs the key in the target keyring
 

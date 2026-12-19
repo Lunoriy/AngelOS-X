@@ -51,6 +51,10 @@ jobs:
         shell: bash
         run: bash tools/ci-iso-build.sh deps
 
+      - name: Keyring preflight
+        shell: bash
+        run: bash tools/ci-iso-build.sh preflight
+
       - name: Build ISO
         id: build
         shell: bash

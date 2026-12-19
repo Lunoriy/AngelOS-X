@@ -60,7 +60,7 @@ make keyring                        # build the angelos-keyring package
 ```
 
 `keys/angelos-repo.asc` is installed by `angelos-keyring` to
-`/usr/share/pacman/keyrings/angelos-repo.asc`; its install script adds the key
+`/usr/share/pacman/keyrings/angelos-repo.gpg`; its install script adds the key
 to the pacman keyring and locally signs it. `build.sh` also copies it to
 `/usr/share/angelos/keys/angelos-repo.asc` on the live ISO, and
 `angelos-install` copies it into the target, runs `pacman-key --add` and
@@ -90,7 +90,7 @@ first.
 On an installed system:
 
 ```bash
-sudo pacman-key --add /usr/share/pacman/keyrings/angelos-repo.asc
+sudo pacman-key --add /usr/share/pacman/keyrings/angelos-repo.gpg
 sudo pacman-key --lsign-key 5258EFEEBB6518994D35D1CBE8CE93FB87EB4F43
 sudo pacman -Syu
 ```

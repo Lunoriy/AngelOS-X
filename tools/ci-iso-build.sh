@@ -6,6 +6,7 @@
 #  Modes:
 #    deps       install the required Arch packages (pacman -Syu)
 #    free-disk  remove unused preinstalled tools from the runner host (CI only)
+#    preflight  build the keyring package only and verify its contents
 #    all        build the complete ISO (default)
 #
 #  Run as root on Arch Linux. The same script works in an archlinux:latest
@@ -44,6 +45,64 @@ DEPS=(
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# Build the keyring package in a throwaway directory. The checkout is not
+# modified; the package is checked for the expected keyring path and content.
+preflight() {
+  [[ ${EUID} -eq 0 ]] || die "Run 'preflight' as root."
+  local tool
+  for tool in makepkg pacman bsdtar runuser sha256sum gpg; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is missing."
+  done
+  local preflight_dir
+  preflight_dir=$(mktemp -d /tmp/angelos-keyring-preflight.XXXXXX)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$preflight_dir'" EXIT
+  if ! id -u "$BUILD_USER" >/dev/null 2>&1; then
+    useradd --create-home --shell /bin/bash "$BUILD_USER"
+  fi
+  install -d "$preflight_dir/keyring"
+  cp "$SRC_DIR/keyring/PKGBUILD" "$SRC_DIR/keyring/angelos-keyring.install" \
+    "$preflight_dir/keyring/"
+  if [[ -s "$SRC_DIR/keys/angelos-repo.asc" ]]; then
+    printf '>>> Preflight uses the committed key keys/angelos-repo.asc\n'
+    cp "$SRC_DIR/keys/angelos-repo.asc" "$preflight_dir/keyring/angelos-repo.gpg"
+  else
+    printf '>>> Preflight uses a throwaway key\n'
+    install -d -m 0700 "$preflight_dir/gnupg"
+    chown -R "$BUILD_USER:$BUILD_USER" "$preflight_dir"
+    runuser -u "$BUILD_USER" -- bash -c \
+      "export GNUPGHOME='$preflight_dir/gnupg'; gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'AngelOS preflight <preflight@invalid>' ed25519 sign 0 >/dev/null 2>&1; fpr=\$(gpg --batch --with-colons --list-keys | awk -F: '/^fpr:/ { print \$10; exit }'); gpg --batch --armor --export \"\$fpr\" > '$preflight_dir/keyring/angelos-repo.gpg'"
+    sed -i "s/^sha256sums=.*/sha256sums=('$(sha256sum "$preflight_dir/keyring/angelos-repo.gpg" | awk '{print $1}')')/" \
+      "$preflight_dir/keyring/PKGBUILD"
+  fi
+  chown -R "$BUILD_USER:$BUILD_USER" "$preflight_dir"
+  runuser -u "$BUILD_USER" -- bash -c \
+    "cd '$preflight_dir/keyring' && makepkg --noconfirm --nodeps --force --cleanbuild"
+  local pkg="" candidate
+  for candidate in "$preflight_dir"/keyring/angelos-keyring-*.pkg.tar.zst; do
+    if [[ -f $candidate ]]; then
+      pkg=$candidate
+      break
+    fi
+  done
+  [[ -n $pkg && -s $pkg ]] || die "Keyring preflight built no package."
+  pacman -Qip "$pkg" >/dev/null || die "pacman -Qip rejected $pkg."
+  bsdtar -tf "$pkg" | grep -qx 'usr/share/pacman/keyrings/angelos-repo.gpg' ||
+    die "Keyring package lacks usr/share/pacman/keyrings/angelos-repo.gpg."
+  if bsdtar -tf "$pkg" | grep -q 'usr/share/pacman/keyrings/angelos-repo\.asc'; then
+    die "Keyring package still contains the old .asc path."
+  fi
+  bsdtar -xOf "$pkg" usr/share/pacman/keyrings/angelos-repo.gpg |
+    cmp -s - "$preflight_dir/keyring/angelos-repo.gpg" ||
+    die "Keyring package content does not match the source key."
+  printf '>>> Keyring preflight OK: %s\n' "$(basename "$pkg")"
+}
+
+if [[ $MODE == preflight ]]; then
+  preflight
+  exit 0
+fi
+
 # Free disk space on the runner host: the standard Ubuntu runner has only about
 # 11 GB free, which is not enough for the 2 GB offline repository, the live
 # root filesystem and the squashfs plus ISO images. This mode runs a small
@@ -80,7 +139,7 @@ if [[ $MODE == deps ]]; then
   pacman -Syu --noconfirm --needed "${DEPS[@]}"
   exit 0
 fi
-[[ $MODE == all ]] || die "Usage: $0 [deps|free-disk|all]"
+[[ $MODE == all ]] || die "Usage: $0 [deps|free-disk|preflight|all]"
 
 [[ ${EUID} -eq 0 ]] || die "Run as root (mkarchiso and pacman need root)."
 [[ -f $SRC_DIR/Makefile && -d $SRC_DIR/profile ]] ||
@@ -191,7 +250,8 @@ else
   runuser -u "$BUILD_USER" -- bash -c \
     "cd '$WORK_ROOT' && ./tools/sign-repo.sh init && ./tools/sign-repo.sh export"
 fi
-cp "$WORK_ROOT/keys/angelos-repo.asc" "$WORK_ROOT/keyring/angelos-repo.asc"
+rm -f "$WORK_ROOT/keyring/angelos-repo.asc" "$WORK_ROOT/keyring/angelos-repo.gpg"
+cp "$WORK_ROOT/keys/angelos-repo.asc" "$WORK_ROOT/keyring/angelos-repo.gpg"
 runuser -u "$BUILD_USER" -- bash -c \
   "cd '$WORK_ROOT/keyring' && makepkg -sf --noconfirm"
 compgen -G "$WORK_ROOT/keyring/angelos-keyring-*.pkg.tar.zst" >/dev/null ||
