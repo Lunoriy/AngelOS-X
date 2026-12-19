@@ -2,7 +2,7 @@
 """Checkliste für zusätzliche Pakete während der AngelOS!-Installation.
 
 Die Oberfläche nutzt dieselbe schwarz/weiße TUI wie die AngelOS!-Apps.
-Sie schreibt die ausgewählten Paketnamen zeilenw[ueise in --output.
+Sie schreibt die ausgewählten Paketnamen zeilenweise in --output.
 """
 
 from __future__ import annotations
@@ -23,6 +23,264 @@ if TUI_DIR not in sys.path:
 import ui
 
 DEFAULT_CATALOG = "/usr/share/angelos/install/extra-packages.tsv"
-PACKAGE_RE = re.compile(r"^[a-z0-9@.+][a-z0-9@_+-]*$")
-BASE_NOTE = "Basis: btop ÷ fastfetch Ƿ eza · fzf · yazi · vlc — bereits enthalten"
+PACKAGE_RE = re.compile(r"^[a-z0-9@._+][a-z0-9@._+-]*$")
+BASE_NOTE = "Basis: btop · fastfetch · eza · fzf · yazi · vlc — bereits enthalten"
 
+
+@dataclass(frozen=True)
+class ExtraPackage:
+    package: str
+    category: str
+    description: str
+
+
+def parse_catalog(path: Path) -> list[ExtraPackage]:
+    """Liest package<TAB>kategorie<TAB>beschreibung aus dem Katalog."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"Katalog nicht lesbar: {path}: {exc}") from exc
+
+    packages: list[ExtraPackage] = []
+    seen: set[str] = set()
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [part.strip() for part in line.split("\t")]
+        if len(parts) < 3:
+            raise ValueError(f"Katalogzeile {number}: Paket, Kategorie und Beschreibung erwartet")
+        package, category, description = parts[:3]
+        if not PACKAGE_RE.fullmatch(package):
+            raise ValueError(f"Katalogzeile {number}: ungültiger Paketname {package!r}")
+        if package in seen:
+            continue
+        seen.add(package)
+        packages.append(ExtraPackage(package, category, description))
+    if not packages:
+        raise ValueError("Der Paketkatalog ist leer.")
+    return packages
+
+
+def parse_selected(raw: str, packages: list[ExtraPackage]) -> set[str]:
+    known = {item.package for item in packages}
+    return {item for item in re.split(r"[\s,]+", raw or "") if item in known}
+
+
+class PackagePicker:
+    def __init__(self, screen: ui.Screen, packages: list[ExtraPackage], selected: set[str]):
+        self.screen = screen
+        self.packages = packages
+        self.selected = set(selected)
+        self.index = 0
+        self.offset = 0
+        self.cancelled = False
+
+    def count(self) -> int:
+        return len(self.selected)
+
+    def draw(self) -> None:
+        screen = self.screen
+        screen.begin()
+        screen.header(
+            "INSTALLATION",
+            "Zusatzpakete · AngelOS!",
+            f"{self.count()} von {len(self.packages)} gewählt",
+        )
+        screen.put(2, 1, BASE_NOTE, "muted", screen.w - 2)
+
+        body_y = 4
+        body_height = max(6, screen.h - 7)
+        if screen.w >= 92:
+            list_width = max(54, int(screen.w * 0.58))
+            self.draw_list(body_y, 0, body_height, list_width)
+            self.draw_preview(body_y, list_width, body_height, screen.w - list_width)
+        else:
+            preview_height = 6
+            list_height = max(5, body_height - preview_height)
+            self.draw_list(body_y, 0, list_height, screen.w)
+            self.draw_preview(body_y + list_height, 0, preview_height, screen.w)
+
+        screen.footer("↑↓ · Leertaste ankreuzen · a alle · n keine · Enter OK · q Abbruch")
+        screen.end()
+
+    def draw_list(self, y: int, x: int, height: int, width: int) -> None:
+        screen = self.screen
+        screen.panel(y, x, height, width, "Zusatzpakete")
+        visible = max(1, height - 2)
+        if self.index < self.offset:
+            self.offset = self.index
+        elif self.index >= self.offset + visible:
+            self.offset = self.index - visible + 1
+        self.offset = max(0, min(self.offset, max(0, len(self.packages) - visible)))
+
+        for row in range(visible):
+            index = self.offset + row
+            if index >= len(self.packages):
+                break
+            package = self.packages[index]
+            marker = "❯" if index == self.index else " "
+            box = "[x]" if package.package in self.selected else "[ ]"
+            line = f"{marker} {box} {package.package:<12} {package.category}"
+            attr = "reverse" if index == self.index else "text"
+            screen.put(y + 1 + row, x + 2, ui.pad(line, width - 4), attr, width - 4)
+
+        if len(self.packages) > visible:
+            screen.put(
+                y + height - 2,
+                x + 2,
+                f"{self.index + 1}/{len(self.packages)} · Leertaste wählt",
+                "dim",
+                width - 4,
+            )
+
+    def draw_preview(self, y: int, x: int, height: int, width: int) -> None:
+        screen = self.screen
+        screen.panel(y, x, height, width, "Details")
+        if not self.packages:
+            return
+        package = self.packages[min(self.index, len(self.packages) - 1)]
+        state = "ausgewählt" if package.package in self.selected else "nicht ausgewählt"
+        screen.put(y + 1, x + 2, f"{ui.icon('pkg')} {package.package}", "strong", width - 4)
+        screen.put(y + 2, x + 2, f"{package.category} · {state}", "muted", width - 4)
+        top = y + 3
+        available = max(1, height - 5)
+        for line_number, line in enumerate(ui.wrap_text(package.description, width - 4)[:available]):
+            screen.put(top + line_number, x + 2, line, "text", width - 4)
+        if height >= 8:
+            screen.put(
+                y + height - 2,
+                x + 2,
+                "Basis bleiben immer installiert.",
+                "dim",
+                width - 4,
+            )
+
+    def toggle(self) -> None:
+        package = self.packages[self.index].package
+        if package in self.selected:
+            self.selected.remove(package)
+        else:
+            self.selected.add(package)
+
+    def handle_escape(self) -> bool:
+        """Wertet ein einzelnes Esc oder eine nicht dekodierte Pfeiltaste aus."""
+        self.screen.stdscr.timeout(40)
+        try:
+            second = self.screen.getch()
+            third = self.screen.getch() if second in (ord("["), ord("O")) else -1
+        finally:
+            self.screen.stdscr.timeout(250)
+        if second in (ord("["), ord("O")) and third == ord("A"):
+            self.index = max(0, self.index - 1)
+            return True
+        if second in (ord("["), ord("O")) and third == ord("B"):
+            self.index = min(len(self.packages) - 1, self.index + 1)
+            return True
+        self.cancelled = True
+        return False
+
+    def handle(self, ch: int) -> bool:
+        if ch == -1:
+            return True
+        if ch == 27:
+            return self.handle_escape()
+        if ch == ord("q"):
+            self.cancelled = True
+            return False
+        if ch in (curses.KEY_UP, ord("k")):
+            self.index = max(0, self.index - 1)
+        elif ch in (curses.KEY_DOWN, ord("j")):
+            self.index = min(len(self.packages) - 1, self.index + 1)
+        elif ch == curses.KEY_PPAGE:
+            self.index = max(0, self.index - max(1, self.screen.h - 9))
+        elif ch == curses.KEY_NPAGE:
+            self.index = min(len(self.packages) - 1, self.index + max(1, self.screen.h - 9))
+        elif ch in (ord(" "), ord("x"), ord("X")):
+            self.toggle()
+        elif ch in (ord("a"), ord("A")):
+            self.selected = {package.package for package in self.packages}
+        elif ch in (ord("n"), ord("N")):
+            self.selected.clear()
+        elif ch in (10, 13, curses.KEY_ENTER):
+            return False
+        return True
+
+    def run(self) -> int:
+        while True:
+            self.draw()
+            ch = self.screen.getch()
+            if not self.handle(ch):
+                break
+        return 1 if self.cancelled else 0
+
+
+def selftest() -> int:
+    sample = (
+        "# Testkatalog\n"
+        "yazi\tDateien\tTUI-Dateimanager\n"
+        "cava\tAudio\tAudiovisualisierer\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="angel-extras-test-") as tmp:
+        catalog = Path(tmp) / "catalog.tsv"
+        catalog.write_text(sample, encoding="utf-8")
+        packages = parse_catalog(catalog)
+        assert [item.package for item in packages] == ["yazi", "cava"], packages
+        assert parse_selected("yazi, cava, unbekannt", packages) == {"yazi", "cava"}
+        assert parse_selected("", packages) == set()
+    print("angelos-extra-packages selftest: ok")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--selftest" in argv:
+        return selftest()
+
+    parser = argparse.ArgumentParser(
+        description="Zusatzpakete für AngelOS! auswählen",
+    )
+    parser.add_argument("--catalog", default=DEFAULT_CATALOG, help="TSV-Paketkatalog")
+    parser.add_argument("--selected", default="", help="bereits ausgewählte Pakete, Komma-getrennt")
+    parser.add_argument("--output", help="Datei für die ausgewählten Paketnamen")
+    args = parser.parse_args(argv)
+
+    try:
+        packages = parse_catalog(Path(args.catalog))
+    except ValueError as exc:
+        print(f"Fehler: {exc}", file=sys.stderr)
+        return 1
+
+    selected = parse_selected(args.selected, packages)
+
+    def pick(stdscr):
+        picker = PackagePicker(ui.Screen(stdscr), packages, selected)
+        result = picker.run()
+        return result, picker.selected
+
+    try:
+        result, chosen = curses.wrapper(pick)
+    except KeyboardInterrupt:
+        return 130
+    except curses.error as exc:
+        print(f"Terminaloberfläche nicht verfügbar: {exc}", file=sys.stderr)
+        return 1
+
+    if result != 0:
+        return result
+
+    names = [item.package for item in packages if item.package in chosen]
+    text = "\n".join(names) + ("\n" if names else "")
+    if args.output:
+        try:
+            Path(args.output).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"Fehler beim Schreiben der Auswahl: {exc}", file=sys.stderr)
+            return 1
+    else:
+        print(text, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

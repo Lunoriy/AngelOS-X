@@ -47,6 +47,11 @@ mapfile -t extras < <(
     "$EXTRA_CATALOG"
 )
 packages+=("${extras[@]}")
+# The headers package is built with the kernel. Its dependencies are downloaded
+# too so the installer can offer NVIDIA Open (DKMS) offline.
+if compgen -G "$ROOT/kernel/linux-angel-headers-*.pkg.tar.zst" >/dev/null; then
+  packages+=(linux-angel-headers)
+fi
 ((${#packages[@]} > 0)) || fail "Paketliste ist leer."
 
 mapfile -t kernel_packages < <(
