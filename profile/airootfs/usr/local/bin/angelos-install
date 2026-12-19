@@ -459,13 +459,12 @@ verify_design() {
 
 copy_live_assets() {
   step "Übernehme AngelOS!-Konfiguration"
-  local path angelos_item
+  local path angelos_item live_pam target_pam pam_tmp
   for path in \
     /etc/angelos \
     /etc/zsh \
     /etc/skel \
     /etc/security/pwquality.conf \
-    /etc/pam.d/system-auth \
     /etc/pacman.d/angelos-repo.conf \
     /etc/vconsole.conf \
     /etc/systemd/journald.conf.d/angelos.conf \
@@ -509,6 +508,35 @@ copy_live_assets() {
   done
   run rm -rf "$TARGET/usr/share/angelos/repo"
 
+  # Keep the target's own PAM stack when it already configures pam_pwquality.
+  # Otherwise inject the quality check into the existing system-auth instead of
+  # replacing target-specific modules with the live system file.
+  live_pam=/etc/pam.d/system-auth
+  target_pam="$TARGET/etc/pam.d/system-auth"
+  if [[ -r $live_pam ]]; then
+    if [[ ! -e $target_pam ]]; then
+      run install -Dm644 "$live_pam" "$target_pam"
+    elif cmp -s "$live_pam" "$target_pam"; then
+      say "  PAM system-auth: already matches the live system"
+    elif grep -q 'pam_pwquality\.so' "$target_pam"; then
+      say "  PAM system-auth: target already configures pam_pwquality, kept"
+    elif grep -qE '^[[:space:]]*password[[:space:]].*pam_unix\.so' "$target_pam"; then
+      pam_tmp=$(mktemp)
+      awk '/^[[:space:]]*password[[:space:]].*pam_unix\.so/ && !done {
+             print "password   requisite                   pam_pwquality.so     retry=3"
+             done=1
+           }
+           { print }' "$target_pam" > "$pam_tmp"
+      run install -m 644 "$pam_tmp" "$target_pam"
+      rm -f "$pam_tmp"
+      say "  PAM system-auth: added pam_pwquality, target modules kept"
+    else
+      warn "Target PAM system-auth has no pam_unix password line; left unchanged"
+    fi
+  else
+    warn "Live PAM system-auth missing; password quality hook not installed"
+  fi
+
   if (( DRY_RUN )); then
     say "  + systemd-Boot, Benutzer, Passwörter und Einträge werden konfiguriert"
     return 0
@@ -530,7 +558,12 @@ EOF
 EOF
   printf 'LANG=%s\n' "$LOCALE" >"$TARGET/etc/locale.conf"
   rm -f "$TARGET/etc/sudoers.d/angel"
-  rm -f "$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+  if [[ -e "$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf" ]]; then
+    run rm -f "$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+    say "  Autologin removed from target; manual login on tty1 required."
+  else
+    say "  Autologin not enabled in target; manual login on tty1 required."
+  fi
 }
 
 configure_system() {
@@ -713,6 +746,7 @@ finish() {
     say "  Vencord:   nach dem ersten Discord-Start `angel vencord` ausführen"
   fi
   say "  Kernel:    AngelOS! Kernel 1.0 (Fable)"
+  say "  Autologin: disabled (log in manually as $USERNAME on tty1)"
   say "  Log:       $LOG"
   say ""
   say "  Nach dem Neustart: $USERNAME an tty1 anmelden – die Terminal-Sitzung startet automatisch."
