@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AngelVD
+GenericName=Media Player
+Comment=Lightweight libVLC player with the AngelOS glass interface
+Exec=angelvd %U
+Icon=media-playback-start
+Terminal=false
+Categories=AudioVideo;Audio;Video;Player;
+MimeType=video/mp4;video/webm;video/x-matroska;video/quicktime;video/x-msvideo;audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;
+StartupNotify=true
+StartupWMClass=angelvd

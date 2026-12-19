@@ -26,6 +26,9 @@ hl.bind(mod .. " + ALT + N", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Netzwer
 hl.bind(mod .. " + ALT + A", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Audio' -e angel audio"))
 hl.bind(mod .. " + ALT + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Einstellungen' -e angel settings"))
 
+-- AngelVD glass player (libVLC, glass window; terminal player stays `angel vd`)
+hl.bind(mod .. " + ALT + V", hl.dsp.exec_cmd("angelvd"))
+
 -- Desktop-Apps im Preset (transparent über conf/rules.lua)
 hl.bind(mod .. " + ALT + F", hl.dsp.exec_cmd("firefox"))
 hl.bind(mod .. " + ALT + D", hl.dsp.exec_cmd("discord"))
@@ -40,16 +43,6 @@ hl.bind(mod .. " + Tab", hl.dsp.window.cycle_next())
 hl.bind(mod .. " + SHIFT + Tab", hl.dsp.window.cycle_next({ next = false }))
 hl.bind(mod .. " + S", hl.dsp.workspace.toggle_special("angel"))
 hl.bind(mod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:angel" }))
-
--- Gruppen / Tabs
-hl.bind(mod .. " + G", hl.dsp.group.toggle())
-hl.bind(mod .. " + SHIFT + G", hl.dsp.window.move({ out_of_group = true }))
-hl.bind(mod .. " + CTRL + Tab", hl.dsp.group.next())
-hl.bind(mod .. " + CTRL + SHIFT + Tab", hl.dsp.group.prev())
-hl.bind(mod .. " + ALT + left", hl.dsp.group.move_window({ forward = false }))
-hl.bind(mod .. " + ALT + right", hl.dsp.group.move_window({ forward = true }))
-hl.bind(mod .. " + CTRL + ALT + left", hl.dsp.window.move({ into_or_create_group = "left" }))
-hl.bind(mod .. " + CTRL + ALT + right", hl.dsp.window.move({ into_or_create_group = "right" }))
 
 -- Fokus
 hl.bind(mod .. " + left", hl.dsp.focus({ direction = "left" }))
