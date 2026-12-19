@@ -565,10 +565,22 @@ else
 fi
 
 if grep -q 'angelos-desktop-transparency' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
-  grep -q 'opacity = "0.92 override 0.88 override 1.0 override"' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua; then
-  pass "Transparente Desktop-Fenster in Hyprland"
+  grep -q 'opacity = "0.92 override 0.88 override 1.0 override"' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
+  grep -q 'angelos-firefox-glass' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
+  grep -q 'blur    = true' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
+  ! grep -q 'class = "^(firefox|' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua; then
+  pass "Transparente Desktop-Fenster und Firefox-Blur in Hyprland"
 else
   fail "Hyprland-Transparenzregel fehlt"
+fi
+
+if [[ -r profile/airootfs/usr/share/angelos/firefox/theme/user.js ]] &&
+  grep -q 'toolkit.legacyUserProfileCustomizations.stylesheets' profile/airootfs/usr/share/angelos/firefox/theme/user.js &&
+  grep -q 'background: transparent' profile/airootfs/usr/share/angelos/firefox/theme/chrome/userChrome.css &&
+  [[ -x profile/airootfs/usr/local/bin/angel-firefox-theme ]]; then
+  pass "Firefox-Profiltheme (AngelOS Glass) vorhanden"
+else
+  fail "Firefox-Profiltheme fehlt"
 fi
 
 if grep -q 'ALT + F.*firefox' profile/airootfs/etc/skel/.config/hypr/conf/keybinds.lua &&

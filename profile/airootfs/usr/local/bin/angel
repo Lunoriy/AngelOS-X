@@ -731,6 +731,7 @@ AngelOS! – System-CLI
   angel center              Kontrollzentrum für alle Terminal-Apps
   angel vd <URL>            AngelVD: Video/Audio über libVLC
   angel vencord             Vencord für Discord einrichten
+  angel firefox-theme [status|install|remove]  AngelOS Glass für Firefox
   angel media               Medienplayer (VLC-Umbau, mpv)
   angel bt                  Bluetooth-Manager
   angel net                 WLAN-/LAN-Manager
@@ -774,6 +775,7 @@ case ${1:-help} in
   center | apps) shift; exec angel-center "$@" ;;
   vd | video | angelvd | angelVD) shift; exec angelVD "$@" ;;
   vencord | venCord) shift; exec angel-vencord "$@" ;;
+  firefox-theme | firefox) shift; exec angel-firefox-theme "$@" ;;
   media | player) shift; exec angel-media "$@" ;;
   bt | bluetooth) shift; exec angel-bt "$@" ;;
   net | network | wlan) shift; exec angel-net "$@" ;;
