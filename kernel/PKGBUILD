@@ -164,7 +164,15 @@ package_linux-angel-headers() {
   builddir="${pkgdir}/usr/lib/modules/${_kver}/build"
 
   install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
-    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+    vmlinux tools/bpf/bpftool/vmlinux.h
+  # The vendored source has no localversion.* files. Install version only
+  # when the build generated it.
+  local _file
+  for _file in localversion.* version; do
+    if [[ -f $_file ]]; then
+      install -Dt "$builddir" -m644 "$_file"
+    fi
+  done
   install -Dt "$builddir/kernel" -m644 kernel/Makefile
   install -Dt "$builddir/arch/x86" -m644 arch/x86/Makefile
   cp -t "$builddir" -a scripts
