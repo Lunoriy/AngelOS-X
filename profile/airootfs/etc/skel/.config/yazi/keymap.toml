@@ -1,21 +1,92 @@
-# AngelOS! - Yazi key bindings (on top of the upstream defaults)
+# AngelOS! - Yazi key bindings (prepended to the upstream defaults)
+# Enter opens, e opens in the editor, o opens with xdg-open.
 
+[[mgr.prepend_keymap]]
+on = "<Enter>"
+run = "open"
+desc = "Open"
+
+[[mgr.prepend_keymap]]
+on = "e"
+run = 'shell "${EDITOR:-vi} %s" --block'
+desc = "Open in editor"
+
+[[mgr.prepend_keymap]]
+on = "o"
+run = 'shell "xdg-open %s1" --orphan'
+desc = "Open with xdg-open"
+
+# Jump in the list: g g = first entry, G = last entry.
+[[mgr.prepend_keymap]]
+on = ["g", "g"]
+run = "arrow top"
+desc = "Go to top"
+
+[[mgr.prepend_keymap]]
+on = "G"
+run = "arrow bot"
+desc = "Go to bottom"
+
+# Find in the current directory.
+[[mgr.prepend_keymap]]
+on = "/"
+run = "find --smart"
+desc = "Find file"
+
+# Files: copy, paste, trash, create, rename.
+[[mgr.prepend_keymap]]
+on = "y"
+run = "yank"
+desc = "Yank (copy)"
+
+[[mgr.prepend_keymap]]
+on = "p"
+run = "paste"
+desc = "Paste"
+
+[[mgr.prepend_keymap]]
+on = "d"
+run = "remove"
+desc = "Trash selected files"
+
+[[mgr.prepend_keymap]]
+on = "a"
+run = "create"
+desc = "Create file or folder (end with /)"
+
+[[mgr.prepend_keymap]]
+on = "r"
+run = "rename --cursor=before_ext"
+desc = "Rename"
+
+[[mgr.prepend_keymap]]
+on = "q"
+run = "quit"
+desc = "Quit Yazi"
+
+# File information for the hovered entry.
+[[mgr.prepend_keymap]]
+on = "<Tab>"
+run = "spot"
+desc = "File info"
+
+# Quick locations.
 [[mgr.prepend_keymap]]
 on = ["g", "h"]
 run = "cd ~"
-desc = "Go to home directory"
-
-[[mgr.prepend_keymap]]
-on = ["g", "c"]
-run = "cd ~/.config"
-desc = "Go to configuration directory"
+desc = "Go home"
 
 [[mgr.prepend_keymap]]
 on = ["g", "d"]
 run = "cd ~/Downloads"
-desc = "Go to downloads directory"
+desc = "Go to Downloads"
+
+[[mgr.prepend_keymap]]
+on = ["g", "c"]
+run = "cd ~/.config"
+desc = "Go to configuration"
 
 [[mgr.prepend_keymap]]
 on = ["g", "p"]
 run = "cd ~/Pictures"
-desc = "Go to pictures directory"
+desc = "Go to Pictures"

@@ -1,15 +1,40 @@
 # AngelOS! - Yazi file manager configuration
-# Theme and key bindings live in theme.toml and keymap.toml.
+# Theme: theme.toml (monochrome glass). Keys: keymap.toml.
+# In the live system Yazi starts in $HOME (or the folder given to angel-files).
 
 [mgr]
-ratio = [1, 4, 3]
+ratio          = [1, 4, 3]
+sort_by        = "alphabetical"
 sort_dir_first = true
-show_hidden = false
-show_symlink = true
+show_hidden    = false
+show_symlink   = true
+# Readable rows: name on the left, size on the right.
+linemode       = "size"
+scrolloff      = 5
+
+[preview]
+# Image, video, PDF and archive previews use Yazi's default previewers.
+# They need kitty (graphics protocol) plus ffmpeg, poppler and 7zip.
+wrap          = "yes"
+tab_size      = 4
+max_width     = 600
+max_height    = 900
+image_delay   = 30
+image_filter  = "triangle"
+image_quality = 80
 
 [opener]
-
-# Media files open with VLC, which is part of the base installation.
+# Enter uses the default [open] rules (folders enter, text opens here,
+# media plays, other files go through xdg-open).
+edit = [
+	{ run = "${EDITOR:-vi} %s", desc = "$EDITOR", block = true, for = "unix" },
+]
 play = [
-	{ run = "vlc %s1", desc = "VLC", orphan = true },
+	{ run = "vlc %s1", desc = "VLC", orphan = true, for = "linux" },
+]
+open = [
+	{ run = "xdg-open %s1", desc = "xdg-open", for = "linux" },
+]
+reveal = [
+	{ run = "xdg-open %d1", desc = "Reveal in file manager", for = "linux" },
 ]

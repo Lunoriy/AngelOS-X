@@ -23,8 +23,8 @@ hl.bind("PRINT", hl.dsp.exec_cmd("angel-shot region"))
 hl.bind(mod .. " + PRINT", hl.dsp.exec_cmd("angel-shot screen"))
 hl.bind(mod .. " + SHIFT + PRINT", hl.dsp.exec_cmd("angel-shot window"))
 hl.bind(mod .. " + SHIFT + R", hl.dsp.exec_cmd("angel-record toggle"))
--- File manager (Yazi in kitty)
-hl.bind(mod .. " + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Files' -e yazi"))
+-- File manager (angel-files: Yazi in a glass kitty window, class angel-files)
+hl.bind(mod .. " + E", hl.dsp.exec_cmd("angel-files"))
 
 -- Preset apps: control center and the five terminal tools
 hl.bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Control Center' -e angel center"))
