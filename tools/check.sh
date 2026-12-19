@@ -568,7 +568,8 @@ if grep -q 'angelos-desktop-transparency' profile/airootfs/etc/skel/.config/hypr
   grep -q 'opacity = "0.92 override 0.88 override 1.0 override"' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
   grep -q 'angelos-firefox-glass' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
   grep -q 'blur    = true' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
-  ! grep -q 'class = "^(firefox|' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua; then
+  grep -q 'opacity = "1.0 override 1.0 override"' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua &&
+  [[ $(grep -c 'class = "^(firefox|' profile/airootfs/etc/skel/.config/hypr/conf/rules.lua) -eq 1 ]]; then
   pass "Transparente Desktop-Fenster und Firefox-Blur in Hyprland"
 else
   fail "Hyprland-Transparenzregel fehlt"
