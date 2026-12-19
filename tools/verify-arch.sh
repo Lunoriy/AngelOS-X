@@ -202,9 +202,9 @@ run_as_makepkg_user() {
   local dir=$1
   shift
   if ((EUID != 0)); then
-    (cd "$dir" && "$@")
+    (cd "$dir" && timeout "$STEP_TIMEOUT" "$@")
   elif [[ -n $MKS_USER ]]; then
-    (cd "$dir" && runuser -u "$MKS_USER" -- "$@")
+    (cd "$dir" && timeout "$STEP_TIMEOUT" runuser -u "$MKS_USER" -- "$@")
   else
     return 127
   fi
@@ -236,8 +236,7 @@ check_pkgbuilds() {
       fi
       chown -R "$MKS_USER" "$tmp"
     fi
-    out=$(timeout "$STEP_TIMEOUT" \
-      run_as_makepkg_user "$tmp" makepkg --printsrcinfo 2>&1)
+    out=$(run_as_makepkg_user "$tmp" makepkg --printsrcinfo 2>&1)
     rc=$?
     rm -rf "$tmp"
     if ((rc != 0)); then
