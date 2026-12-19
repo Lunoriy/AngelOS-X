@@ -1,8 +1,8 @@
-"""Audio-Manager im AngelOS-Preset-Design.
+"""Audio manager in the AngelOS preset design.
 
-PipeWire/WirePlumber über wpctl: Ausgabegeräte, Eingabegeräte und Streams mit
-Lautstärke, Stummschaltung und Standardgerät. Keine grafische Toolkit-
-Abhängigkeit, nur Terminal und PipeWire.
+PipeWire/WirePlumber via wpctl: output devices, input devices and streams with
+volume, mute and default device. No graphical toolkit dependency, only the
+terminal and PipeWire.
 """
 
 from __future__ import annotations
@@ -121,11 +121,11 @@ class AudioApp:
 
     def refresh(self):
         if not have("wpctl"):
-            self.error = "wpctl fehlt. Installiere pipewire und wireplumber."
+            self.error = "wpctl is missing. Install pipewire and wireplumber."
             return
         rc, out, err = run(["wpctl", "status"], timeout=6)
         if rc != 0:
-            self.error = (err or out).strip() or "PipeWire ist nicht erreichbar."
+            self.error = (err or out).strip() or "PipeWire is not reachable."
             return
         self.error = ""
         self.sinks, self.sources, self.streams = parse_status(out)
@@ -146,13 +146,13 @@ class AudioApp:
     def set_default(self):
         node = self.current()
         if not node or node.kind == "Stream":
-            self.notify("Streams haben kein Standardgerät")
+            self.notify("Streams have no default device")
             return
         rc, out, err = run(["wpctl", "set-default", str(node.node_id)], timeout=3)
         if rc == 0:
-            self.notify(f"Standard: {node.name}", 4)
+            self.notify(f"Default: {node.name}", 4)
         else:
-            self.notify((err or out or "Fehler").strip(), 4)
+            self.notify((err or out or "Error").strip(), 4)
         self.refresh()
 
     def change_volume(self, delta: float):
@@ -162,9 +162,9 @@ class AudioApp:
         amount = f"{abs(int(round(delta * 100)))}%{'+' if delta > 0 else '-'}"
         rc, out, err = run(["wpctl", "set-volume", str(node.node_id), amount], timeout=3)
         if rc == 0:
-            self.notify(f"Lautstärke {node.percent}%")
+            self.notify(f"Volume {node.percent}%")
         else:
-            self.notify((err or out or "Fehler").strip(), 4)
+            self.notify((err or out or "Error").strip(), 4)
         self.refresh()
 
     def set_volume(self, value: float):
@@ -173,9 +173,9 @@ class AudioApp:
             return
         rc, out, err = run(["wpctl", "set-volume", str(node.node_id), f"{value:.2f}"], timeout=3)
         if rc == 0:
-            self.notify(f"Lautstärke {int(round(value * 100))}%")
+            self.notify(f"Volume {int(round(value * 100))}%")
         else:
-            self.notify((err or out or "Fehler").strip(), 4)
+            self.notify((err or out or "Error").strip(), 4)
         self.refresh()
 
     def toggle_mute(self):
@@ -184,20 +184,20 @@ class AudioApp:
             return
         rc, out, err = run(["wpctl", "set-mute", str(node.node_id), "toggle"], timeout=3)
         if rc == 0:
-            self.notify("Stumm" if not node.muted else "Ton an")
+            self.notify("Unmuted" if node.muted else "Muted")
         else:
-            self.notify((err or out or "Fehler").strip(), 4)
+            self.notify((err or out or "Error").strip(), 4)
         self.refresh()
 
     def help(self):
         self.screen.message(
-            "Audio – Hilfe",
+            "Audio - Help",
             [
-                "1 Ausgabe, 2 Eingabe, 3 Streams; Tab wechselt die Bereiche.",
-                "Enter setzt das gewählte Gerät als Standard.",
-                "+/- ändert die Lautstärke um 5 %, 0 setzt 100 %, 5 setzt 50 %.",
-                "m schaltet stumm/laut, r liest PipeWire neu ein.",
-                "Streams sind einzelne Anwendungen; dort gilt dieselbe Steuerung.",
+                "1 Output, 2 Input, 3 Streams; Tab switches sections.",
+                "Enter sets the selected device as default.",
+                "+/- changes volume by 5 %, 0 sets 100 %, 5 sets 50 %.",
+                "m toggles mute, r reloads PipeWire.",
+                "Streams are individual applications; the same controls apply.",
             ],
         )
 
@@ -209,26 +209,26 @@ class AudioApp:
         if sink:
             volume = f"{sink.percent}%"
             if sink.muted:
-                volume += " stumm"
+                volume += " muted"
         screen.begin()
-        screen.header("AUDIO", "PipeWire · WirePlumber", f"Ausgabe {volume}")
-        tabs = [("sinks", "Ausgabe"), ("sources", "Eingabe"), ("streams", "Streams")]
+        screen.header("AUDIO", "PipeWire · WirePlumber", f"Output {volume}")
+        tabs = [("sinks", "Output"), ("sources", "Input"), ("streams", "Streams")]
         x = 1
         for key, title in tabs:
             text = f" {title} "
             screen.put(2, x, text, "reverse" if self.tab == key else "muted")
             x += ui.text_width(text) + 1
         if sink:
-            screen.put(3, 1, f"{ui.icon('volume')} Standard-Ausgabe: {ui.clip(sink.name, 60)}", "muted", screen.w - 2)
+            screen.put(3, 1, f"{ui.icon('volume')} Default output: {ui.clip(sink.name, 60)}", "muted", screen.w - 2)
         if source:
-            screen.put(4, 1, f"{ui.icon('audio')} Standard-Eingabe: {ui.clip(source.name, 60)}", "muted", screen.w - 2)
+            screen.put(4, 1, f"{ui.icon('audio')} Default input: {ui.clip(source.name, 60)}", "muted", screen.w - 2)
         if self.error:
             screen.put(5, 1, ui.clip(self.error, screen.w - 2), "warn")
         body_y = 6
         body_height = max(5, screen.h - 11)
         self.draw_nodes(body_y, 0, body_height, screen.w)
         self.draw_detail(screen.h - 5, 0, 3, screen.w)
-        hints = "1/2/3 · Enter Standard · +/- Vol · m Stumm · 0/5 100/50 % · ? · q"
+        hints = "1/2/3 · Enter Default · +/- Vol · m Mute · 0/5 100/50 % · ? · q"
         if self.status and time.time() < self.status_until:
             hints = self.status
         screen.footer(hints)
@@ -237,7 +237,7 @@ class AudioApp:
     def draw_nodes(self, y: int, x: int, height: int, width: int):
         screen = self.screen
         nodes = self.nodes()
-        titles = {"sinks": "Ausgabegeräte", "sources": "Eingabegeräte", "streams": "Streams"}
+        titles = {"sinks": "Output Devices", "sources": "Input Devices", "streams": "Streams"}
         screen.panel(y, x, height, width, f"{titles[self.tab]} · {len(nodes)}")
         visible = max(1, height - 2)
         if self.selected < self.offset:
@@ -245,7 +245,7 @@ class AudioApp:
         elif self.selected >= self.offset + visible:
             self.offset = self.selected - visible + 1
         if not nodes:
-            screen.put(y + 2, x + 2, "Keine Geräte in diesem Bereich.", "dim", width - 4)
+            screen.put(y + 2, x + 2, "No devices in this section.", "dim", width - 4)
         for row in range(visible):
             index = self.offset + row
             if index >= len(nodes):
@@ -254,7 +254,7 @@ class AudioApp:
             selected = index == self.selected
             marker = "*" if node.default else " "
             glyph = ui.icon("volume") if node.kind != "Stream" else ui.icon("media")
-            mute = " stumm" if node.muted else ""
+            mute = " muted" if node.muted else ""
             name = ui.clip(node.name, max(1, width - 38))
             bar = ui.bar(node.percent, 10)
             text = f"{'❯' if selected else ' '} {marker} {glyph} {name}"
@@ -266,12 +266,12 @@ class AudioApp:
     def draw_detail(self, y: int, x: int, height: int, width: int):
         screen = self.screen
         node = self.current()
-        screen.panel(y, x, height, width, "Auswahl")
+        screen.panel(y, x, height, width, "Selection")
         if not node:
-            screen.put(y + 1, x + 2, "Kein Eintrag gewählt.", "dim", width - 4)
+            screen.put(y + 1, x + 2, "No entry selected.", "dim", width - 4)
             return
-        state = "Standard" if node.default else ("Stream" if node.kind == "Stream" else "Gerät")
-        mute = " · stumm" if node.muted else ""
+        state = "Default" if node.default else ("Stream" if node.kind == "Stream" else "Device")
+        mute = " · muted" if node.muted else ""
         screen.put(y + 1, x + 2,
                    f"ID {node.node_id} · {state} · {node.percent}%{mute} · {ui.clip(node.name, width - 40)}",
                    "muted", width - 4)
@@ -327,7 +327,7 @@ class AudioApp:
             return True
         if ch == ord("r"):
             self.refresh()
-            self.notify("Aktualisiert")
+            self.notify("Reloaded")
             return True
         return True
 
@@ -337,7 +337,7 @@ class AudioApp:
 
     def run(self) -> int:
         if not have("wpctl"):
-            self.screen.message("Audio", "wpctl fehlt. Installiere pipewire und wireplumber.", "error")
+            self.screen.message("Audio", "wpctl is missing. Install pipewire and wireplumber.", "error")
             return 1
         while True:
             self.draw()
@@ -358,7 +358,7 @@ Audio
  │
  ├─ Sinks:
  │  *   48. Built-in Audio Analog Stereo        [vol: 0.50]
- │      49. USB-Kopfhörer                       [vol: 0.80]
+ │      49. USB Headphones                      [vol: 0.80]
  │
  ├─ Sources:
  │  *   50. Built-in Audio Analog Stereo        [vol: 1.00]
@@ -376,7 +376,7 @@ Video
     sinks, sources, streams = parse_status(sample)
     assert len(sinks) == 2 and len(sources) == 1 and len(streams) == 2, (sinks, sources, streams)
     assert sinks[0].default and sinks[0].percent == 50
-    assert sinks[1].name == "USB-Kopfhörer"
+    assert sinks[1].name == "USB Headphones"
     assert streams[0].name == "Firefox · output_FR"
     assert streams[1].percent == 60
     print("angel-audio selftest: ok")
@@ -388,9 +388,9 @@ def main(argv: list[str] | None = None) -> int:
     if "--selftest" in argv:
         return selftest()
     if "--help" in argv or "-h" in argv:
-        print("AngelOS! Audio-Manager")
-        print("Aufruf: angel audio   (TUI; benötigt pipewire + wireplumber)")
-        print("Optionen: --selftest")
+        print("AngelOS! Audio Manager")
+        print("Usage: angel audio   (TUI; requires pipewire + wireplumber)")
+        print("Options: --selftest")
         return 0
     try:
         curses.wrapper(lambda stdscr: AudioApp(ui.Screen(stdscr)).run())
