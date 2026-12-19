@@ -30,7 +30,7 @@ existing operating system nor a network connection.
 
 ```bash
 sudo angel install                      # disk installer
-sudo angelos-install --user angel --extras yazi,cava
+sudo angelos-install --user angel --extras cava,nvidia-open-dkms
 angel channel list                      # stable / preview / nightly
 sudo angel channel set preview          # switch channel
 angel update                            # pacman -Syu through the channel
@@ -40,10 +40,13 @@ angel vencord                           # set up Vencord after first Discord sta
 
 The installer asks for the user name, the root and user passwords, and a
 checklist of optional packages such as `firefox`, `discord`, `telegram-desktop`,
-`thunderbird`, `yazi`, `cava`, `neovim`, `zellij`, `tmux`, `htop`, `ncdu`,
-`ripgrep`, `fd`, `bat`, `lazygit`, `newsboat` and `w3m`. `btop`, `fastfetch`,
-`eza` and `fzf` are part of the base installation. Selecting `vencord` also
-selects `discord`.
+`thunderbird`, `vencord`, `nvidia-open-dkms`, `cava`, `neovim`, `zellij`,
+`tmux`, `htop`, `ncdu`, `bat`, `lazygit`, `newsboat` and `w3m`. `btop`,
+`fastfetch`, `eza`, `fzf`, `yazi`, `vlc`, `tar`, `zip`, `unzip`, `man-db`,
+`xdg-user-dirs`, `exfatprogs`, `sound-theme-freedesktop` and the
+Mesa/Vulkan/VA-API userspace drivers are part of the base installation. Selecting
+`vencord` also selects `discord`; selecting `nvidia-open-dkms` also installs
+`linux-angel-headers`.
 
 Passwords follow the same policy in `angel-passwd` and `pam_pwquality`: 12 to
 128 characters, no whitespace, at least three of lowercase, uppercase, digits
@@ -68,6 +71,7 @@ Shortcuts:
 
 - `SUPER+Return` — terminal; `SUPER+D` — monitor; `SUPER+Shift+L` — AngelLog
 - `SUPER+Shift+C` — control center; `SUPER+B` — next background
+- `SUPER+Shift+B` — background status; `SUPER+E` — Yazi file manager
 - `SUPER+Alt+M/B/N/A/E` — media, Bluetooth, network, audio, settings
 - `SUPER+Alt+F/D/T` — Firefox, Discord, Telegram Desktop
 - `SUPER+1..0` / `SUPER+Shift+1..0` — switch workspace / move window
@@ -83,6 +87,8 @@ angelVD --audio <URL>     # audio without a video window
 angelVD --fullscreen <URL>  # fullscreen video
 angelVD stop              # stop current playback
 angel media               # AngelPlayer (mpv)
+angel vlc [file]          # VLC Media Player
+angel files [folder]      # Yazi file manager (aliases: files, y)
 angel bt                  # Bluetooth manager
 angel net                 # Wi-Fi/LAN manager
 angel audio               # audio output/input and streams

@@ -11,8 +11,8 @@ release is 1.0 "Auriel" with the AngelOS! Kernel 1.0 "Fable" (`linux-angel`,
 Linux 7.3.5). It boots as a UEFI live ISO with an offline installer: the
 kernel, target packages and optional extras sit in a local pacman repository on
 the image, so installing to disk needs no network. The installed system starts
-Hyprland with kitty and Zsh, a small set of terminal apps, AngelBoot boot
-reporting, and AngelLog.
+Hyprland with kitty and Zsh, a small set of terminal apps, Yazi and VLC,
+AngelBoot boot reporting, and AngelLog.
 
 ## Architecture
 
@@ -26,9 +26,10 @@ flowchart TD
     H --> CLI[angel CLI]
     H --> TUI[angel center: media, Bluetooth, network, audio, settings]
     H --> VD[angelVD libVLC]
+    H --> FM[Yazi + VLC]
     H --> LOG[angellog journalctl frontend]
 
-    K --> R[make kernel: linux-angel package]
+    K --> R[make kernel: linux-angel + linux-angel-headers]
     R --> REPO[make iso-repo: offline repo]
     REPO --> ISO[make iso: mkarchiso]
     ISO --> INST[angelos-install on the live ISO]
@@ -47,16 +48,18 @@ sudo pacman -S --needed base-devel archiso pacman-contrib libdrm python \
   ffmpeg python-numpy python-pillow bc bison cpio flex gettext git kmod \
   libelf pahole perl tar xz zstd
 
-make check       # syntax and consistency checks
-make kernel      # build linux-angel 1.0 (Fable)
-make iso         # assets, media, overlay daemon, offline repo, ISO
-make run         # boot the ISO in QEMU (UEFI)
+make check-patches  # apply the kernel patches offline
+make kernel         # build linux-angel and linux-angel-headers 1.0 (Fable)
+make iso            # assets, media, overlay daemon, offline repo, ISO
 ```
 
-The kernel build takes the Arch kernel config from `/boot/config-linux` or a
-verified `kernel/arch.config`. `make iso` writes
-`out/angelos-<YYYY.MM.DD>-x86_64.iso`. `make run` needs `qemu-system-x86_64`
-and EDK2 OVMF firmware.
+The kernel source, base configuration and patches are vendored in `kernel/`;
+`make kernel` needs no network access. It reassembles
+`kernel/linux-7.3.5.tar.xz` from the four parts in `kernel/source/` with
+`kernel/source/assemble.sh`, checks the pinned SHA-256 and builds
+`linux-angel` plus the split `linux-angel-headers` package. `make iso` writes
+`out/angelos-<YYYY.MM.DD>-x86_64.iso`. See [kernel/README.md](kernel/README.md)
+for the layout and the kernel update workflow.
 
 ## Usage
 
@@ -66,13 +69,17 @@ the live session as user `angel`.
 ```bash
 sudo angel install          # offline disk installer
 angel center                # control center for the terminal apps
+angel files                 # Yazi file manager (aliases: files, y)
+angel vlc                   # VLC Media Player
 angel status                # system overview
 angel update                # update through the active channel
 ```
 
 The installer asks for the user name, passwords and optional packages, then
-wipes the selected disk and installs from the ISO's local repository. All
-options are in [docs/usage.md](docs/usage.md).
+wipes the selected disk and installs from the ISO's local repository. Yazi,
+VLC and the GPU userspace stack are part of the base system; optional
+`nvidia-open-dkms` automatically adds `linux-angel-headers`. All options are in
+[docs/usage.md](docs/usage.md).
 
 > **Screenshot placeholder:** `docs/images/shell.png`
 
@@ -82,7 +89,7 @@ options are in [docs/usage.md](docs/usage.md).
 | --- | --- |
 | [docs/usage.md](docs/usage.md) | Installation, boot modes, commands, terminal apps, configuration |
 | [docs/architecture.md](docs/architecture.md) | Components, boot flow, installer, channels, repository layout |
-| [kernel/README.md](kernel/README.md) | Kernel package, configuration, patches, identity module |
+| [kernel/README.md](kernel/README.md) | Kernel packages, vendored source, configuration, patches, identity module |
 | [branding/README.md](branding/README.md) | Brand assets and boot banner workflow |
 | [keyring/README.md](keyring/README.md) | Repository signing and keyring package |
 

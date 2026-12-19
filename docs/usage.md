@@ -47,11 +47,14 @@ network connection is used or required.
 
 Without `--extras` and without `--yes`, the installer shows a checklist of
 optional packages: `firefox`, `discord`, `telegram-desktop`, `thunderbird`,
-`vencord`, `yazi`, `cava`, `neovim`, `zellij`, `tmux`, `htop`, `ncdu`,
-`ripgrep`, `fd`, `bat`, `lazygit`, `newsboat` and `w3m`. Selecting `vencord`
-adds `discord` and sets up the Vencord patch after the first Discord start with
-`angel vencord`; `vencord` itself is not a pacman package. The base system
-already includes `btop`, `fastfetch`, `eza` and `fzf`.
+`vencord`, `nvidia-open-dkms`, `cava`, `neovim`, `zellij`, `tmux`, `htop`,
+`ncdu`, `bat`, `lazygit`, `newsboat` and `w3m`. Selecting `vencord` adds
+`discord` and sets up the Vencord patch after the first Discord start with
+`angel vencord`; `vencord` itself is not a pacman package. Selecting
+`nvidia-open-dkms` also installs `linux-angel-headers` so the kernel module
+builds offline. The base system includes `btop`, `fastfetch`, `eza`, `fzf`,
+`yazi`, `vlc`, `tar`, `zip`, `unzip`, `man-db`, `xdg-user-dirs`, `exfatprogs`,
+`sound-theme-freedesktop` and the Mesa/Vulkan/VA-API userspace drivers.
 
 The installer asks for the user name (unless given), the root and user
 passwords, and the LUKS passphrase when `--encrypt` is set. Passwords follow
@@ -83,6 +86,9 @@ brand-related words.
 | `angel boot timeline\|status\|mode\|splash\|sound` | AngelBoot state and options |
 | `angel history [query]` | searchable shell history |
 | `angel vd <URL>` | AngelVD media player |
+| `angel vlc [file]` | start VLC Media Player |
+| `angel files [dir]` | start Yazi file manager (aliases `files`, `y`) |
+| `angel firefox-theme [status\|install\|remove]` | Firefox theme integration |
 | `angel vencord` | set up Vencord for Discord |
 | `angel media`, `bt`, `net`, `audio`, `settings`, `center` | terminal apps |
 | `angel version` | version and kernel identity |
@@ -155,7 +161,8 @@ starts `angelbg`.
 | `SUPER+Shift+C` | `angel center` |
 | `SUPER+Alt+M/B/N/A/E` | media, Bluetooth, network, audio, settings |
 | `SUPER+Alt+F/D/T` | Firefox, Discord, Telegram Desktop |
-| `SUPER+B` | next background |
+| `SUPER+B`, `SUPER+Shift+B` | next background, background status |
+| `SUPER+E` | Yazi file manager in kitty (`angel files`) |
 | `SUPER+1..0`, `SUPER+Shift+1..0` | workspace, move window to workspace |
 | `SUPER+F`, `SUPER+V`, `SUPER+Q` | fullscreen, floating, close |
 | `SUPER+L`, `SUPER+M` | lock screen, exit Hyprland |
@@ -163,7 +170,9 @@ starts `angelbg`.
 `angelbg start` selects the background for `BACKGROUND_MODE`; `angelbg next`
 picks a random image from `/usr/share/angelos/backgrounds/`; `angelbg status`
 shows the current state. Video backgrounds need `mpvpaper` from the AUR; if it
-is missing, `angelbg` falls back to a static image.
+is missing, `angelbg` falls back to a static image. Yazi and VLC are part of the
+base installation; `angel files`, `angel vlc`, the `files`/`y` shell aliases and
+`SUPER+E` start them without leaving the terminal session.
 
 ## Terminal apps
 

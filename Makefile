@@ -11,22 +11,27 @@ CFLAGS     ?= -O2 -std=c11 -Wall -Wextra -Wno-unused-parameter
 
 .DEFAULT_GOAL := help
 
-.PHONY: help assets media splash angelbootd kernel keys repo keyring iso iso-repo clean
+.PHONY: help check-patches assets media splash angelbootd kernel kernel-source keys repo keyring iso iso-repo clean
 
 help:
 	@echo "AngelOS! 1.0 (Auriel) – Build-Ziele"
 	@echo ""
+	@echo "  make check-patches  Kernel-Patches offline gegen Linux 7.3.5 prüfen"
 	@echo "  make assets       Banner importieren, Emblem/Wortmarke ausschneiden"
 	@echo "  make media        MP4-Hintergrund und Startsound erzeugen"
 	@echo "  make splash       Nur ein neues Boot-Banner importieren (SPLASH=<datei>)"
 	@echo "  make angelbootd   DRM-Overlay-Daemon kompilieren"
 	@echo "  make kernel       AngelOS! Kernel 1.0 (Fable) bauen"
+	@echo "  make kernel-source Mitgeliefertes Kernel-Quellarchiv zusammensetzen"
 	@echo "  make keys         Repository-Signaturschlüssel erzeugen/exportieren"
 	@echo "  make repo         optionales Update-Repository bauen und signieren"
 	@echo "  make keyring      angelos-keyring-Paket bauen"
 	@echo "  make iso         Offline-Installer-ISO mit AngelOS! Kernel bauen"
 	@echo "  make iso-repo    Kernel + Basis-/Zusatzpakete in die ISO laden"
 	@echo "  make clean       Build-Artefakte entfernen"
+
+check-patches:
+	./tools/check-patches.sh
 
 assets:
 	python3 tools/make-branding.py
@@ -47,7 +52,10 @@ angelbootd:
 		-o build/angelbootd src/angelbootd/angelbootd.c \
 		$(shell $(PKG_CONFIG) --libs libdrm)
 
-kernel:
+kernel-source:
+	bash kernel/source/assemble.sh
+
+kernel: kernel-source
 	cd kernel && makepkg -sf --cleanbuild --noconfirm
 
 keys:
@@ -78,7 +86,7 @@ iso-repo: kernel
 
 clean:
 	rm -rf build out work
-	rm -rf kernel/src kernel/pkg kernel/*.pkg.tar.zst
+	rm -rf kernel/src kernel/pkg kernel/*.pkg.tar.zst kernel/linux-*.tar.xz kernel/linux-*.tar.xz.tmp
 	rm -rf profile/repo profile/pacman.conf
 	rm -rf profile/airootfs/usr/share/angelos/repo
 	rm -f profile/airootfs/usr/local/bin/angelbootd
