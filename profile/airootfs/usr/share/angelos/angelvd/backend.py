@@ -115,6 +115,10 @@ class VlcBackend:
             "angelvd",
             "--no-video-title-show",
             "--no-osd",
+            "--aout=pulse",
+            "--sub-language=de",
+            "--audio-language=de",
+            "--sub-autodetect-file",
             "--quiet",
             "--network-caching=1500",
         ]
