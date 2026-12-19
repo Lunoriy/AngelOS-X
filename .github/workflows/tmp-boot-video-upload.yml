@@ -1,0 +1,37 @@
+name: tmp-boot-video-upload
+
+on:
+  push:
+    branches: [feat/boot-video-asset]
+    paths:
+      - ".github/workflows/tmp-boot-video-upload.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/boot-video-asset
+          fetch-depth: 0
+      - name: Fetch and verify clip
+        run: |
+          set -euo pipefail
+          curl -fsS -X POST -o /tmp/angelos-boot.mp4 https://temp.sh/DfBXx/AngelOS_Orbital_Loop_Clean.mp4
+          echo "46791b26913455009aab7c09aaf152b6f01f5de496c00c5f195a27473fd02de0  /tmp/angelos-boot.mp4" | sha256sum -c -
+          test "$(stat -c%s /tmp/angelos-boot.mp4)" = "227479"
+          mkdir -p profile/airootfs/usr/share/angelos/boot
+          cp /tmp/angelos-boot.mp4 profile/airootfs/usr/share/angelos/boot/angelos-boot.mp4
+          chmod 644 profile/airootfs/usr/share/angelos/boot/angelos-boot.mp4
+      - name: Commit clip
+        run: |
+          set -euo pipefail
+          git config user.name "Lunoriy"
+          git config user.email "297418407+Lunoriy@users.noreply.github.com"
+          git rm -q .github/workflows/tmp-boot-video-upload.yml
+          git add profile/airootfs/usr/share/angelos/boot/angelos-boot.mp4
+          git commit -m "feat(boot): add Orbital boot video clip"
+          git push origin HEAD:feat/boot-video-asset
