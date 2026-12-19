@@ -313,7 +313,7 @@ class BarWifiBackendTests(unittest.TestCase):
         self.assertEqual(bar_netbt.wifi_status_text(state), "No Wi-Fi adapter found")
 
     def test_password_is_sent_via_stdin_not_argv_and_uses_sudo(self):
-        runner = StubRunner({"("sudo", "-n", "nmcli", "--ask", "device", "wifi", "connect",
+        runner = StubRunner({("sudo", "-n", "nmcli", "--ask", "device", "wifi", "connect",
                               "CafeNet"): (0, "Device 'wlan0' successfully activated\n", "")})
         backend = make_backend(runner, sudo_prefix=["sudo", "-n"])
         ok, message = backend.connect_wifi("CafeNet", "s3cret")
