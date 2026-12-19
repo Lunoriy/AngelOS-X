@@ -5,7 +5,8 @@ Files:
 - `.github/workflows/qemu-smoke.yml` - GitHub Actions job (ubuntu-latest).
 - `tools/qemu-smoke-resolve.sh` - finds the ISO artifact `angelos-x-iso`
   (explicit run id, the triggering `iso-build` run, or the latest artifact).
-  Writes a SKIP summary if no ISO exists.
+  Writes a SKIP summary if no ISO exists. The screenshot workflow
+  (`tools/README-screenshots.md`) reuses this script.
 - `tools/qemu-smoke.py` - boots the ISO in QEMU/OVMF and checks the live system.
 
 ## How the ISO boots
