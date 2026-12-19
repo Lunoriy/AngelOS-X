@@ -106,3 +106,8 @@ ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji
 fontconfig
+
+# AngelOS! Launcher (GTK 3 layer shell; shared with the top bar)
+gtk3
+python-gobject
+gtk-layer-shell

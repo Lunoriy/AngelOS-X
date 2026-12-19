@@ -1,5 +1,5 @@
 -- AngelOS! – globale Tastenkürzel
--- Terminal-first: SUPER + Return öffnet ein Terminal, SUPER + D das Dashboard.
+-- Terminal-first: SUPER + Return öffnet ein Terminal, SUPER + Space den Launcher, SUPER + D das Dashboard.
 
 local mod = "SUPER"
 local term = "kitty"
@@ -7,6 +7,7 @@ local term = "kitty"
 -- Terminal und Sitzung
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd(term))
 hl.bind(mod .. " + SHIFT + Return", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Shell'"))
+hl.bind(mod .. " + Space", hl.dsp.exec_cmd("angel-launcher"))
 hl.bind(mod .. " + Q", hl.dsp.window.close())
 hl.bind(mod .. " + M", hl.dsp.exit())
 hl.bind(mod .. " + R", hl.dsp.reload_config())

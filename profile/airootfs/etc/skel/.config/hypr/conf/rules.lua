@@ -67,3 +67,13 @@ hl.window_rule({
   blur    = true,
   opacity = "1.0 override 1.0 override",
 })
+
+-- AngelOS! Launcher: liquid glass overlay (namespace angelos-launcher).
+hl.layer_rule({
+  name  = "angelos-launcher-glass",
+  match = { namespace = "^angelos-launcher$" },
+
+  blur         = true,
+  ignore_alpha = 0.08,
+  no_anim      = true,
+})
