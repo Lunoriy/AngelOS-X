@@ -14,12 +14,14 @@ from qemu_smoke.vm import Guest, QemuVm
 
 from .capture import Capture, check_pillow
 from .report import ShotReport
-from .scenes import (DESKTOP_SCENES, OPTIONAL_SCENES, capture_boot_display,
+from .scenes import (DESKTOP_SCENES, INSTALLER_SCENES, OPTIONAL_SCENES,
+                     capture_boot_display, capture_installer_display,
                      run_desktop_scenes)
 
 PLANNED_SCENES = (
     "boot display (splash/video frames)",
     *DESKTOP_SCENES,
+    *INSTALLER_SCENES,
     *(name for name, _detail in OPTIONAL_SCENES),
 )
 
@@ -33,6 +35,31 @@ def _write_summary(out: Path, report: ShotReport, title: str, verdict: str) -> i
     (out / "summary.md").write_text(summary)
     print(summary, flush=True)
     return 1 if verdict == "FAIL" else 0
+
+
+def _run_installer_boot(iso: Path, work: Path, out: Path, extract_dir: Path,
+                        report: ShotReport, args: argparse.Namespace) -> None:
+    """Second QEMU boot with angelos.boot=installer: splash and installer screen."""
+    install_work = work / "installer"
+    install_work.mkdir(parents=True, exist_ok=True)
+    vm: QemuVm | None = None
+    try:
+        esp = install_work / "esp.img"
+        info = build_esp(str(iso), extract_dir, esp, "installer")
+        report.add("PASS", "installer/esp",
+                   f"entry {info['entry']} selected (angelos.boot=installer)")
+        vm = QemuVm(iso=iso, esp=esp, work=install_work, out=out,
+                    mem_mb=args.mem, cpus=args.cpus,
+                    name="angelos-screens-installer")
+        vm.start()
+        report.add("PASS", "installer/qemu",
+                   "started (" + ("KVM" if vm.kvm else "TCG") + ")")
+        capture_installer_display(vm, Capture(vm, out), report, args.timeout)
+    except Exception as exc:
+        report.fail("installer/boot", f"installer boot failed: {exc}")
+    finally:
+        if vm is not None:
+            vm.stop()
 
 
 def main() -> int:
@@ -134,6 +161,13 @@ def main() -> int:
 
         # ---------------- desktop scenes --------------------------------------
         run_desktop_scenes(guest, vm, capture, report)
+
+        # Stop the desktop VM first: only one QEMU boot runs at a time.
+        vm.stop()
+        vm = None
+
+        # ---------------- installer boot (splash + installer screen) ----------
+        _run_installer_boot(iso, work, out, extract_dir, report, args)
 
         verdict = report.verdict()
         if verdict == "PASS":
