@@ -12,8 +12,6 @@ base
 systemd
 arch-install-scripts
 gptfdisk
-parted
-rsync
 gnupg
 archlinux-keyring
 libpwquality
@@ -24,7 +22,6 @@ polkit
 e2fsprogs
 dosfstools
 exfatprogs
-squashfs-tools
 efibootmgr
 procps-ng
 psmisc
@@ -32,7 +29,7 @@ pciutils
 usbutils
 lm_sensors
 iproute2
-jq
+tzdata
 python
 git
 less
@@ -66,20 +63,22 @@ eza
 
 # Yazi file manager (optional: the system works without it; angel-files
 # falls back to a plain bash listing) and preview/search helpers
+# fd and ripgrep are Yazi's file and content search helpers.
 yazi
 ffmpeg
 7zip
 poppler
 fd
 ripgrep
-zoxide
 wl-clipboard
 
-# Desktop capture and clipboard history (Hyprland/Wayland)
+# Desktop capture and clipboard history (Hyprland/Wayland); libnotify
+# provides notify-send, the bar owns the org.freedesktop.Notifications daemon
 grim
 slurp
 wf-recorder
 cliphist
+libnotify
 
 # AngelTerminal UI
 hyprland
