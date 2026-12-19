@@ -1,24 +1,38 @@
-# Mai – desktop pet
+# Mai - terminal pet
 
-Mai is the AngelOS terminal desktop pet. `/usr/local/bin/mai` runs
-`/Wings/Mai/mai`, which reads the sprite paths from `/etc/angelos/mai.conf`
-or `~/.config/angelos/mai.conf`.
-
-## Sprite atlases
-
-The animation pack ships two static RGBA PNG atlases:
-
-- `assets/mai.png` – 8 columns, 11 rows, 192x208 px cells (1536x2288 px)
-- `assets/mai-extra.png` – 6 columns, 2 rows, 192x208 px cells (1152x416 px)
-
-Together they hold 85 frames: 73 base frames and 12 supplemental frames for
-the bow and cheer gestures. `build-sprites.py` validates the grid, alpha
-channel, unused cells and sprite edges, then converts both atlases to straight
-ARGB frames at 96x104 px:
+Mai is a monochrome terminal pet. `/usr/local/bin/mai` runs `/Wings/Mai/mai`.
+Mai is a CLI only: there is no compositor surface, no GPU use and no network
+access. It is hidden by default.
 
 ```sh
-python3 build-sprites.py assets/mai.png assets/mai-extra.png frames/mai.argb
+mai            # short status: [mai] hidden or [mai] visible
+mai on         # show Mai and print the mono sprite
+mai off        # hide Mai
+mai status     # short status
+mai hide       # alias for off
+mai --help     # commands and exit codes
 ```
 
-Pillow is required. The live image and the installer copy the complete
-`/Wings/Mai` directory, including both PNG files.
+The state lives in `~/.config/angelos/mai.conf` (`MAI_VISIBLE=off` by
+default). `/etc/angelos/mai.conf` provides the default paths. Exit codes:
+0 ok, 1 unknown command, 2 HOME/config error, 3 sprite missing.
+
+## Sprite atlases and build
+
+The source atlases are static RGBA PNG files in `assets/`:
+
+- `assets/mai.png` - 8 columns, 11 rows, 192x208 px cells (1536x2288 px)
+- `assets/mai-extra.png` - 6 columns, 2 rows, 192x208 px cells (1152x416 px)
+
+`build-sprites.py` runs offline. It validates both atlases and writes the
+monochrome terminal sprite `assets/mai.mono`, which the `mai` script displays.
+Pillow is required for this build script only; the live system does not need
+Pillow. Run it from the repository root:
+
+```sh
+python3 profile/airootfs/Wings/Mai/build-sprites.py
+```
+
+Optional straight ARGB frames (for the old kernel surface) can be written with
+`--argb PATH`. The live system and the installer copy the complete
+`/Wings/Mai` directory.
