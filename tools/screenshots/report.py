@@ -1,7 +1,14 @@
-"""Scene status tracking and Markdown summary for the screenshot run."""
+"""Scene status tracking, manifest.json and Markdown summary."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass
@@ -13,11 +20,12 @@ class SceneEntry:
 
 
 class ShotReport:
-    """Collects scene results, captured files and summary metadata."""
+    """Collects scene results, captured images, manifest data and summary."""
 
     def __init__(self) -> None:
         self.scenes: list[SceneEntry] = []
         self.files: list[tuple[str, str]] = []
+        self.images: list[dict] = []
         self.meta: dict[str, str] = {}
         self.findings: dict[str, list[str]] = {}
         self.excerpt: str = ""
@@ -41,6 +49,27 @@ class ShotReport:
              files: list[str] | None = None) -> None:
         self.add("FAIL", name, detail, files=files, fatal=fatal)
 
+    def add_image(self, scene: str, filename: str, info: dict | None = None,
+                  status: str = "PASS") -> None:
+        """Record one captured image for manifest.json."""
+        info = dict(info or {})
+        width = info.get("width")
+        height = info.get("height")
+        resolution = info.get("resolution")
+        if not resolution and width and height:
+            resolution = f"{width}x{height}"
+        self.images.append({
+            "scene": scene,
+            "file": filename,
+            "status": status.upper(),
+            "time": info.get("time") or utc_now(),
+            "width": width,
+            "height": height,
+            "resolution": resolution,
+            "bytes": info.get("bytes"),
+            "non_empty": bool(info.get("non_empty", True)),
+        })
+
     def has_pass(self) -> bool:
         return any(entry.status == "PASS" for entry in self.scenes)
 
@@ -50,6 +79,28 @@ class ShotReport:
         if any(entry.status in ("FAIL", "WARN") for entry in self.scenes):
             return "PARTIAL"
         return "PASS"
+
+    def missing_scenes(self) -> list[str]:
+        """Scene names that did not produce a passing result."""
+        return [entry.name for entry in self.scenes if entry.status != "PASS"]
+
+    def manifest(self, verdict: str | None = None) -> dict:
+        return {
+            "generated_at": utc_now(),
+            "verdict": verdict or self.verdict(),
+            "iso": self.meta.get("ISO", ""),
+            "meta": dict(self.meta),
+            "images": list(self.images),
+            "missing": self.missing_scenes(),
+            "failed": [e.name for e in self.scenes if e.status == "FAIL"],
+            "skipped": [e.name for e in self.scenes if e.status == "SKIP"],
+        }
+
+    def write_manifest(self, out: Path, verdict: str | None = None) -> Path:
+        path = Path(out) / "manifest.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.manifest(verdict), indent=2) + "\n")
+        return path
 
     def summary(self, title: str, verdict: str) -> str:
         out: list[str] = []
@@ -76,6 +127,13 @@ class ShotReport:
                 f"| **{entry.status}** | {entry.name} | {files} | {detail} |"
             )
         out.append("")
+        missing = self.missing_scenes()
+        if missing and verdict != "PASS":
+            out.append("## Missing / not captured")
+            out.append("")
+            for name in missing:
+                out.append(f"- {name}")
+            out.append("")
         if self.files:
             out.append("## Captured files")
             out.append("")
@@ -95,18 +153,17 @@ class ShotReport:
             out.append("")
         out.append("## Publishing the screenshots")
         out.append("")
-        out.append("This workflow does not push to `main`. To add the images to the")
-        out.append("repository:")
+        out.append("The run writes `manifest.json` next to the PNG files. To add")
+        out.append("verified images to the repository, run the Screenshots workflow")
+        out.append("with `publish_images=true` (it commits `docs/images/` and the")
+        out.append("README section on a separate branch and opens a pull request), or")
+        out.append("run locally:")
         out.append("")
-        out.append("1. Download the `angelos-x-screenshots` artifact from this run.")
-        out.append("2. Pick the files for the documentation (for example")
-        out.append("   `shell.png`, `terminal-glass.png`, `control-center.png`,")
-        out.append("   `app-launcher.png`, `angelplayer.png`, `angel-vlc.png`,")
-        out.append("   `angelvd.png`, `yazi.png`, `boot-splash.png` and `installer.png`).")
-        out.append("   `boot-01.png` ... are frames from the normal boot video.")
-        out.append("3. Copy them to `docs/images/` (or `docs/images/screenshots/`),")
-        out.append("   commit the files and open a pull request.")
-        out.append("   See `tools/README-screenshots.md` for the README image mapping.")
+        out.append("    python3 tools/screenshots/publish.py --out out/screenshots \\")
+        out.append("        --readme README.md --images-dir docs/images")
+        out.append("")
+        out.append("Only images in `manifest.json` with `non_empty=true` are used.")
+        out.append("See `tools/README-screenshots.md` for the README image mapping.")
         out.append("")
         if self.excerpt:
             out.append("## Serial log excerpt")
