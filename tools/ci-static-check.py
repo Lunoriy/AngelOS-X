@@ -7,6 +7,7 @@ Checks:
   * Lua syntax (luac if a luac binary is installed)
   * JSON, JSONC and TOML parsing
   * exec bits in the Git tree against profile/profiledef.sh file_permissions
+  * boot video asset size, SHA-256 and duplicate upload
   * stale references in the Makefile and Markdown docs
   * accidental secrets and private keys in tracked files
   * German UI text in changed files under profile/airootfs (warning only)
@@ -18,6 +19,7 @@ to the GitHub job summary.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import posixpath
@@ -500,6 +502,33 @@ def check_references(repo: Repo, report: Report) -> None:
     )
 
 
+BOOT_VIDEO_PATH = "profile/airootfs/usr/share/angelos/boot/angelos-orbital-loop.mp4"
+BOOT_VIDEO_SIZE = 227479
+BOOT_VIDEO_SHA256 = "46791b26913455009aab7c09aaf152b6f01f5de496c00c5f195a27473fd02de0"
+
+
+def check_boot_video(repo: Repo, report: Report) -> None:
+    if not repo.is_file(BOOT_VIDEO_PATH):
+        report.error(f"{BOOT_VIDEO_PATH}: boot video asset is missing")
+    else:
+        data = repo.read_bytes(BOOT_VIDEO_PATH)
+        if len(data) != BOOT_VIDEO_SIZE:
+            report.error(
+                f"{BOOT_VIDEO_PATH}: size {len(data)} != expected {BOOT_VIDEO_SIZE}"
+            )
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != BOOT_VIDEO_SHA256:
+            report.error(
+                f"{BOOT_VIDEO_PATH}: SHA-256 {digest} != expected {BOOT_VIDEO_SHA256}"
+            )
+    for path in sorted(repo.tree):
+        if path.startswith("profile/airootfs/Wings/Orbital/") and path.lower().endswith(".mp4"):
+            report.error(f"{path}: duplicate boot video upload still exists")
+    report.note(
+        f"Boot video: {BOOT_VIDEO_PATH} ({BOOT_VIDEO_SIZE} bytes, SHA-256 checked)"
+    )
+
+
 def check_secrets(repo: Repo, report: Report) -> None:
     scanned = 0
     for path in sorted(repo.tree):
@@ -583,6 +612,7 @@ def main(argv: list[str]) -> int:
     check_syntax(repo, report)
     check_permissions(repo, report)
     check_references(repo, report)
+    check_boot_video(repo, report)
     check_secrets(repo, report)
     changed = load_changed_files(root, args)
     check_german_ui(repo, changed, report)
