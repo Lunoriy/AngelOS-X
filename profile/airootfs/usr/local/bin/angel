@@ -596,10 +596,22 @@ cmd_boot() {
     status) exec angelboot status ;;
     mode)
       if [[ -n ${2:-} ]]; then
-        set_setting BOOT_MODE "$2"
-        printf 'Standard-Bootmodus für den nächsten Start: %s\n' "$2"
-        printf 'Aktuell aktiv ist der Kernel-Parameter: %s\n' "$(angelboot mode)"
-        printf 'Beim Booten im systemd-boot-Menü mit "e" bearbeiten: angelos.boot=%s\n' "$2"
+        local mode=$2
+        case $mode in
+          normal | verbose | recovery | debug) ;;
+          *)
+            printf 'Unknown boot mode: %s\n' "$mode" >&2
+            printf 'Usage: angel boot mode [normal|verbose|recovery|debug]\n' >&2
+            return 1
+            ;;
+        esac
+        if [[ $EUID -ne 0 ]]; then
+          printf 'Root privileges required (sudo angel boot mode %s).\n' "$mode" >&2
+          return 1
+        fi
+        angelboot mode set "$mode" || return 1
+        printf 'Default boot mode for the next boot: %s\n' "$mode"
+        angelboot mode show
       else
         angelboot mode
       fi
@@ -610,11 +622,27 @@ cmd_boot() {
     sound)
       case ${2:-toggle} in
         on | off)
-          set_setting STARTSOUND "$2"
-          printf 'Startsound: %s\n' "$2"
+          if [[ $EUID -ne 0 ]]; then
+            printf 'Root privileges required (sudo angel boot sound %s).\n' "$2" >&2
+            return 1
+          fi
+          local boot_conf="$ANGEL_ETC/boot.conf" tmp
+          [[ -w $boot_conf ]] || { printf 'Cannot write %s (sudo required).\n' "$boot_conf" >&2; return 1; }
+          tmp=$(mktemp)
+          grep -v '^STARTSOUND=' "$boot_conf" > "$tmp" 2>/dev/null || true
+          printf 'STARTSOUND=%s\n' "$2" >> "$tmp"
+          install -m 644 "$tmp" "$boot_conf"
+          rm -f "$tmp"
+          printf 'Start sound for the next session: %s\n' "$2"
           ;;
         *)
-          printf 'Startsound: %s\n' "$(get_setting STARTSOUND off)"
+          local current=off line
+          if [[ -r $ANGEL_ETC/boot.conf ]]; then
+            while IFS= read -r line; do
+              [[ $line == STARTSOUND=* ]] && current=${line#*=}
+            done < "$ANGEL_ETC/boot.conf"
+          fi
+          printf 'Start sound: %s\n' "$current"
           ;;
       esac
       ;;
@@ -783,7 +811,7 @@ AngelOS! – System-CLI
   angel dashboard           Alias für monitor
   angel boot [timeline]     Boot-Phasen und Zeitmessung
   angel boot status         Boot-Modus, Theme, Overlay
-  angel boot mode [name]    Boot-Modus anzeigen/setzen
+  angel boot mode [normal|verbose|recovery|debug]  Boot-Modus anzeigen/setzen
   angel boot splash <name>  Splash-Theme wählen
   angel boot sound on|off   Startsound
   angel channel [list|set]  Update-Kanal (stable/preview/nightly)

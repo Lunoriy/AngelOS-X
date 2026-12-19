@@ -55,6 +55,23 @@ set_conf() {
   rm -f "$tmp"
 }
 
+update_boot_entries() {
+  local mode=$1 entry count=0
+  for entry in /boot/loader/entries/angelos.conf /boot/loader/entries/angelos-fallback.conf; do
+    [[ -r $entry ]] || continue
+    if grep -q 'angelos\.boot=' "$entry"; then
+      sed -i "s/angelos\.boot=[^[:space:]]*/angelos.boot=$mode/" "$entry" || continue
+      count=$(( count + 1 ))
+    elif grep -q '^options' "$entry"; then
+      sed -i "/^options/ s/$/ angelos.boot=$mode/" "$entry" || continue
+      count=$(( count + 1 ))
+    fi
+  done
+  if (( count > 0 )); then
+    printf 'Updated %d boot loader entries: angelos.boot=%s\n' "$count" "$mode"
+  fi
+}
+
 phase_number() {
   local name=$1 i
   for i in "${!PHASES[@]}"; do
@@ -144,10 +161,10 @@ cmd_timeline() {
 }
 
 cmd_mode() {
-  local action=${1:-show} mode kernel
-  mode=$(get_conf BOOT_MODE normal)
+  local action=${1:-show} mode configured token
+  configured=$(get_conf BOOT_MODE normal)
+  mode=$configured
   if [[ -r /proc/cmdline ]]; then
-    local token
     for token in $(< /proc/cmdline); do
       [[ $token == angelos.boot=* ]] && mode=${token#angelos.boot=}
     done
@@ -155,13 +172,14 @@ cmd_mode() {
 
   case $action in
     show | "")
-      printf 'Boot-Modus: %s%s%s\n' "$C_ACCENT" "$mode" "$C_RESET"
+      printf 'Boot mode (active): %s%s%s\n' "$C_ACCENT" "$mode" "$C_RESET"
+      printf 'Default boot mode: %s%s%s\n' "$C_ACCENT" "$configured" "$C_RESET"
       ;;
     apply)
       case $mode in
         normal | verbose | recovery | debug | installer) ;;
         *)
-          kmsg "AngelBoot: unbekannter Modus '${mode}', verwende normal"
+          kmsg "AngelBoot: unknown mode '${mode}', using normal"
           mode=normal
           ;;
       esac
@@ -169,18 +187,31 @@ cmd_mode() {
       if [[ $mode == verbose || $mode == debug ]]; then
         printf '8\n' > /proc/sys/kernel/printk 2>/dev/null || true
       fi
-      kmsg "AngelBoot: Modus ${mode}"
+      kmsg "AngelBoot: mode ${mode}"
       ;;
     set)
-      if [[ -z ${2:-} ]]; then
-        printf 'angelboot mode set <normal|verbose|recovery|debug>\n' >&2
+      local new_mode=${2:-}
+      if [[ -z $new_mode ]]; then
+        printf 'Usage: angelboot mode set <normal|verbose|recovery|debug>\n' >&2
         return 1
       fi
-      set_conf BOOT_MODE "$2"
-      printf 'Standard-Boot-Modus: %s\n' "$2"
+      case $new_mode in
+        normal | verbose | recovery | debug) ;;
+        *)
+          printf 'Unknown boot mode: %s\n' "$new_mode" >&2
+          return 1
+          ;;
+      esac
+      if [[ $EUID -ne 0 ]]; then
+        printf 'Root privileges required (sudo angelboot mode set %s).\n' "$new_mode" >&2
+        return 1
+      fi
+      set_conf BOOT_MODE "$new_mode" || return 1
+      update_boot_entries "$new_mode"
+      printf 'Default boot mode: %s\n' "$new_mode"
       ;;
     *)
-      printf 'Verwendung: angelboot mode [show|apply|set <modus>]\n' >&2
+      printf 'Usage: angelboot mode [show|apply|set <mode>]\n' >&2
       return 1
       ;;
   esac
