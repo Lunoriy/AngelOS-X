@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AngelOS! – legt den Live-Benutzer `angel` an (idempotent).
+# AngelOS! - creates the live user `angel` (idempotent).
 set -euo pipefail
 
 if id angel >/dev/null 2>&1; then
@@ -18,4 +18,4 @@ if [[ -x /usr/local/bin/angel-firefox-theme ]]; then
   /usr/local/bin/angel-firefox-theme install --user angel >/dev/null 2>&1 || true
 fi
 
-echo "AngelOS!: Benutzer 'angel' angelegt."
+echo "AngelOS!: user 'angel' created."

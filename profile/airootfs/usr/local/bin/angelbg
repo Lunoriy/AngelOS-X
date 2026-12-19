@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angelbg – Hintergrunddienst für AngelOS!
-#  JPEG/PNG über hyprpaper, MP4 über mpvpaper.
+#  angelbg - background service for AngelOS!
+#  JPEG/PNG via hyprpaper, MP4 via mpvpaper.
 # ============================================================================
 set -uo pipefail
 
@@ -52,7 +52,7 @@ collect_images() {
 set_static() {
   local file=$1
   if ! command -v hyprpaper >/dev/null 2>&1; then
-    printf 'angelbg: hyprpaper fehlt – Hintergrund wird nicht gesetzt.\n' >&2
+    printf 'angelbg: hyprpaper missing - background not set.\n' >&2
     return 1
   fi
   pgrep -x hyprpaper >/dev/null 2>&1 || hyprpaper >/dev/null 2>&1 &
@@ -61,13 +61,13 @@ set_static() {
   hyprctl hyprpaper preload "$file" >/dev/null 2>&1 || true
   hyprctl hyprpaper wallpaper ",${file}" >/dev/null 2>&1
   printf '%s\n' "$file" > "$STATE_DIR/current"
-  printf 'angelbg: Hintergrund %s\n' "$file"
+  printf 'angelbg: background %s\n' "$file"
 }
 
 play_video() {
   local file=$1
   if ! command -v mpvpaper >/dev/null 2>&1; then
-    printf 'angelbg: mpvpaper fehlt (AUR: mpvpaper) – nutze statischen Hintergrund.\n' >&2
+    printf 'angelbg: mpvpaper missing (AUR: mpvpaper) - using static background.\n' >&2
     return 1
   fi
   printf '%s\n' "$file" > "$STATE_DIR/current"
@@ -85,9 +85,9 @@ main() {
 
   case $action in
     status)
-      printf 'Modus:  %s\n' "$mode"
-      printf 'Ordner: %s\n' "$dir"
-      printf 'Aktiv:  %s\n' "$(cat "$STATE_DIR/current" 2>/dev/null || printf '–')"
+      printf 'Mode:   %s\n' "$mode"
+      printf 'Folder: %s\n' "$dir"
+      printf 'Active: %s\n' "$(cat "$STATE_DIR/current" 2>/dev/null || printf '-')"
       return 0
       ;;
     next)
@@ -95,7 +95,7 @@ main() {
       local index
       mapfile -t images < <(collect_images "$dir")
       if (( ${#images[@]} == 0 )); then
-        printf 'angelbg: keine Hintergrundbilder in %s\n' "$dir" >&2
+        printf 'angelbg: no background images in %s\n' "$dir" >&2
         return 1
       fi
       wait_for_hyprland || return 1
@@ -105,13 +105,13 @@ main() {
       ;;
     start) ;;
     *)
-      printf 'Verwendung: angelbg [start|next|status]\n' >&2
+      printf 'Usage: angelbg [start|next|status]\n' >&2
       return 1
       ;;
   esac
 
   wait_for_hyprland || {
-    printf 'angelbg: Hyprland ist nicht erreichbar.\n' >&2
+    printf 'angelbg: Hyprland is not reachable.\n' >&2
     return 1
   }
 
@@ -128,7 +128,7 @@ main() {
   fi
 
   if [[ -z $file || ! -f $file ]]; then
-    printf 'angelbg: kein Hintergrund in %s gefunden.\n' "$dir" >&2
+    printf 'angelbg: no background found in %s.\n' "$dir" >&2
     return 1
   fi
 

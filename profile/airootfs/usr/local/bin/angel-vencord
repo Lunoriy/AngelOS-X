@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ============================================================================
-#  angel-vencord – Vencord für den offiziellen Discord-Client einrichten
+#  angel-vencord - set up Vencord for the official Discord client
 #
-#  Vencord ist kein Arch-Paket. AngelOS! nutzt deshalb den offiziellen
-#  Vencord-Installer aus dem Vencord-Projekt. Discord muss einmal gestartet
-#  worden sein, damit die App-Dateien vorhanden sind.
+#  Vencord is not an Arch package. AngelOS! therefore uses the official
+#  Vencord installer from the Vencord project. Discord must have been
+#  started once so the app files exist.
 # ============================================================================
 set -Eeuo pipefail
 
@@ -20,17 +20,17 @@ log_event() {
 
 usage() {
   cat <<'EOF'
-angel-vencord – Vencord für Discord einrichten
+angel-vencord - set up Vencord for Discord
 
   angel-vencord
 
-Voraussetzungen:
-  • Discord ist installiert (Installer-Zusatzpaket „discord“).
-  • Discord wurde mindestens einmal gestartet.
-  • Internetzugang und sudo sind verfügbar.
+Requirements:
+  • Discord is installed (installer extra package "discord").
+  • Discord has been started at least once.
+  • Internet access and sudo are available.
 
-Der Befehl lädt den offiziellen Vencord-Installer von GitHub und patcht die
-vorhandene Discord-Installation. Danach Discord vollständig neu starten.
+The command downloads the official Vencord installer from GitHub and patches
+the existing Discord installation. Then restart Discord completely.
 EOF
 }
 
@@ -56,13 +56,13 @@ main() {
   esac
 
   [[ ${EUID:-$(id -u)} -ne 0 ]] ||
-    die "Bitte als normaler Benutzer ausführen, nicht als root."
+    die "Run as a normal user, not as root."
 
   command -v discord >/dev/null 2>&1 ||
-    die "Discord fehlt. Zuerst das Installer-Zusatzpaket 'discord' installieren."
+    die "Discord is missing. First install the installer extra package 'discord'."
 
-  command -v curl >/dev/null 2>&1 || die "curl fehlt."
-  command -v sudo >/dev/null 2>&1 || die "sudo fehlt."
+  command -v curl >/dev/null 2>&1 || die "curl is missing."
+  command -v sudo >/dev/null 2>&1 || die "sudo is missing."
 
   local config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
   local system_dir="/usr/share/discord"
@@ -73,32 +73,32 @@ main() {
   local installer_file
 
   if [[ ! -d $system_dir && ! -d $user_dir ]]; then
-    die "Discord einmal starten und schließen, danach angel-vencord erneut ausführen."
+    die "Start and close Discord once, then run angel-vencord again."
   fi
 
   mkdir -p "$cache"
   installer_file=$(mktemp "$cache/vencord-installer.XXXXXX")
   trap 'rm -f "$installer_file"' EXIT
 
-  say "Lade offiziellen Vencord-Installer …"
+  say "Downloading official Vencord installer ..."
   if ! curl --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 15 \
     -fsSL -o "$installer_file" "$INSTALLER_URL"; then
-    die "Vencord-Installer konnte nicht geladen werden."
+    die "Vencord installer could not be downloaded."
   fi
   chmod 700 "$installer_file"
 
-  say "Starte Vencord-Installer für Discord …"
+  say "Starting Vencord installer for Discord ..."
   if [[ -f $user_asar && ! -f $system_asar ]]; then
     installer "$config_home" "$installer_file" ||
-      die "Vencord-Installer ist fehlgeschlagen."
+      die "Vencord installer failed."
   else
     sudo env "XDG_CONFIG_HOME=$config_home" "SUDO_USER=${USER:-}" \
       "$installer_file" --install --branch stable ||
-      die "Vencord-Installer ist fehlgeschlagen."
+      die "Vencord installer failed."
   fi
 
-  say "Vencord ist eingerichtet. Discord vollständig beenden und neu starten."
-  log_event "Vencord für Discord eingerichtet"
+  say "Vencord is set up. Close Discord completely and start it again."
+  log_event "Vencord set up for Discord"
 }
 
 main "$@"
