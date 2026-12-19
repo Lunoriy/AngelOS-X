@@ -17,6 +17,8 @@ hl.bind(mod .. " + D", hl.dsp.exec_cmd(term .. " --class angel-dashboard --title
 hl.bind(mod .. " + SHIFT + L", hl.dsp.exec_cmd(term .. " --title 'AngelLog' -e angel logs -f"))
 hl.bind(mod .. " + B", hl.dsp.exec_cmd("angelbg next"))
 hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Hintergründe' -e angelbg status"))
+-- File manager (Yazi in kitty)
+hl.bind(mod .. " + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Dateien' -e yazi"))
 
 -- Preset-Apps: Kontrollzentrum und die fünf Terminal-Werkzeuge
 hl.bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Kontrollzentrum' -e angel center"))

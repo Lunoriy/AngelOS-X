@@ -2,6 +2,12 @@
 # ls, ll, la und tree kommen aus listing.zsh (angel-ls / angel-tree).
 
 
+# Yazi file manager (installed in the base system)
+if (( $+commands[yazi] )); then
+  alias files='yazi'
+  alias y='yazi'
+fi
+
 alias grep='grep --color=auto'
 alias ..='cd ..'
 alias ...='cd ../..'

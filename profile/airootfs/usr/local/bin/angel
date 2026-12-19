@@ -733,6 +733,8 @@ AngelOS! – System-CLI
   angel vencord             Vencord für Discord einrichten
   angel firefox-theme [status|install|remove]  AngelOS Glass für Firefox
   angel media               Medienplayer (VLC-Umbau, mpv)
+  angel vlc [datei]         VLC Media Player starten
+  angel files [ordner]      Dateimanager (Yazi) starten
   angel bt                  Bluetooth-Manager
   angel net                 WLAN-/LAN-Manager
   angel audio               Audio-Eingabe/-Ausgabe und Streams
@@ -777,6 +779,8 @@ case ${1:-help} in
   vencord | venCord) shift; exec angel-vencord "$@" ;;
   firefox-theme | firefox) shift; exec angel-firefox-theme "$@" ;;
   media | player) shift; exec angel-media "$@" ;;
+  vlc) shift; exec vlc "$@" ;;
+  files | yazi) shift; exec yazi "$@" ;;
   bt | bluetooth) shift; exec angel-bt "$@" ;;
   net | network | wlan) shift; exec angel-net "$@" ;;
   audio | sound | mixer) shift; exec angel-audio "$@" ;;

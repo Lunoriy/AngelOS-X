@@ -1,39 +1,36 @@
 # Maintainer: AngelOS! Kernel Team <kernel@angelos.invalid>
 #
-# AngelOS! Kernel 1.0 – Codename Fable
-# Basis: offizielles Arch-Linux-`linux`-Kernelpaket und dessen Konfiguration
-#        (`/boot/config-linux`) plus AngelOS!-Konfigurationsfragment.
-#        Das Paket ersetzt das Arch-Paket `linux` im ISO und im Zielsystem.
+# AngelOS! Kernel 1.0 - Codename Fable
+# Base: official Arch Linux `linux` kernel package and its configuration
+#       (`/boot/config-linux`) plus the AngelOS! configuration fragment.
+#       The package replaces the Arch package `linux` on the ISO and in the
+#       target system. The split package `linux-angel-headers` provides the
+#       build tree needed by DKMS modules (for example nvidia-open-dkms).
 #
-# Bauen:  make kernel
-# ISO:    make iso   (baut Kernel, Offline-Repository und ISO)
+# Build:  make kernel
+# ISO:    make iso   (builds kernel, offline repository and ISO)
 #
-# Das Paket heißt linux-angel, stellt `linux` bereit und steht mit dem
-# offiziellen `linux`-Paket in Konflikt, damit nie zwei Kernel parallel
-# installiert werden.
+# The package is named linux-angel, provides `linux` and conflicts with the
+# official `linux` package so two kernels are never installed side by side.
 
 pkgbase=linux-angel
-pkgname=("${pkgbase}")
+pkgname=("${pkgbase}" "${pkgbase}-headers")
 pkgver=7.3.5
 pkgrel=1
-pkgdesc='AngelOS! Kernel 1.0 (Fable) – Linux 7.3.5, terminal-optimiert'
+pkgdesc='AngelOS! Kernel 1.0 (Fable) - Linux 7.3.5, terminal-optimized'
 arch=('x86_64')
 url='https://angelos.invalid/kernel'
 license=('GPL-2.0-only')
 makedepends=('bc' 'bison' 'cpio' 'flex' 'gettext' 'git' 'kmod' 'libelf' 'pahole'
              'perl' 'python' 'tar' 'xz' 'zstd')
-depends=('coreutils' 'kmod' 'mkinitcpio' 'linux-firmware')
-provides=("linux=${pkgver}")
-conflicts=('linux')
 options=('!strip')
-install=linux-angel.install
 
 source=("https://cdn.kernel.org/pub/linux/kernel/v${pkgver%%.*}.x/linux-${pkgver}.tar.xz"
         'angelos.fragment'
         'linux-angel.preset'
         '0001-angelos-boot-announcement.patch')
-# Quelle am 22.11.2026 gegen cdn.kernel.org/sha256sums.asc geprüft; der Patch
-# wurde zusätzlich mit `patch --dry-run` gegen Linux 7.3.5 getestet.
+# Source checked against cdn.kernel.org/sha256sums.asc on 2026-11-22; the patch
+# was also tested with `patch --dry-run` against Linux 7.3.5.
 sha256sums=('8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990'
             'SKIP'
             'SKIP'
@@ -42,9 +39,9 @@ sha256sums=('8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990'
 prepare() {
   cd "linux-${pkgver}"
 
-  # Die offizielle Arch-Konfiguration ist die Basis. Sie wird beim Build aus
-  # dem installierten Paket `linux` gelesen; alternativ kann eine geprüfte
-  # arch.config neben diesem PKGBUILD liegen.
+  # The official Arch configuration is the base. It is read from the installed
+  # `linux` package during the build; alternatively a verified arch.config can
+  # sit next to this PKGBUILD.
   local base_config=""
   if [[ -r /boot/config-linux ]]; then
     base_config=/boot/config-linux
@@ -52,20 +49,19 @@ prepare() {
     base_config="${startdir}/arch.config"
   fi
   if [[ -z $base_config ]]; then
-    printf 'FEHLER: /boot/config-linux fehlt. Installiere das Arch-Paket linux\n' >&2
-    printf '        oder lege eine geprüfte arch.config neben das PKGBUILD.\n' >&2
+    printf 'ERROR: /boot/config-linux is missing. Install the Arch package linux\n' >&2
+    printf '       or place a verified arch.config next to this PKGBUILD.\n' >&2
     exit 1
   fi
   cp "$base_config" .config
 
-  # AngelOS!-Anpassungen über die Arch-Konfiguration legen. Unbekannte oder
-  # nicht verfügbare Optionen werden von olddefconfig auf die Arch-Vorgabe
-  # zurückgeführt.
+  # Layer the AngelOS! adjustments on top of the Arch configuration. Unknown or
+  # unavailable options are reverted to the Arch default by olddefconfig.
   cp "${srcdir}/angelos.fragment" .
   scripts/kconfig/merge_config.sh -m .config angelos.fragment >/dev/null
   make olddefconfig
 
-  # Eingetragene Kernel-Patches in lexikografischer Reihenfolge anwenden.
+  # Apply kernel patches in lexicographic order.
   local _patch
   while IFS= read -r -d '' _patch; do
     [[ -f $_patch ]] || continue
@@ -77,13 +73,19 @@ build() {
   cd "linux-${pkgver}"
   make -j"$(nproc)" bzImage modules
 
-  # AngelOS!-Identitätsmodul gegen den frisch gebauten Baum.
+  # Build the AngelOS! identity module against the fresh kernel tree.
   install -d "${srcdir}/angelos_ident"
   cp -a "${startdir}/modules/angelos_ident/." "${srcdir}/angelos_ident/"
   make M="${srcdir}/angelos_ident" modules
 }
 
-package() {
+package_linux-angel() {
+  pkgdesc='AngelOS! Kernel 1.0 (Fable) - Linux 7.3.5, terminal-optimized'
+  depends=('coreutils' 'kmod' 'mkinitcpio' 'linux-firmware')
+  provides=("linux=${pkgver}")
+  conflicts=('linux')
+  install=linux-angel.install
+
   cd "linux-${pkgver}"
 
   local _kver
@@ -96,7 +98,7 @@ package() {
   make INSTALL_MOD_PATH="${pkgdir}/usr" INSTALL_MOD_STRIP=1 modules_install
   install -Dm644 arch/x86/boot/bzImage \
     "${pkgdir}/usr/lib/modules/${_kver}/vmlinuz"
-  # archiso/mkinitcpio erkennen den Paketnamen des Kernels über diese Datei.
+  # archiso/mkinitcpio detect the kernel package name through this file.
   install -Dm644 /dev/stdin \
     "${pkgdir}/usr/lib/modules/${_kver}/pkgbase" <<EOF
 ${pkgbase}
@@ -107,29 +109,29 @@ EOF
   install -Dm644 "${srcdir}/angelos.fragment" \
     "${pkgdir}/usr/share/angelos/kernel/angelos.fragment"
 
-  # Eigene Module (angelos_ident) und Patch-Serie ausliefern.
+  # Ship the custom module (angelos_ident) and the patch series.
   install -Dm644 "${srcdir}/angelos_ident/angelos_ident.ko" \
     "${pkgdir}/usr/lib/modules/${_kver}/updates/angelos/angelos_ident.ko"
   local _patch_src
   _patch_src=$(find "${srcdir}" -maxdepth 2 -type f \
     -name '0001-angelos-boot-announcement.patch' -print -quit)
   [[ -n $_patch_src ]] || {
-    printf 'FEHLER: Boot-Ankündigungspatch fehlt im Quellverzeichnis.\n' >&2
+    printf 'ERROR: boot announcement patch is missing from the source tree.\n' >&2
     exit 1
   }
   install -Dm644 "$_patch_src" \
     "${pkgdir}/usr/share/angelos/kernel/patches/0001-angelos-boot-announcement.patch"
 
-  # Identitätsmodul beim Booten laden; /dev/angelos und
-  # /sys/kernel/angelos/identity stehen damit sofort bereit.
+  # Load the identity module at boot; /dev/angelos and
+  # /sys/kernel/angelos/identity are then available immediately.
   install -Dm644 /dev/stdin \
     "${pkgdir}/usr/lib/modules-load.d/angelos-ident.conf" <<'EOF'
 angelos_ident
 EOF
 
-  # Kernel-Identität für `angel status` / `angel doctor`.
-  # Bei einem Build aus einem Clean-Chroot kann ../VERSION fehlen; dann wird
-  # die Identität aus dem Paket selbst bereitgestellt.
+  # Kernel identity for `angel status` / `angel doctor`.
+  # In a clean-chroot build ../VERSION may be missing; then the identity is
+  # provided from the package itself.
   if [[ -r ${startdir}/../VERSION ]]; then
     install -Dm644 "${startdir}/../VERSION" \
       "${pkgdir}/usr/share/angelos/VERSION"
@@ -148,4 +150,73 @@ EOF
 
   # Module dependency metadata for the initramfs and module loading.
   depmod -b "${pkgdir}/usr" "${_kver}"
+}
+
+package_linux-angel-headers() {
+  pkgdesc='Headers and scripts for building modules for the AngelOS! Kernel 1.0'
+  depends=('binutils' 'glibc' 'libelf' 'libgcc' 'openssl' 'pahole' 'xxhash' 'zlib' 'zstd')
+  provides=('linux-headers')
+  conflicts=()
+
+  cd "linux-${pkgver}"
+
+  local _kver builddir
+  _kver=$(make -s kernelrelease)
+  builddir="${pkgdir}/usr/lib/modules/${_kver}/build"
+
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
+    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+  install -Dt "$builddir/kernel" -m644 kernel/Makefile
+  install -Dt "$builddir/arch/x86" -m644 arch/x86/Makefile
+  cp -t "$builddir" -a scripts
+  ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+
+  if [[ $(scripts/config -s CONFIG_HAVE_STACK_VALIDATION) = y ]]; then
+    install -Dt "$builddir/tools/objtool" tools/objtool/objtool
+  fi
+
+  if [[ $(scripts/config -s CONFIG_DEBUG_INFO_BTF_MODULES) = y ]]; then
+    install -Dt "$builddir/tools/bpf/resolve_btfids" \
+      tools/bpf/resolve_btfids/resolve_btfids
+  fi
+
+  cp -t "$builddir" -a include
+  cp -t "$builddir/arch/x86" -a arch/x86/include
+  install -Dt "$builddir/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
+
+  install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h
+  install -Dt "$builddir/net/mac80211" -m644 net/mac80211/*.h
+  install -Dt "$builddir/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
+  install -Dt "$builddir/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
+  install -Dt "$builddir/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
+  install -Dt "$builddir/drivers/media/tuners" -m644 drivers/media/tuners/*.h
+  install -Dt "$builddir/drivers/iio/common/hid-sensors" -m644 \
+    drivers/iio/common/hid-sensors/*.h
+
+  find . -name 'Kconfig*' -exec install -Dm644 {} "$builddir/{}" \;
+
+  make INSTALL_MOD_PATH="${pkgdir}/usr" vdso_install link=
+
+  local arch
+  for arch in "$builddir"/arch/*/; do
+    [[ $arch = */x86/ ]] && continue
+    rm -r "$arch"
+  done
+  rm -r "$builddir/Documentation"
+  find -L "$builddir" -type l -delete
+  find "$builddir" -type f -name '*.o' -delete
+
+  local file
+  while IFS= read -r -d '' file; do
+    case "$(file -Sib "$file")" in
+      application/x-sharedlib\;*) strip "$STRIP_SHARED" "$file" ;;
+      application/x-archive\;*) strip "$STRIP_STATIC" "$file" ;;
+      application/x-executable\;*) strip "$STRIP_BINARIES" "$file" ;;
+      application/x-pie-executable\;*) strip "$STRIP_SHARED" "$file" ;;
+    esac
+  done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
+  strip "$STRIP_STATIC" "$builddir/vmlinux"
+
+  mkdir -p "$pkgdir/usr/src"
+  ln -sr "$builddir" "$pkgdir/usr/src/${pkgbase}-headers"
 }

@@ -24,7 +24,7 @@ import ui
 
 DEFAULT_CATALOG = "/usr/share/angelos/install/extra-packages.tsv"
 PACKAGE_RE = re.compile(r"^[a-z0-9@._+][a-z0-9@._+-]*$")
-BASE_NOTE = "Basis: btop · fastfetch · eza · fzf — bereits enthalten"
+BASE_NOTE = "Basis: btop · fastfetch · eza · fzf · yazi · vlc — bereits enthalten"
 
 
 @dataclass(frozen=True)
