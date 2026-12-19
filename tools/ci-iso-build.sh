@@ -74,7 +74,7 @@ flush_timings() {
 on_exit() {
   local rc=$?
   if (( rc != 0 )) && [[ -n $CURRENT_PHASE ]]; then
-    TIMINGS+=("${CURRENT_PHASE}	failed	$((SECONDS - PHASE_START))")
+    TIMINGS+=("${CURRENT_PHASE}\tfailed\t$((SECONDS - PHASE_START))")
     CURRENT_PHASE=""
   fi
   flush_timings
@@ -93,9 +93,9 @@ begin_phase() {
 
 end_phase() {
   local secs=$((SECONDS - PHASE_START))
-  TIMINGS+=("${CURRENT_PHASE}	ok	${secs}")
+  TIMINGS+=("${CURRENT_PHASE}\tok\t${secs}")
   printf '================ [%s] %s finished in %ss ================\n' \
-    "$(date -u +%H:%M:%S)" "$CURRENT_PHASE" "$secs"
+    "$(date -u +%H:%M:%S)" "${CURRENT_PHASE}" "$secs"
   CURRENT_PHASE=""
   flush_timings
 }
@@ -144,8 +144,10 @@ runuser -u "$BUILD_USER" -- bash -c \
 compgen -G "$WORK_ROOT/kernel/linux-angel-*.pkg.tar.zst" >/dev/null ||
   die "Kernel package build produced no package."
 ls -lh "$WORK_ROOT"/kernel/*.pkg.tar.zst
-# Free the assembled kernel source archive; the packages are built.
+# Free the assembled kernel source archive and the build tree; the packages
+# are built and the runner disk is small.
 rm -f "$WORK_ROOT"/kernel/linux-*.tar.xz
+rm -rf "$WORK_ROOT/kernel/src" "$WORK_ROOT/kernel/pkg"
 end_phase
 
 # --- 5. Keyring package -------------------------------------------------------
