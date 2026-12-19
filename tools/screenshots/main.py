@@ -13,6 +13,7 @@ from qemu_smoke.iso import (build_cmd_preview, build_esp, extract_iso_files,
 from qemu_smoke.vm import Guest, QemuVm
 
 from .capture import Capture, check_pillow
+from .qmp import QmpClient
 from .report import ShotReport
 from .scenes import (DESKTOP_SCENES, INSTALLER_SCENES, OPTIONAL_SCENES,
                      capture_boot_display, capture_installer_display,
@@ -26,7 +27,20 @@ PLANNED_SCENES = (
 )
 
 
+def _connect_qmp(vm: QemuVm, report: ShotReport) -> None:
+    """Connect the QMP client used for screendumps, keys and pointer input."""
+    if not getattr(vm, "qmp_enabled", False):
+        return
+    try:
+        vm.qmp = QmpClient(vm.qmp_sock).connect(timeout=30)
+        report.add("PASS", "qmp", f"connected to {vm.qmp_sock.name}")
+    except Exception as exc:
+        # The HMP monitor remains as a fallback for screendump and input.
+        report.add("WARN", "qmp", f"QMP connect failed, using HMP fallback: {exc}")
+
+
 def _write_summary(out: Path, report: ShotReport, title: str, verdict: str) -> int:
+    report.write_manifest(out, verdict)
     serial_log = out / "serial.log"
     if serial_log.is_file():
         report.excerpt = "\n".join(
@@ -50,10 +64,11 @@ def _run_installer_boot(iso: Path, work: Path, out: Path, extract_dir: Path,
                    f"entry {info['entry']} selected (angelos.boot=installer)")
         vm = QemuVm(iso=iso, esp=esp, work=install_work, out=out,
                     mem_mb=args.mem, cpus=args.cpus,
-                    name="angelos-screens-installer")
+                    name="angelos-screens-installer", qmp=True)
         vm.start()
         report.add("PASS", "installer/qemu",
                    "started (" + ("KVM" if vm.kvm else "TCG") + ")")
+        _connect_qmp(vm, report)
         capture_installer_display(vm, Capture(vm, out), report, args.timeout)
     except Exception as exc:
         report.fail("installer/boot", f"installer boot failed: {exc}")
@@ -102,6 +117,7 @@ def main() -> int:
             report.add("SKIP", "qemu boot", "dry run without ISO file")
         for scene in PLANNED_SCENES:
             report.add("SKIP", scene, "planned; dry run did not start QEMU")
+        report.write_manifest(out, "SKIP")
         summary = report.summary(title, "SKIP")
         print(summary, flush=True)
         (out / "summary.md").write_text(summary)
@@ -136,10 +152,11 @@ def main() -> int:
 
         # ---------------- start QEMU ------------------------------------------
         vm = QemuVm(iso=iso, esp=esp, work=work, out=out,
-                    mem_mb=args.mem, cpus=args.cpus)
+                    mem_mb=args.mem, cpus=args.cpus, qmp=True)
         vm.start()
         report.meta["Acceleration"] = "kvm" if vm.kvm else "tcg"
         report.add("PASS", "qemu", "started (" + ("KVM" if vm.kvm else "TCG") + ")")
+        _connect_qmp(vm, report)
 
         capture = Capture(vm, out)
         if not capture_boot_display(vm, capture, report, args.timeout):
@@ -151,6 +168,8 @@ def main() -> int:
             report.fail("serial login", "could not log in as angel on ttyS0", fatal=True)
             try:
                 saved = capture.capture("login-failed.png")
+                report.add_image("login failure display", saved,
+                                 getattr(capture, "last_info", None))
                 report.add("PASS", "login failure display",
                            "captured the QEMU display after the failed login",
                            files=[saved])
@@ -183,7 +202,9 @@ def main() -> int:
         report.findings["Traceback"] = traceback.format_exc().splitlines()[-20:]
         if vm is not None:
             try:
-                saved = Capture(vm, out).capture("error.png")
+                error_capture = Capture(vm, out)
+                saved = error_capture.capture("error.png")
+                report.add_image("error display", saved, error_capture.last_info)
                 report.add("PASS", "error display", "captured the QEMU display on failure",
                            files=[saved])
             except Exception:
