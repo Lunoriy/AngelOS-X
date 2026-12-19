@@ -1,0 +1,102 @@
+"""AngelOS! Bar - command line entry point.
+
+Usage (normally started by Hyprland autostart, also available as `angel bar`):
+  angel-bar                 start the top bar and control center
+  angel-bar --print-status  print the collected status once (no GTK needed)
+  angel-bar --print-theme   print the resolved palette once
+  angel-bar --selftest      run the unit/selftests (no GTK needed)
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+VERSION = "1.0"
+
+HERE = Path(__file__).resolve().parent
+
+
+def _ensure_path():
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+
+
+def print_status() -> int:
+    import bar_model as model
+    import bar_system
+
+    probe = bar_system.SystemProbe()
+    state = probe.probe_status()
+    info = probe.probe_info()
+    print(model.status_summary(state))
+    print(f"load={info['load']} memory={info['memory']} uptime={info['uptime']}")
+    return 0
+
+
+def print_theme() -> int:
+    import bar_system
+    import bar_theme
+
+    palette = bar_system.read_theme()
+    print(bar_theme.inline_style(palette))
+    return 0
+
+
+def selftest() -> int:
+    test_file = HERE / "tests" / "test_bar.py"
+    if not test_file.is_file():
+        print(f"angel-bar selftest: missing {test_file}", file=sys.stderr)
+        return 1
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(HERE) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    proc = subprocess.run([sys.executable, str(test_file), "-v"], env=env)
+    return proc.returncode
+
+
+def main(argv: list[str] | None = None) -> int:
+    _ensure_path()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    import bar_theme
+
+    if "--selftest" in argv:
+        return selftest()
+    if "--version" in argv:
+        print(f"angel-bar {VERSION}")
+        return 0
+    if "--help" in argv or "-h" in argv:
+        print(__doc__.strip())
+        return 0
+    if "--print-status" in argv:
+        return print_status()
+    if "--print-theme" in argv:
+        return print_theme()
+    if not bar_theme.bar_enabled():
+        print("angel-bar: disabled by BAR=off in settings.conf (or ANGELOS_BAR=off).")
+        return 0
+    try:
+        from bar_ui import run_bar
+    except ImportError as exc:
+        print("angel-bar: GTK 3, PyGObject or gtk-layer-shell is not available "
+              f"({exc}). Install gtk3, python-gobject and gtk-layer-shell.", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"angel-bar: GTK typelib version mismatch ({exc}).", file=sys.stderr)
+        return 1
+    try:
+        return run_bar(argv)
+    except ImportError as exc:
+        print("angel-bar: GTK 3, PyGObject or gtk-layer-shell is not available "
+              f"({exc}). Install gtk3, python-gobject and gtk-layer-shell.", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"angel-bar: GTK typelib version mismatch ({exc}).", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
