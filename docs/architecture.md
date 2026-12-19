@@ -14,8 +14,11 @@ repository.
 | Installer | `profile/airootfs/usr/local/bin/angelos-install`, `profile/airootfs/usr/share/angelos/install/` | offline disk installation |
 | AngelShell | `profile/airootfs/etc/zsh/`, `profile/airootfs/usr/share/angelos/shell/` | Zsh environment, prompt, guards, profiles |
 | AngelTerminal UI | `profile/airootfs/etc/skel/.config/hypr/`, `.../kitty/` | Hyprland Lua config, kitty theme and opacity |
-| Terminal apps | `profile/airootfs/usr/share/angelos/tui/`, `profile/airootfs/usr/local/bin/` | control center, media, Bluetooth, network, audio, settings, AngelVD |
+| Terminal apps | `profile/airootfs/usr/share/angelos/tui/`, `profile/airootfs/usr/share/angelos/angelvd/`, `profile/airootfs/usr/local/bin/` | control center, media, Bluetooth, network, audio, settings, AngelVD (terminal `angelVD`, glass `angelvd`) |
+| Top bar and launcher | `profile/airootfs/usr/share/angelos/bar/`, `profile/airootfs/usr/share/angelos/launcher/`, `profile/airootfs/usr/local/bin/angel-bar`, `angel-launcher` | GTK 3 layer-shell top bar with control center overlays, app launcher |
+| Desktop tools | `profile/airootfs/usr/share/angelos/tools/desktop_tools.py`, `profile/airootfs/usr/local/bin/angel-shot`, `angel-record`, `angel-clip` | screenshots, screen recording, clipboard history |
 | AngelLog | `profile/airootfs/usr/local/bin/angellog` | journalctl frontend |
+| Update channels | `profile/airootfs/etc/angelos/channels/`, `tools/sign-repo.sh`, `tools/publish-channel.sh`, `keyring/` | signed `[angelos]` update channels and keyring package |
 | Build | `Makefile`, `build.sh`, `tools/` | assets, media, offline repo, signing, ISO helpers, offline kernel patch check |
 
 ## Boot flow
@@ -100,13 +103,15 @@ history, keys, guard and banner.
 `angel-session` sets the Wayland environment variables and starts Hyprland
 (`~/.config/hypr/hyprland.lua`). The Lua config loads `conf/theme.lua`,
 `appearance.lua`, `input.lua`, `keybinds.lua`, `rules.lua` and `autostart.lua`.
-On `hyprland.start`, autostart runs `angelbg` and opens kitty.
+On `hyprland.start`, autostart starts `angelbg`, `angel-clip watch` and
+`angel-bar`, then opens kitty.
 
 Key bindings from `conf/keybinds.lua`:
 
 | Binding | Action |
 | --- | --- |
 | `SUPER+Return`, `SUPER+Shift+Return` | open kitty |
+| `SUPER+Space` | app launcher (`angel-launcher`) |
 | `SUPER+D` | `angel monitor` in kitty |
 | `SUPER+Shift+L` | `angel logs -f` |
 | `SUPER+Shift+C` | `angel center` |
@@ -114,6 +119,9 @@ Key bindings from `conf/keybinds.lua`:
 | `SUPER+Alt+F/D/T` | Firefox, Discord, Telegram Desktop |
 | `SUPER+B`, `SUPER+Shift+B` | next background, background status |
 | `SUPER+E` | Yazi file manager in kitty (`angel files`) |
+| `Print`, `SUPER+Print`, `SUPER+Shift+Print` | screenshot: region, screen, window (`angel-shot`) |
+| `SUPER+Shift+R` | toggle screen recording (`angel-record toggle`) |
+| `SUPER+Alt+V` | AngelVD glass player (`angelvd`) |
 | `SUPER+1..0`, `SUPER+Shift+1..0` | switch workspace, move window |
 | `SUPER+Left/Right/Up/Down` | focus window |
 | `SUPER+F`, `SUPER+V`, `SUPER+Q` | fullscreen, floating, close |
@@ -183,6 +191,12 @@ starts video fullscreen, `--subtitle FILE` loads an external subtitle file,
 instance plays per user; `angelVD stop` terminates it. Default volume, speed and
 mode come from `ANGELVD_VOLUME`, `ANGELVD_SPEED` and `ANGELVD_MODE` in the user
 settings. Playback events are written to the journal through `logger`.
+
+The graphical glass player is `/usr/local/bin/angelvd` (lowercase, key binding
+`SUPER+Alt+V`). It uses the same libVLC bindings in a GTK 3 window and reads
+`~/.config/angelvd/config.conf` plus `ANGELVD_VOLUME`, `ANGELVD_SPEED` and
+`ANGELVD_MODE` from the user settings; `angelvd --selftest` runs its checks
+without a display. `angel vd` and `angelVD` always start the terminal player.
 
 ### AngelLog
 

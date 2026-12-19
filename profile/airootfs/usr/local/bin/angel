@@ -3,6 +3,12 @@
 # AngelOS! CLI entry point. The main CLI lives in /usr/share/angelos/tools/angel-core;
 # this front end adds the desktop tool subcommands (screenshots, recording, clipboard).
 ANGEL_CORE="${ANGELOS_CLI_CORE:-/usr/share/angelos/tools/angel-core}"
+if [[ ! -r $ANGEL_CORE && -z ${ANGELOS_CLI_CORE:-} ]]; then
+  # Fall back to the repository layout when the installed path is missing.
+  self_dir=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+  candidate="$self_dir/../../../usr/share/angelos/tools/angel-core"
+  [[ -r $candidate ]] && ANGEL_CORE=$candidate
+fi
 
 case ${1:-} in
   screenshot | shot) shift; exec /usr/local/bin/angel-shot "$@" ;;
