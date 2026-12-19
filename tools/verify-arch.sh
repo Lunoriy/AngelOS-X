@@ -227,7 +227,9 @@ check_pkgbuilds() {
       continue
     fi
     tmp=$(mktemp -d)
-    cp "$dir/PKGBUILD" "$tmp/PKGBUILD"
+    # makepkg checks referenced files such as the install script, so copy the
+    # package files (skip large source archives) next to the PKGBUILD.
+    find "$dir" -maxdepth 1 -type f -size -2M -exec cp -p {} "$tmp/" \;
     if ((EUID == 0)); then
       if ! prepare_makepkg_user; then
         rm -rf "$tmp"
