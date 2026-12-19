@@ -494,6 +494,7 @@ copy_live_assets() {
     /usr/local/bin/angel-firefox-theme \
     /usr/local/bin/angelVD \
     /usr/local/bin/angelvd \
+    /usr/local/bin/angel-vlc \
     /usr/local/bin/angel-media \
     /usr/local/bin/angel-bt \
     /usr/local/bin/angel-net \
@@ -510,6 +511,7 @@ copy_live_assets() {
     /usr/local/bin/angel-launcher \
     /usr/local/bin/mai \
     /Wings/Mai \
+    /usr/share/applications/angel-vlc.desktop \
     /usr/share/doc/angelos; do
     [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
     run cp -a --parents "$path" "$TARGET"
