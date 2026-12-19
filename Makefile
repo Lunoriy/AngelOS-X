@@ -11,13 +11,11 @@ CFLAGS     ?= -O2 -std=c11 -Wall -Wextra -Wno-unused-parameter
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check check-patches assets media splash angelbootd kernel keys repo keyring iso iso-repo run clean
+.PHONY: help assets media splash angelbootd kernel keys repo keyring iso iso-repo clean
 
 help:
 	@echo "AngelOS! 1.0 (Auriel) – Build-Ziele"
 	@echo ""
-	@echo "  make check        Syntax- und Konsistenzprüfungen"
-	@echo "  make check-patches Kernel-Patches gegen Linux 7.3.5 prüfen"
 	@echo "  make assets       Banner importieren, Emblem/Wortmarke ausschneiden"
 	@echo "  make media        MP4-Hintergrund und Startsound erzeugen"
 	@echo "  make splash       Nur ein neues Boot-Banner importieren (SPLASH=<datei>)"
@@ -28,14 +26,7 @@ help:
 	@echo "  make keyring      angelos-keyring-Paket bauen"
 	@echo "  make iso         Offline-Installer-ISO mit AngelOS! Kernel bauen"
 	@echo "  make iso-repo    Kernel + Basis-/Zusatzpakete in die ISO laden"
-	@echo "  make run         ISO in QEMU starten (UEFI)"
 	@echo "  make clean       Build-Artefakte entfernen"
-
-check:
-	./tools/check.sh
-
-check-patches:
-	./tools/check-patches.sh
 
 assets:
 	python3 tools/make-branding.py
@@ -84,9 +75,6 @@ iso: assets media angelbootd iso-repo
 # läuft ohne Netzwerk. Der Skript startet für pacman selbst per sudo neu.
 iso-repo: kernel
 	./tools/make-iso-repo.sh
-
-run:
-	./tools/run-iso.sh
 
 clean:
 	rm -rf build out work
