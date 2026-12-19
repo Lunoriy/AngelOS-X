@@ -51,6 +51,19 @@ fi
 install -Dm755 "$ROOT/build/angelbootd" \
   "$PROFILE/airootfs/usr/local/bin/angelbootd"
 
+# Optionales Boot-Video aus der Aufnahme des alten AngelOS (build/boot-video/
+# angelos-boot.mp4). Fehlt die Datei, bleibt der bisherige Boot-Splash aktiv.
+BOOT_VIDEO_SRC="$ROOT/build/boot-video/angelos-boot.mp4"
+BOOT_VIDEO_DST="$PROFILE/airootfs/usr/share/angelos/boot/angelos-boot.mp4"
+if [[ -s "$BOOT_VIDEO_SRC" ]]; then
+  install -Dm644 "$BOOT_VIDEO_SRC" "$BOOT_VIDEO_DST"
+  printf '>>> Boot-Video übernommen: %s\n' "$BOOT_VIDEO_SRC"
+elif [[ -s "$BOOT_VIDEO_DST" ]]; then
+  printf '>>> Boot-Video aus dem Profil: %s\n' "$BOOT_VIDEO_DST"
+else
+  printf '>>> Hinweis: Boot-Video fehlt (%s) – Boot-Splash bleibt unverändert.\n' "$BOOT_VIDEO_SRC"
+fi
+
 # Vollständiges Offline-Repository ins Live-Dateisystem legen: enthält den
 # AngelOS! Kernel 1.0 (Fable) und alle Zielpakete/Abhängigkeiten. pacstrap
 # installiert daraus ohne Netzwerk und ohne ein bestehendes System auf der
