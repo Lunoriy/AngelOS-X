@@ -166,7 +166,7 @@ opens the app launcher (`angel-launcher`).
 | `SUPER+E` | Yazi file manager in kitty (`angel files`) |
 | `Print`, `SUPER+Print`, `SUPER+Shift+Print` | screenshot: region, screen, window (`angel-shot`) |
 | `SUPER+Shift+R` | toggle screen recording (`angel-record toggle`) |
-| `SUPER+Alt+V` | AngelTD glass player (`angelvd`) |
+| `SUPER+Alt+V` | Angel Player glass player (`angelvd`) |
 | `SUPER+1..0`, `SUPER+Shift+1..0` | workspace, move window to workspace |
 | `SUPER+F`, `SUPER+V`, `SUPER+Q` | fullscreen, floating, close |
 | `SUPER+L`, `SUPER+M` | lock screen, exit Hyprland |
