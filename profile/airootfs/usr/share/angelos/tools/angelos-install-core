@@ -476,6 +476,7 @@ copy_live_assets() {
     /etc/polkit-1/rules.d/50-angelos-network-bluetooth.rules \
     /etc/systemd/system/angelbootd.service \
     /etc/systemd/system/angelos-bootmode.service \
+    /etc/systemd/system/angelos-boot-video.service \
     /etc/systemd/system/angelos-phase-filesystem.service \
     /etc/systemd/system/angelos-phase-hardware.service \
     /etc/systemd/system/angelos-phase-services.service \
@@ -485,6 +486,7 @@ copy_live_assets() {
     /usr/local/bin/angelbg \
     /usr/local/bin/angel-session \
     /usr/local/bin/angelbootd \
+    /usr/local/bin/angel-boot-video \
     /usr/local/bin/angel-passwd \
     /usr/local/bin/angelos-install \
     /usr/local/bin/angelos-extra-packages \
@@ -521,6 +523,17 @@ copy_live_assets() {
     run cp -a --parents "$angelos_item" "$TARGET"
   done
   run rm -rf "$TARGET/usr/share/angelos/repo"
+
+  # Start the boot video before getty on tty1, like the live system. Copy only
+  # this drop-in; the live autologin.conf is removed further below and must
+  # not reach the target system.
+  if [[ -r /etc/systemd/system/getty@tty1.service.d/boot-video.conf ]]; then
+    run install -Dm644 /etc/systemd/system/getty@tty1.service.d/boot-video.conf \
+      "$TARGET/etc/systemd/system/getty@tty1.service.d/boot-video.conf"
+  fi
+  if [[ -e $TARGET/usr/local/bin/angel-boot-video ]]; then
+    run chmod 0755 "$TARGET/usr/local/bin/angel-boot-video"
+  fi
 
   # Keep the target's own PAM stack when it already configures pam_pwquality.
   # Otherwise inject the quality check into the existing system-auth instead of
@@ -721,6 +734,7 @@ enable_services() {
   run arch-chroot "$TARGET" systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service
   run arch-chroot "$TARGET" systemctl enable angelbootd.service
   run arch-chroot "$TARGET" systemctl enable angelos-bootmode.service
+  run arch-chroot "$TARGET" systemctl enable angelos-boot-video.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-hardware.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-filesystem.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-services.service
