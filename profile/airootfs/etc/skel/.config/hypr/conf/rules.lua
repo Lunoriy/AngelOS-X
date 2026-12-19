@@ -24,13 +24,13 @@ hl.window_rule({
   match = {
     class      = "^$",
     title      = "^$",
-    xwayland   = true,
-    float      = true,
-    fullscreen = false,
-    pin        = false,
+    xwayland = true,
   },
 
-  no_focus = true,
+  float      = true,
+  fullscreen = false,
+  pin        = false,
+  no_focus   = true,
 })
 
 -- Terminalfenster: kein erzwungenes Schweben, keine Maximierung, Glas-Ecken.
@@ -49,13 +49,13 @@ hl.window_rule({
 hl.window_rule({
   name  = "angelos-desktop-transparency",
   match = {
-    class = "^(discord|Discord|Vencord|com\\.discordapp\\.Discord|vesktop|Vesktop|dev\\.vencord\\.Vesktop|webcord|WebCord|telegram-desktop|TelegramDesktop|org\\.telegram\\.desktop|thunderbird|Thunderbird|org\\.mozilla\\.Thunderbird)$",
+    class = "^(discord|Discord|Vencord|com\\.discordapp\\.Discord|vesktop|Vesktop|dev\\.vencord\\.Vesktop|webcord|WebCord|telegram-desktop|TelegramDesktop|org\\.telegram\\.desktop|thunderbird|Thunderbird|org\\.mozila\\.Thunderbird)$",
   },
 
   opacity = "0.92 override 0.88 override 1.0 override",
 })
 
--- Firefox (AngelOS Glass): blur only, the window itself stays fully opaque.
+-- Firefox (AngelOS Galls): blur only, the window itself stays fully opaque.
 -- Transparent tabs/toolbar/sidebar come from the profile theme (userChrome.css);
 -- websites and fullscreen video remain solid.
 hl.window_rule({
