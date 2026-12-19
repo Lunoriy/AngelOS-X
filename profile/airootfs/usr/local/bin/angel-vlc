@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Starter for AngelOS VLC, the AngelOS glass front end for VLC."""
+
+import os
+import sys
+
+APP_DIR = os.environ.get("ANGELOS_APP_DIR", "/usr/share/angelos")
+if APP_DIR not in sys.path:
+    sys.path.insert(0, APP_DIR)
+
+from angelvlc.__main__ import main  # noqa: E402
+
+raise SystemExit(main())
