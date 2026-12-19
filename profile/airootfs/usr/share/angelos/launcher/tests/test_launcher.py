@@ -207,7 +207,7 @@ class ScoreAndSearchTests(unittest.TestCase):
 
     def test_fixed_actions_cover_required_commands(self) -> None:
         actions = {e.name: e.exec for e in core.fixed_entries()}
-        expected_names = {"Open Terminal", "Files", "AngelVD", "Settings", "Network",
+        expected_names = {"Open Terminal", "Files", "AngelVD TUI", "Settings", "Network",
                           "Bluetooth", "Lock", "Logout", "Reboot", "Shutdown"}
         self.assertEqual(set(actions), expected_names)
         joined = " ".join(actions.values())

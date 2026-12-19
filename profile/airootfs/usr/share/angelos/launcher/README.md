@@ -20,11 +20,13 @@ fill, rounded corners and sharp text.
 
 - Open with `SUPER + Space`, `angel launcher`, or `angel-launcher`.
 - Type to filter live. The list shows fixed AngelOS! actions (Open Terminal,
-  Files, AngelVD, Settings, Network, Bluetooth, Lock, Logout, Reboot, Shutdown),
+  Files, AngelVD TUI, Settings, Network, Bluetooth, Lock, Logout, Reboot, Shutdown),
   applications from `.desktop` files, and a "Run command" row for the typed
   text.
 - `Up`/`Down` move the selection, `Enter` starts the selection in the
   background and closes the overlay, `Esc` or a click outside closes it.
+- The `.desktop` entries `angelvd.desktop` (`Angel Player`, glass GUI) and
+  `angelvd-tui.desktop` (`AngelVD TUI`, terminal) provide the two player apps.
 - `.desktop` entries follow `Name`, `Icon`, `Exec`, `Terminal`, `NoDisplay`,
   `Hidden` and `TryExec`. Field codes (`%f`, `%U`, …) are stripped. Icons are
   text glyphs; no icon library is required.
