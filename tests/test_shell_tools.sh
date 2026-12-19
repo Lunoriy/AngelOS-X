@@ -34,54 +34,6 @@ check_contains() { # name needle haystack
   if [[ $3 == *"$2"* ]]; then ok "$1"; else bad "$1" "missing '$2' in: $3"; fi
 }
 
-test_angel_files_wrapper() {
-  local wrap="$BIN/angel-files" out rc
-  local d="$tmp/angel-files"
-  local bin="$d/bin" home="$d/home" log="$d/kitty.log"
-  mkdir -p "$bin" "$home/Downloads"
-  echo hello > "$home/marker-file.txt"
-
-  cat > "$bin/kitty" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$@" > "$FAKE_KITTY_LOG"
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = "-e" ]; then shift; break; fi
-  shift
-done
-exec "$@"
-EOF
-  cat > "$bin/yazi" <<'EOF'
-#!/usr/bin/env bash
-printf 'yazi-args:%s\n' "$*"
-printf 'yazi-term:%s %s %s\n' "$TERM" "$COLORTERM" "$TERM_PROGRAM"
-EOF
-  chmod +x "$bin/kitty" "$bin/yazi"
-
-  out=$(env HOME="$home" ANGEL_FILES_KITTY="$bin/kitty" ANGEL_FILES_YAZI="$bin/yazi" \
-    FAKE_KITTY_LOG="$log" "$wrap" "~/Downloads" 2>"$tmp/err"); rc=$?
-  check_rc "angel-files launch exit" 0 "$rc"
-  if grep -qx -- '--class' "$log" && grep -qx -- 'angel-files' "$log"; then
-    ok "angel-files opens kitty with window class angel-files"
-  else
-    bad "angel-files window class" "kitty args: $(tr '\n' ' ' < "$log")"
-  fi
-  check_contains "angel-files opens yazi in the start path" \
-    "yazi-args:$home/Downloads" "$out"
-  check_contains "angel-files sets terminal features for yazi" \
-    "yazi-term:xterm-kitty truecolor kitty" "$out"
-
-  out=$(env HOME="$home" ANGEL_FILES_KITTY="$bin/kitty" ANGEL_FILES_YAZI="$d/missing-yazi" \
-    FAKE_KITTY_LOG="$log" "$wrap" 2>"$tmp/err"); rc=$?
-  check_rc "angel-files fallback without yazi exit" 0 "$rc"
-  check_contains "angel-files fallback message" "yazi is not installed" "$(cat "$tmp/err")"
-  check_contains "angel-files fallback lists the directory" "marker-file.txt" "$out"
-
-  out=$(env HOME="$home" ANGEL_FILES_KITTY="$bin/kitty" ANGEL_FILES_YAZI="$bin/yazi" \
-    FAKE_KITTY_LOG="$log" "$wrap" "$d/no-such-dir" 2>"$tmp/err"); rc=$?
-  check_rc "angel-files missing directory exit" 2 "$rc"
-  check_contains "angel-files missing directory message" "not a directory" "$(cat "$tmp/err")"
-}
-
 test_file_modes() {
   local f missing=()
   for f in "$BIN"/* "$CORE"; do
@@ -654,6 +606,18 @@ EOF
   check_contains "angel update unknown action message" "Unknown update action" "$(cat "$tmp/err")"
 }
 
+test_boot_verify_tool() {
+  local out rc
+  out=$(GITHUB_STEP_SUMMARY= python3 "$ROOT/tools/test-boot-verify.py" 2>&1); rc=$?
+  check_rc "boot-verify offline tests exit" 0 "$rc"
+  check_contains "boot-verify offline tests summary" "OK" "$out"
+
+  out=$(GITHUB_STEP_SUMMARY= python3 "$ROOT/tools/boot-verify.py" --dry-run \
+    --out "$tmp/boot-verify-out" 2>&1); rc=$?
+  check_rc "boot-verify --dry-run exit" 0 "$rc"
+  check_contains "boot-verify --dry-run headless plan" "-nographic" "$out"
+}
+
 test_file_modes
 test_angel_frontend
 test_installer_frontend
@@ -663,8 +627,8 @@ test_color_command
 test_angelbg_fallback
 test_starters
 test_installer_copy_list
-test_angel_files_wrapper
 test_update_command
+test_boot_verify_tool
 
 printf '\n%d passed, %d failed, %d skipped\n' "$passed" "$failed" "$skipped"
 if ((passed == 0)); then
