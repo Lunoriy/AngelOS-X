@@ -13,8 +13,9 @@
 #    sudo tools/ci-iso-build.sh all
 #
 #  The checkout is copied to WORK_ROOT (default /tmp/angelos-build) so no
-#  build artifact is written into the git working tree. The keyring signing
-#  key created here is a throwaway key that only lives in $WORK_ROOT.
+#  build artifact is written into the git working tree. The keyring package
+#  uses the committed public key (keys/angelos-repo.asc). If that file is
+#  missing, a throwaway test key is created inside $WORK_ROOT only.
 #
 #  Output:   $WORK_ROOT/out/angelos-*.iso
 #  Timings:  $WORK_ROOT/timings.tsv
@@ -143,15 +144,23 @@ runuser -u "$BUILD_USER" -- bash -c \
 compgen -G "$WORK_ROOT/kernel/linux-angel-*.pkg.tar.zst" >/dev/null ||
   die "Kernel package build produced no package."
 ls -lh "$WORK_ROOT"/kernel/*.pkg.tar.zst
-# Free the assembled 165 MB source archive; the packages are built.
+# Free the assembled kernel source archive; the packages are built.
 rm -f "$WORK_ROOT"/kernel/linux-*.tar.xz
 end_phase
 
-# --- 5. Keyring package (throwaway key, only in WORK_ROOT) --------------------
-begin_phase "keyring package (throwaway signing key)"
+# --- 5. Keyring package -------------------------------------------------------
+begin_phase "keyring package"
 cd "$WORK_ROOT"
+if [[ -s "$WORK_ROOT/keys/angelos-repo.asc" ]]; then
+  printf '>>> Using committed public key keys/angelos-repo.asc\n'
+else
+  printf '>>> No committed public key; generating a throwaway key in WORK_ROOT\n'
+  runuser -u "$BUILD_USER" -- bash -c \
+    "cd '$WORK_ROOT' && ./tools/sign-repo.sh init && ./tools/sign-repo.sh export"
+fi
+cp "$WORK_ROOT/keys/angelos-repo.asc" "$WORK_ROOT/keyring/angelos-repo.asc"
 runuser -u "$BUILD_USER" -- bash -c \
-  "cd '$WORK_ROOT' && ./tools/sign-repo.sh init && ./tools/sign-repo.sh export && cp keys/angelos-repo.asc keyring/ && cd keyring && makepkg -sf --noconfirm"
+  "cd '$WORK_ROOT/keyring' && makepkg -sf --noconfirm"
 compgen -G "$WORK_ROOT/keyring/angelos-keyring-*.pkg.tar.zst" >/dev/null ||
   die "Keyring package build produced no package."
 ls -lh "$WORK_ROOT"/keyring/*.pkg.tar.zst
