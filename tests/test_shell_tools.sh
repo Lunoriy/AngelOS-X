@@ -676,6 +676,21 @@ test_angel_vlc_offline() {
   fi
 }
 
+test_mai_cli() {
+  local out rc
+  out=$(python3 "$ROOT/tools/test-mai.py" 2>&1); rc=$?
+  check_rc "Mai CLI offline suite exit" 0 "$rc"
+  check_contains "Mai CLI offline suite summary" "0 failed" "$out"
+  if ((rc != 0)); then
+    printf '%s\n' "$out" >&2
+  fi
+  if bash -n "$BIN/mai" && bash -n "$ROOT/profile/airootfs/Wings/Mai/mai"; then
+    ok "bash -n mai scripts"
+  else
+    bad "bash -n mai scripts" "syntax error"
+  fi
+}
+
 test_file_modes
 test_angel_frontend
 test_installer_frontend
@@ -685,6 +700,7 @@ test_color_command
 test_angelbg_fallback
 test_starters
 test_installer_copy_list
+test_mai_cli
 test_angel_files_wrapper
 test_update_command
 test_boot_verify_tool
