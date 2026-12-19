@@ -1,8 +1,12 @@
 """Scenes captured from the booted AngelOS! live system in QEMU."""
 from __future__ import annotations
 
+import base64
 import re
+import shlex
 import time
+
+from qemu_smoke.vm import Guest
 
 from .report import ShotReport
 from .session import HyprSession, headless_fallback
@@ -13,20 +17,68 @@ MAX_BOOT_FRAMES = 16
 DESKTOP_SCENES = (
     "desktop (top bar)",
     "shell (kitty)",
+    "terminal (glass, kitty + blur)",
     "control center (bar dropdown)",
     "app launcher (SUPER+Space)",
     "Angel Player (glass, angelvd)",
+    "AngelOS VLC (glass controller)",
     "AngelVD TUI (angelVD)",
     "Yazi file manager",
 )
 
+INSTALLER_SCENES = (
+    "boot splash (static AngelBoot, angelos.boot=installer)",
+    "installer screen (angelos.boot=installer, tty1)",
+)
+
 OPTIONAL_SCENES = (
-    ("installer / extra packages screen",
-     "interactive installer flow is not driven automatically; "
-     "boot mode installer shows it on tty1"),
+    ("installer extra packages screen",
+     "the extra package picker needs keyboard input in the installer; "
+     "the first installer screen is captured"),
     ("shutdown screen",
      "AngelOS! has no separate shutdown screen; power actions are in the control center"),
 )
+
+# Finder for a real playback clip in the live profile (test clip first, then
+# the bundled video assets). Empty output means an empty playlist is shown.
+TEST_CLIP_CMD = (
+    "find /usr/share/angelos /home/angel/Videos /home/angel/Music "
+    "-maxdepth 3 -type f \\( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' "
+    "-o -iname '*.avi' -o -iname '*.mov' -o -iname '*.ogg' -o -iname '*.oga' "
+    "-o -iname '*.mp3' \\) 2>/dev/null | sort | head -n1"
+)
+
+GLASS_TERMINAL_SCRIPT = """#!/bin/sh
+exec kitty --title GlassTerminal -e sh -c "angel status 2>&1; printf '\\n\\nLiquid glass terminal: kitty opacity + Hyprland blur over the wallpaper.\\n'; sleep 90"
+"""
+GLASS_TERMINAL_PATH = "/tmp/angelos-glass-terminal.sh"
+VLC_LAUNCH_PATH = "/tmp/angelos-vlc-launch.sh"
+BOOT_SPLASH_MARKERS = (
+    r"angelbootd|AngelBoot|angelos-bootmode|systemd-udev-trigger|Reached target"
+)
+
+
+def _write_guest_file(guest, path: str, content: str) -> None:
+    """Write a small executable script in the guest (no interactive keys)."""
+    encoded = base64.b64encode(content.encode("utf-8")).decode("ascii")
+    status, output = guest.run(
+        f"printf '%s' {shlex.quote(encoded)} | base64 -d > {shlex.quote(path)} && "
+        f"chmod 755 {shlex.quote(path)}", 30)
+    if status != 0:
+        raise RuntimeError(f"could not write {path} in guest: {output[:240]}")
+
+
+def _find_test_clip(guest) -> str:
+    """Return a playable clip path from the live profile, or an empty string."""
+    try:
+        _status, output = guest.run(TEST_CLIP_CMD, 30)
+    except Exception:
+        return ""
+    for line in output.splitlines():
+        candidate = line.strip()
+        if candidate.startswith("/"):
+            return candidate
+    return ""
 
 
 def _scene_shot(capture, report: ShotReport, scene: str, filename: str,
@@ -165,6 +217,35 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
     else:
         report.fail("shell (kitty)", "no kitty window appeared in the Hyprland session")
 
+    # ---------------- terminal (glass, kitty + blur) -------------------------
+    session.dispatch("workspace 5")
+    time.sleep(0.8)
+    glass_error = ""
+    address = None
+    try:
+        _write_guest_file(guest, GLASS_TERMINAL_PATH, GLASS_TERMINAL_SCRIPT)
+        session.exec_cmd(GLASS_TERMINAL_PATH)
+        address = session.wait_for_client("glassterminal", timeout=25)
+    except Exception as exc:
+        glass_error = str(exc)
+    if address:
+        _status, glass_cfg = guest.run(
+            "grep -hE '^[[:space:]]*(background_opacity|dynamic_background_opacity)' "
+            "/home/angel/.config/kitty/kitty.conf "
+            "/home/angel/.config/kitty/angel-opacity.conf 2>/dev/null | tr '\\n' ' '",
+            20)
+        time.sleep(2.0)
+        _scene_shot(
+            capture, report, "terminal (glass, kitty + blur)", "terminal-glass.png",
+            f"kitty window {address} on workspace 5 (glass config: "
+            f"{glass_cfg.strip()[:120] or 'opacity from kitty config'})")
+    else:
+        report.fail("terminal (glass, kitty + blur)",
+                    "glass kitty window did not appear"
+                    + (f": {glass_error}" if glass_error else ""))
+    session.dispatch("workspace 1")
+    time.sleep(0.6)
+
     # ---------------- control center (bar dropdown) --------------------------
     opened_at: tuple[int, int] | None = None
     for offset in (30, 60, 90, 130, 180, 240):
@@ -227,6 +308,40 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
     session.dispatch("workspace 1")
     time.sleep(0.6)
 
+    # ---------------- AngelOS VLC (glass controller) -------------------------
+    session.dispatch("workspace 6")
+    time.sleep(0.8)
+    clip = _find_test_clip(guest)
+    vlc_launch = "exec angel vlc" + (f" {shlex.quote(clip)}" if clip else "")
+    vlc_error = ""
+    address = None
+    try:
+        _write_guest_file(guest, VLC_LAUNCH_PATH,
+                          "#!/bin/sh\n" + vlc_launch + "\n")
+        session.exec_cmd(VLC_LAUNCH_PATH)
+        address = session.wait_for_client("angel-vlc", "title: AngelOS VLC", timeout=30)
+    except Exception as exc:
+        vlc_error = str(exc)
+    if address:
+        time.sleep(3.5 if clip else 1.5)
+        session.dispatch("focuswindow class:angel-vlc")
+        time.sleep(0.4)
+        session.sendkey("l")  # L toggles the playlist panel in the controller
+        time.sleep(1.0)
+        source = f"test clip {clip}" if clip else (
+            "empty playlist (no test clip found in profile assets)")
+        _scene_shot(capture, report, "AngelOS VLC (glass controller)", "angel-vlc.png",
+                    f"controller window {address} on workspace 6; {source}")
+    else:
+        _status, procs = guest.run(
+            "pgrep -af 'angel[-]vlc|angelos/angelvlc|[v]lc' 2>/dev/null | head -n 3", 20)
+        report.fail("AngelOS VLC (glass controller)",
+                    "no visible angel-vlc controller window (process: "
+                    f"{procs.strip()[:160] or 'none'}"
+                    + (f"; {vlc_error}" if vlc_error else "") + ")")
+    session.dispatch("workspace 1")
+    time.sleep(0.6)
+
     # ---------------- AngelVD TUI ------------------------------------------
     session.dispatch("workspace 3")
     time.sleep(0.8)
@@ -256,3 +371,109 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
     time.sleep(0.6)
 
     _add_optional_skips(report)
+
+
+def capture_installer_display(vm, capture, report: ShotReport, timeout: float) -> None:
+    """Boot check helper for the installer mode: splash frame and tty1 screen.
+
+    The caller boots a second VM with angelos.boot=installer. That mode keeps
+    the static AngelBoot DRM splash (boot video is skipped for installer and
+    recovery), then starts the offline installer on tty1. The serial console
+    is used only to verify the boot mode and to wait until the splash overlay
+    is gone before the installer screen is captured.
+    """
+    splash_scene, installer_scene = INSTALLER_SCENES
+    if not vm.wait_for(r"Linux version \d", min(timeout, 420)):
+        report.fail(splash_scene, "no 'Linux version' line on the serial console")
+        report.fail(installer_scene, "installer boot did not reach the kernel")
+        return
+
+    marker = vm.wait_for(BOOT_SPLASH_MARKERS, min(timeout, 240))
+    if marker:
+        time.sleep(2.0)
+        _scene_shot(
+            capture, report, splash_scene, "boot-splash.png",
+            "static AngelBoot DRM splash with angelos.boot=installer "
+            "(boot video is skipped in installer/recovery mode)")
+    else:
+        try:
+            saved = capture.capture("boot-splash.png")
+            report.fail(splash_scene,
+                        "no boot splash/userspace marker seen on the serial console",
+                        files=[saved])
+        except Exception as exc:
+            report.fail(splash_scene, f"no splash marker and capture failed: {exc}")
+
+    if not vm.wait_for(r"login: ", min(timeout, 600)):
+        report.fail("installer serial login",
+                    "no serial login prompt during the installer boot")
+        _scene_shot(capture, report, installer_scene, "installer.png",
+                    "captured without serial verification")
+        return
+
+    guest = Guest(vm, report)
+    if not guest.login():
+        report.fail("installer serial login",
+                    "could not log in as angel on ttyS0 during the installer boot")
+        _scene_shot(capture, report, installer_scene, "installer.png",
+                    "captured without installer process verification")
+        return
+    report.add("PASS", "installer serial login", "logged in as angel on ttyS0")
+
+    _status, info = guest.run(
+        "printf 'MODE='; cat /run/angelos/mode 2>/dev/null || echo unknown; "
+        "printf 'SPLASH_PATH='; angel-boot-video --mode 2>/dev/null || echo unknown; "
+        "printf 'INSTALLER='; pgrep -af '[a]ngelos-install' | head -n 1 || true", 30)
+    values = {}
+    for line in info.splitlines():
+        for key in ("MODE=", "SPLASH_PATH=", "INSTALLER="):
+            if line.startswith(key):
+                values[key[:-1]] = line[len(key):].strip()
+    if values.get("MODE") == "installer":
+        report.add("PASS", "installer boot mode",
+                   "angelos.boot=installer active (/run/angelos/mode=installer)")
+    else:
+        report.fail("installer boot mode",
+                    f"/run/angelos/mode is {values.get('MODE', 'unknown')!r}; "
+                    "expected 'installer'")
+    if values.get("SPLASH_PATH") == "splash":
+        report.add("PASS", "boot splash path",
+                   "angel-boot-video --mode reports 'splash' for installer mode")
+    else:
+        report.fail("boot splash path",
+                    f"angel-boot-video --mode is {values.get('SPLASH_PATH', 'unknown')!r}; "
+                    "expected 'splash'")
+
+    # The static splash overlay exits on its own timeout (or when the boot is
+    # complete). Wait until the daemon is gone so it does not cover tty1.
+    deadline = time.time() + 65
+    while time.time() < deadline:
+        _st, running = guest.run("pgrep -x angelbootd || true", 15)
+        if not running.strip():
+            break
+        time.sleep(3.0)
+    else:
+        report.add("WARN", "boot splash overlay",
+                   "angelbootd is still running after 65 s; installer capture may be covered")
+    time.sleep(2.0)
+
+    installer_proc = values.get("INSTALLER", "")
+    if not installer_proc:
+        _st, procs = guest.run("pgrep -af '[a]ngelos-install' | head -n 2 || true", 15)
+        installer_proc = procs.strip().splitlines()[0] if procs.strip() else ""
+    if installer_proc:
+        _scene_shot(
+            capture, report, installer_scene, "installer.png",
+            "tty1 installer screen after the static splash cleared "
+            f"({installer_proc[:120]})")
+    else:
+        saved = None
+        try:
+            saved = capture.capture("installer.png")
+        except Exception as exc:
+            report.fail(installer_scene,
+                        f"installer process not found and capture failed: {exc}")
+            return
+        report.fail(installer_scene,
+                    "installer process not found in the guest; display captured anyway",
+                    files=[saved])
