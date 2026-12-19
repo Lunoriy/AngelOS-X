@@ -90,20 +90,21 @@ class QmpClient:
             self.sock = sock
 
     def connect(self, timeout: float | None = None) -> "QmpClient":
-        deadline = time.time() + (timeout if timeout is not None else self.timeout)
-        last_error: Exception | None = None
-        while time.time() < deadline:
-            try:
-                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                s.settimeout(self.timeout)
-                s.connect(str(self.sock_path))
-                self.sock = s
-                break
-            except OSError as exc:
-                last_error = exc
-                time.sleep(0.2)
         if self.sock is None:
-            raise QmpError(f"could not connect to QMP socket {self.sock_path}: {last_error}")
+            deadline = time.time() + (timeout if timeout is not None else self.timeout)
+            last_error: Exception | None = None
+            while time.time() < deadline:
+                try:
+                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    s.settimeout(self.timeout)
+                    s.connect(str(self.sock_path))
+                    self.sock = s
+                    break
+                except OSError as exc:
+                    last_error = exc
+                    time.sleep(0.2)
+            if self.sock is None:
+                raise QmpError(f"could not connect to QMP socket {self.sock_path}: {last_error}")
         # Greeting: {"QMP": {"version": ..., "capabilities": []}}
         self._read_message()
         self.command("qmp_capabilities")

@@ -19,7 +19,7 @@ class QemuVm:
     def __init__(self, *, iso: Path, esp: Path, work: Path, out: Path,
                  mem_mb: int, cpus: int, target_disk: Path | None = None,
                  target_format: str = "qcow2", boot_from_target: bool = False,
-                 name: str = "angelos-qemu-smoke") -> None:
+                 name: str = "angelos-qemu-smoke", qmp: bool = False) -> None:
         self.iso = iso
         self.esp = esp
         self.work = work
@@ -33,6 +33,9 @@ class QemuVm:
         self.proc: subprocess.Popen | None = None
         self.serial_sock = work / "serial.sock"
         self.mon_sock = work / "monitor.sock"
+        self.qmp_enabled = qmp
+        self.qmp_sock = work / "qmp.sock"
+        self.qmp = None
         self.buf = ""
         self.lock = threading.Lock()
         self.ser: socket.socket | None = None
@@ -97,6 +100,8 @@ class QemuVm:
             "-monitor", f"unix:{self.mon_sock},server=on,wait=off",
             "-pidfile", str(self.work / "qemu.pid"),
         ]
+        if self.qmp_enabled:
+            cmd += ["-qmp", f"unix:{self.qmp_sock},server=on,wait=off"]
         return cmd
 
     def _early_exit_error(self) -> str:
@@ -246,6 +251,12 @@ class QemuVm:
     def stop(self) -> None:
         if self.proc is None:
             return
+        try:
+            if self.qmp is not None:
+                self.qmp.close()
+                self.qmp = None
+        except Exception:
+            pass
         try:
             if self.proc.poll() is None:
                 try:

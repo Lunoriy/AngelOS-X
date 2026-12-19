@@ -126,12 +126,21 @@ class HyprSession:
         self.hyprctl(f"dispatch {action}", 30)
 
     def sendkey(self, keys: str) -> None:
-        """Send a key combination through the QEMU monitor keyboard."""
-        self.vm.monitor(f"sendkey {keys}")
+        """Send a key combination through QMP, or the HMP monitor as fallback."""
+        qmp = getattr(self.vm, "qmp", None)
+        if qmp is not None:
+            qmp.sendkey(keys)
+        else:
+            self.vm.monitor(f"sendkey {keys}")
         time.sleep(0.4)
 
     def click(self, x: int, y: int) -> None:
         """Move the QEMU pointer to (x, y) and click the primary button."""
+        qmp = getattr(self.vm, "qmp", None)
+        if qmp is not None:
+            qmp.click(x, y)
+            time.sleep(0.4)
+            return
         # Clamp the relative pointer at the top-left corner first.
         self.vm.monitor("mouse_move -10000 -10000")
         time.sleep(0.2)
