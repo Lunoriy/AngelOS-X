@@ -1,6 +1,6 @@
-# AngelOS — Icon overview (Nerd Font)
+# AngelOS! — Icon overview (Nerd Font)
 
-All icons are Nerd Font glyphs (Private Use Area). They appear only when a **Nerd Font** is selected in the terminal (see below). Display test: `/usr/share/angelos/preset/test-icons.sh` or `icons`
+All icons are Nerd Font glyphs (Private Use Area). They appear only when a Nerd Font is selected in the terminal (see below). Run `/usr/share/angelos/preset/test-icons.sh` or `icons` to test the current terminal.
 
 ## Distributions (prompt: icon before the username, automatically from `/etc/os-release`)
 
@@ -67,7 +67,7 @@ All icons are Nerd Font glyphs (Private Use Area). They appear only when a **Ner
 
 | Icon | Codepoint | Name | Use |
 |:--:|:--|:--|:--|
-|  | U+E73C | `nf-dev-python` | pyproject.toml / requirements.txt / aktives venv |
+|  | U+E73C | `nf-dev-python` | pyproject.toml / requirements.txt / active venv |
 |  | U+E718 | `nf-dev-nodejs_small` | package.json |
 |  | U+E74E | `nf-dev-javascript_badge` | free to use |
 |  | U+E628 | `nf-seti-typescript` | free to use |
@@ -122,7 +122,7 @@ All icons are Nerd Font glyphs (Private Use Area). They appear only when a **Ner
 4. Select it as the terminal font (preferably the **“Mono” variant**, e.g. “JetBrainsMono Nerd Font Mono” — icons then occupy exactly one cell).
 5. Test: `/usr/share/angelos/preset/test-icons.sh` or `icons` — if boxes or “?” appear instead of icons, the Nerd Font is missing or not selected.
 
-Without a Nerd Font: `export ANGELOS_ICONS=0` in `.zshrc` (before the `source` line) and `./install.sh --plain` for fastfetch.
+Without a Nerd Font, switch to text labels: `export ANGELOS_ICONS=0` for the current session or `angel config set PRESET_ICONS 0` permanently. The latter also switches fastfetch to `config-plain.jsonc`.
 
 > btop does not draw font icons (only box-drawing and Braille glyphs) — there is nothing to configure there.
 
