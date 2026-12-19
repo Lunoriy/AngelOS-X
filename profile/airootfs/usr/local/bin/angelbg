@@ -133,7 +133,16 @@ main() {
   fi
 
   if [[ $mode == video ]]; then
-    play_video "$file" || set_static "$file"
+    if ! play_video "$file"; then
+      local fallback
+      fallback=$(collect_images "$dir" | head -n 1)
+      if [[ -n $fallback ]]; then
+        set_static "$fallback"
+      else
+        printf 'angelbg: no static fallback image in %s.\n' "$dir" >&2
+        return 1
+      fi
+    fi
   else
     set_static "$file"
   fi

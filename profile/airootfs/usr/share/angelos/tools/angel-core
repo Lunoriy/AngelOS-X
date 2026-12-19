@@ -486,6 +486,45 @@ cmd_dashboard() {
   cmd_monitor
 }
 
+cmd_color() {
+  local action=${1:-show} mode
+  case $action in
+    show | list | status)
+      resolve_color_mode
+      ;;
+    apply | sync)
+      sync_color_outputs
+      printf 'Color mode: %s\n' "$(resolve_color_mode)"
+      ;;
+    set)
+      local value=${2:-}
+      case ${value,,} in
+        color | colour | dawn) mode=color ;;
+        mono | bw | 'b&w' | black | gray | grey | grayscale | greyscale | black-grayscale-white | black_grayscale_white | blackgrayscalewhite) mode=mono ;;
+        *)
+          printf 'Usage: angel color [show|list|set color|mono|apply]\n' >&2
+          return 1
+          ;;
+      esac
+      set_setting COLOR_MODE "$mode"
+      sync_color_outputs
+      reload_session
+      printf 'Color mode: %s\n' "$mode"
+      ;;
+    *)
+      case ${action,,} in
+        color | colour | dawn | mono | bw | 'b&w' | black | gray | grey | grayscale | greyscale | black-grayscale-white | black_grayscale_white | blackgrayscalewhite)
+          cmd_color set "$action"
+          ;;
+        *)
+          printf 'Usage: angel color [show|list|set color|mono|apply]\n' >&2
+          return 1
+          ;;
+      esac
+      ;;
+  esac
+}
+
 cmd_theme() {
   local action=${1:-list} name=${2:-} dir
   case $action in
