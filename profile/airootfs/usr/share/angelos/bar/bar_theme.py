@@ -370,6 +370,25 @@ window, window.background, .overlay-root {{
 .tile.danger:hover {{
   background-color: {danger};
 }}
+.tile.net-row {{
+  padding: 5px 8px;
+  font-size: 12px;
+}}
+entry {{
+  background-image: none;
+  background-color: {tile};
+  border: 1px solid {border};
+  border-radius: 10px;
+  box-shadow: none;
+  text-shadow: none;
+  color: {fg};
+  padding: 5px 8px;
+  min-height: 0;
+}}
+entry:focus {{
+  border-color: {accent_border};
+  background-color: {tile_hover};
+}}
 .pill {{
   background-color: {p.rgba(p.fg, 0.10)};
   border: 1px solid {border};

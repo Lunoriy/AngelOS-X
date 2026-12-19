@@ -13,10 +13,12 @@ without python-gobject / gtk-layer-shell.
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 from pathlib import Path
 
 import bar_model as model
+import bar_netbt as netbt
 import bar_theme
 from bar_model import ICONS, MenuState, NotificationCenter, StatusState
 
@@ -80,6 +82,15 @@ class BarUi:
         self.state = StatusState()
         self.wifi_on = False
         self.bt_on = False
+        self.netbt = netbt.NetBtBackend()
+        self.wifi_state = netbt.WifiState()
+        self.bt_state = netbt.BtState()
+        self.wifi_networks: list[netbt.WifiNetwork] = []
+        self.bt_devices: list[netbt.BtDevice] = []
+        self.wifi_busy = False
+        self.bt_busy = False
+        self.pending_ssid: str | None = None
+        self._net_poll = 0
         self.workspace_ids: list[int] = []
         self.active_workspace = 0
         self.info = {"load": "--", "memory": "--", "uptime": "--"}
@@ -101,6 +112,7 @@ class BarUi:
         self._apply_theme(force=True)
         self._refresh_clock()
         self._refresh_status()
+        self._refresh_net()
         self._refresh_workspaces()
         self._refresh_info()
         self._start_timers()
@@ -196,12 +208,23 @@ class BarUi:
         panel.set_size_request(PANEL_WIDTH, -1)
         panel.set_halign(Gtk.Align.END)
         panel.set_valign(Gtk.Align.START)
-        panel.set_margin_top(EXCLUSIVE_ZONE)
-        panel.set_margin_end(BAR_MARGIN + 4)
-        root.pack_start(panel, True, True, 0)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_propagate_natural_height(True)
+        screen = Gdk.Screen.get_default()
+        screen_height = screen.get_height() if screen is not None else 900
+        scroller.set_max_content_height(max(320, min(840, screen_height - EXCLUSIVE_ZONE - 24)))
+        scroller.set_min_content_height(0)
+        scroller.set_halign(Gtk.Align.END)
+        scroller.set_valign(Gtk.Align.START)
+        scroller.set_margin_top(EXCLUSIVE_ZONE)
+        scroller.set_margin_end(BAR_MARGIN + 4)
+        scroller.add(panel)
+        root.pack_start(scroller, True, True, 0)
         window.add(root)
         self.control_window = window
         self.control_panel = panel
+        self.control_scroller = scroller
         self._build_control_content(panel)
         window.show_all()
         window.hide()
@@ -245,6 +268,9 @@ class BarUi:
         toggles.pack_start(self.wifi_button, True, True, 0)
         toggles.pack_start(self.bt_button, True, True, 0)
         panel.pack_start(toggles, False, False, 0)
+
+        self._build_wifi_section(panel)
+        self._build_bluetooth_section(panel)
 
         apps = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
         for key, label, icon_name, tui in model.TUI_ACTIONS:
@@ -349,6 +375,96 @@ class BarUi:
             power_row.pack_start(button, True, True, 0)
         panel.pack_start(power_row, False, False, 0)
 
+    def _build_wifi_section(self, panel):
+        Gtk = self.Gtk
+        panel.pack_start(self._section_title("Wi-Fi"), False, False, 0)
+        self.wifi_status_label = self._css_class(Gtk.Label(label="--"), "dim-soft")
+        self.wifi_status_label.set_xalign(0)
+        self.wifi_status_label.set_line_wrap(True)
+        self.wifi_status_label.set_max_width_chars(40)
+        panel.pack_start(self.wifi_status_label, False, False, 0)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        self.wifi_scan_button = Gtk.Button(label="Scan")
+        self.wifi_scan_button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.wifi_scan_button, "tile")
+        self.wifi_scan_button.set_tooltip_text("Search for Wi-Fi networks")
+        self.wifi_scan_button.connect("clicked", lambda *_a: self._wifi_scan())
+        self.wifi_disconnect_button = Gtk.Button(label="Disconnect")
+        self.wifi_disconnect_button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.wifi_disconnect_button, "tile")
+        self.wifi_disconnect_button.set_tooltip_text("Disconnect the current Wi-Fi connection")
+        self.wifi_disconnect_button.connect("clicked", lambda *_a: self._wifi_disconnect())
+        actions.pack_start(self.wifi_scan_button, True, True, 0)
+        actions.pack_start(self.wifi_disconnect_button, True, True, 0)
+        panel.pack_start(actions, False, False, 0)
+        self.wifi_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        panel.pack_start(self._list_scroller(self.wifi_list_box), False, False, 0)
+        self.wifi_message_label = self._css_class(Gtk.Label(label=""), "dim")
+        self.wifi_message_label.set_xalign(0)
+        self.wifi_message_label.set_line_wrap(True)
+        self.wifi_message_label.set_max_width_chars(40)
+        panel.pack_start(self.wifi_message_label, False, False, 0)
+
+        # Inline password form (masked entry, never leaves the panel)
+        self.wifi_password_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.wifi_password_box.set_no_show_all(True)
+        self.wifi_password_label = self._css_class(Gtk.Label(label=""), "dim-soft")
+        self.wifi_password_label.set_xalign(0)
+        self.wifi_password_entry = Gtk.Entry()
+        self.wifi_password_entry.set_visibility(False)
+        self.wifi_password_entry.set_placeholder_text("Wi-Fi password")
+        self.wifi_password_entry.connect("activate", lambda *_a: self._wifi_connect_pending())
+        pw_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        self.wifi_password_connect = Gtk.Button(label="Connect")
+        self.wifi_password_connect.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.wifi_password_connect, "tile")
+        self.wifi_password_connect.connect("clicked", lambda *_a: self._wifi_connect_pending())
+        self.wifi_password_cancel = Gtk.Button(label="Cancel")
+        self.wifi_password_cancel.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.wifi_password_cancel, "tile")
+        self.wifi_password_cancel.connect("clicked", lambda *_a: self._wifi_cancel_pending())
+        pw_actions.pack_start(self.wifi_password_connect, True, True, 0)
+        pw_actions.pack_start(self.wifi_password_cancel, True, True, 0)
+        self.wifi_password_actions = pw_actions
+        self.wifi_password_box.pack_start(self.wifi_password_label, False, False, 0)
+        self.wifi_password_box.pack_start(self.wifi_password_entry, False, False, 0)
+        self.wifi_password_box.pack_start(pw_actions, False, False, 0)
+        panel.pack_start(self.wifi_password_box, False, False, 0)
+
+    def _build_bluetooth_section(self, panel):
+        Gtk = self.Gtk
+        panel.pack_start(self._section_title("Bluetooth"), False, False, 0)
+        self.bt_status_label = self._css_class(Gtk.Label(label="--"), "dim-soft")
+        self.bt_status_label.set_xalign(0)
+        self.bt_status_label.set_line_wrap(True)
+        self.bt_status_label.set_max_width_chars(40)
+        panel.pack_start(self.bt_status_label, False, False, 0)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        self.bt_scan_button = Gtk.Button(label="Scan")
+        self.bt_scan_button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.bt_scan_button, "tile")
+        self.bt_scan_button.set_tooltip_text("Scan for Bluetooth devices")
+        self.bt_scan_button.connect("clicked", lambda *_a: self._bt_scan())
+        actions.pack_start(self.bt_scan_button, True, True, 0)
+        panel.pack_start(actions, False, False, 0)
+        self.bt_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        panel.pack_start(self._list_scroller(self.bt_list_box), False, False, 0)
+        self.bt_message_label = self._css_class(Gtk.Label(label=""), "dim")
+        self.bt_message_label.set_xalign(0)
+        self.bt_message_label.set_line_wrap(True)
+        self.bt_message_label.set_max_width_chars(40)
+        panel.pack_start(self.bt_message_label, False, False, 0)
+
+    def _list_scroller(self, box):
+        Gtk = self.Gtk
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_propagate_natural_height(True)
+        scroller.set_max_content_height(132)
+        scroller.set_min_content_height(0)
+        scroller.add(box)
+        return scroller
+
     def _section_title(self, text: str):
         label = self._css_class(self.Gtk.Label(label=text), "section-title")
         label.set_xalign(0)
@@ -442,6 +558,10 @@ class BarUi:
             self._refresh_status()
             if self.menu.is_open("control"):
                 self._refresh_info()
+                self._net_poll += 1
+                if self._net_poll >= 3 and not self.wifi_busy and not self.bt_busy:
+                    self._net_poll = 0
+                    self._refresh_net()
         except Exception:
             pass
         return True
@@ -543,6 +663,110 @@ class BarUi:
     def _refresh_info(self):
         self.info = self.probe.probe_info()
         self._render_info()
+
+    # --- network / bluetooth control center -------------------------------
+
+    def _refresh_net(self):
+        self.wifi_state = self.netbt.wifi_state()
+        self.bt_state = self.netbt.bt_state()
+        self.wifi_on = self.wifi_state.radio == "enabled"
+        self.bt_on = self.bt_state.powered
+        self._render_toggles()
+        self._render_net()
+
+    def _render_net(self):
+        self.wifi_status_label.set_text(netbt.wifi_status_text(self.wifi_state))
+        self.bt_status_label.set_text(netbt.bt_status_text(self.bt_state))
+        wifi_usable = self.wifi_state.available and self.wifi_state.radio != "disabled"
+        self.wifi_scan_button.set_sensitive(wifi_usable and not self.wifi_busy)
+        self.wifi_disconnect_button.set_sensitive(self.wifi_state.connected and not self.wifi_busy)
+        self.bt_scan_button.set_sensitive(
+            self.bt_state.available and self.bt_state.powered and not self.bt_busy)
+        self._render_wifi_list()
+        self._render_bt_list()
+
+    def _render_wifi_list(self):
+        Gtk = self.Gtk
+        for child in self.wifi_list_box.get_children():
+            self.wifi_list_box.remove(child)
+        if not self.wifi_networks:
+            if self.wifi_busy:
+                hint = "Scanning ..."
+            elif self.wifi_state.connected:
+                hint = "Connected. Press Scan to list nearby networks."
+            else:
+                hint = "Press Scan to search for networks."
+            label = self._css_class(Gtk.Label(label=hint), "dim")
+            label.set_xalign(0)
+            label.set_line_wrap(True)
+            label.set_max_width_chars(40)
+            self.wifi_list_box.pack_start(label, False, False, 0)
+        else:
+            for network in self.wifi_networks[:12]:
+                button = Gtk.Button(label=netbt.wifi_row_text(network))
+                button.set_relief(Gtk.ReliefStyle.NONE)
+                self._css_class(button, "tile", "net-row")
+                button.set_sensitive(not self.wifi_busy)
+                button.set_tooltip_text("Connect to this network")
+                button.connect("clicked", lambda _b, net=network: self._wifi_choose(net))
+                self.wifi_list_box.pack_start(button, False, False, 0)
+        self.wifi_list_box.show_all()
+
+    def _render_bt_list(self):
+        Gtk = self.Gtk
+        for child in self.bt_list_box.get_children():
+            self.bt_list_box.remove(child)
+        if not self.bt_devices:
+            hint = "Scanning ..." if self.bt_busy else "Press Scan to find devices."
+            label = self._css_class(Gtk.Label(label=hint), "dim")
+            label.set_xalign(0)
+            label.set_line_wrap(True)
+            label.set_max_width_chars(40)
+            self.bt_list_box.pack_start(label, False, False, 0)
+        else:
+            for device in self.bt_devices[:12]:
+                button = Gtk.Button(label=netbt.bt_row_text(device))
+                button.set_relief(Gtk.ReliefStyle.NONE)
+                self._css_class(button, "tile", "net-row")
+                button.set_sensitive(not self.bt_busy)
+                action = ("Disconnect" if device.connected
+                          else ("Connect" if device.paired else "Pair and connect"))
+                button.set_tooltip_text(action)
+                button.connect("clicked", lambda _b, dev=device: self._bt_choose(dev))
+                self.bt_list_box.pack_start(button, False, False, 0)
+        self.bt_list_box.show_all()
+
+    def _set_message(self, label, text, level="dim"):
+        label.set_text(text)
+        context = label.get_style_context()
+        for name in ("dim", "ok-text", "error-text", "warn-text"):
+            context.remove_class(name)
+        context.add_class({"ok": "ok-text", "error": "error-text",
+                           "warn": "warn-text"}.get(level, "dim"))
+
+    def _run_bg(self, work, done):
+        def worker():
+            try:
+                result = work()
+            except Exception:
+                result = None
+            self.GLib.idle_add(lambda: (done(result), False)[1])
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_password_box(self, ssid):
+        self.pending_ssid = ssid
+        self.wifi_password_label.set_text(f"Password for {ssid}")
+        self.wifi_password_entry.set_text("")
+        for widget in (self.wifi_password_box, self.wifi_password_label, self.wifi_password_entry,
+                       self.wifi_password_actions, self.wifi_password_connect,
+                       self.wifi_password_cancel):
+            widget.show()
+        self.wifi_password_entry.grab_focus()
+
+    def _hide_password_box(self):
+        self.pending_ssid = None
+        self.wifi_password_entry.set_text("")
+        self.wifi_password_box.hide()
 
     def _refresh_workspaces(self):
         ids, active = self.probe.workspaces()
@@ -731,6 +955,7 @@ class BarUi:
         if name == "control":
             self._refresh_status()
             self._refresh_info()
+            self._refresh_net()
             self._render_notifications()
         else:
             self._open_calendar()
@@ -798,16 +1023,222 @@ class BarUi:
         self._refresh_status()
 
     def _toggle_wifi(self):
-        self.wifi_on = not self.wifi_on
-        self.probe.launch(model.command_wifi(self.wifi_on))
-        self._render_toggles()
-        self.GLib.timeout_add(600, lambda: self._refresh_status() and False)
+        if self.wifi_busy:
+            return
+        target = self.wifi_state.radio != "enabled"
+        self.wifi_busy = True
+        self._set_message(self.wifi_message_label,
+                          f"Turning Wi-Fi {'on' if target else 'off'} ...", "dim")
+        self._render_net()
+
+        def work():
+            return self.netbt.set_wifi_radio(target)
+
+        def done(result):
+            self.wifi_busy = False
+            ok, message = result if result is not None else (False, "Could not change Wi-Fi radio")
+            self._refresh_status()
+            self._refresh_net()
+            self._set_message(self.wifi_message_label, message, "ok" if ok else "error")
+
+        self._run_bg(work, done)
 
     def _toggle_bluetooth(self):
-        self.bt_on = not self.bt_on
-        self.probe.launch(model.command_bluetooth(self.bt_on))
-        self._render_toggles()
-        self.GLib.timeout_add(600, lambda: self._refresh_status() and False)
+        if self.bt_busy:
+            return
+        target = not self.bt_state.powered
+        self.bt_busy = True
+        self._set_message(self.bt_message_label,
+                          f"Turning Bluetooth {'on' if target else 'off'} ...", "dim")
+        self._render_net()
+
+        def work():
+            return self.netbt.bt_power(target)
+
+        def done(result):
+            self.bt_busy = False
+            ok, message = result if result is not None else (False, "Could not change Bluetooth power")
+            self._refresh_status()
+            self._refresh_net()
+            self._set_message(self.bt_message_label, message, "ok" if ok else "error")
+
+        self._run_bg(work, done)
+
+    # --- Wi-Fi and Bluetooth actions --------------------------------------
+
+    def _wifi_scan(self):
+        if self.wifi_busy:
+            return
+        self.wifi_busy = True
+        self._set_message(self.wifi_message_label, "Scanning for Wi-Fi networks ...", "dim")
+        self._render_net()
+
+        def work():
+            return self.netbt.wifi_networks(rescan=True)
+
+        def done(result):
+            self.wifi_busy = False
+            networks, error = result if result is not None else ([], "Wi-Fi scan failed")
+            if error:
+                self._set_message(self.wifi_message_label, error, "error")
+            else:
+                self.wifi_networks = networks
+                text = f"{len(networks)} network(s) found" if networks else "No networks found"
+                self._set_message(self.wifi_message_label, text, "dim")
+            self._refresh_net()
+
+        self._run_bg(work, done)
+
+    def _wifi_choose(self, network):
+        if self.wifi_busy:
+            return
+        if network.active:
+            self._set_message(self.wifi_message_label,
+                              f"Already connected to {network.ssid}", "dim")
+            return
+        if network.secured and not network.saved:
+            self._show_password_box(network.ssid)
+            self._set_message(self.wifi_message_label,
+                              "Enter the password and press Connect.", "dim")
+            return
+        self._start_wifi_connect(network.ssid, None)
+
+    def _wifi_connect_pending(self):
+        ssid = self.pending_ssid
+        if not ssid or self.wifi_busy:
+            return
+        password = self.wifi_password_entry.get_text()
+        if not password:
+            self._set_message(self.wifi_message_label, "Enter the Wi-Fi password.", "error")
+            return
+        self._hide_password_box()
+        self._start_wifi_connect(ssid, password)
+
+    def _wifi_cancel_pending(self):
+        self._hide_password_box()
+        self._set_message(self.wifi_message_label, "", "dim")
+
+    def _start_wifi_connect(self, ssid, password):
+        if self.wifi_busy:
+            return
+        self.wifi_busy = True
+        self._set_message(self.wifi_message_label, f"Connecting to {ssid} ...", "dim")
+        self._render_net()
+
+        def work():
+            return self.netbt.connect_wifi(ssid, password)
+
+        def done(result):
+            self.wifi_busy = False
+            ok, message = result if result is not None else (False, "Connection failed")
+            if ok:
+                self.wifi_networks = [
+                    netbt.WifiNetwork(net.ssid, net.signal, net.security,
+                                      net.ssid == ssid, net.saved or net.ssid == ssid)
+                    for net in self.wifi_networks
+                ]
+            self._refresh_status()
+            self._refresh_net()
+            self._set_message(self.wifi_message_label, message, "ok" if ok else "error")
+
+        self._run_bg(work, done)
+
+    def _wifi_disconnect(self):
+        if self.wifi_busy or not self.wifi_state.connected:
+            return
+        self.wifi_busy = True
+        self._set_message(self.wifi_message_label, "Disconnecting ...", "dim")
+        self._render_net()
+
+        def work():
+            return self.netbt.disconnect_wifi()
+
+        def done(result):
+            self.wifi_busy = False
+            ok, message = result if result is not None else (False, "Disconnect failed")
+            if ok:
+                self.wifi_networks = [
+                    netbt.WifiNetwork(net.ssid, net.signal, net.security, False, net.saved)
+                    for net in self.wifi_networks
+                ]
+            self._refresh_status()
+            self._refresh_net()
+            self._set_message(self.wifi_message_label, message, "ok" if ok else "error")
+
+        self._run_bg(work, done)
+
+    def _bt_scan(self):
+        if self.bt_busy:
+            return
+        if not self.bt_state.available:
+            self._set_message(self.bt_message_label, netbt.bt_status_text(self.bt_state), "error")
+            return
+        if not self.bt_state.powered:
+            self._set_message(self.bt_message_label, "Bluetooth is off. Turn it on first.", "warn")
+            return
+        self.bt_busy = True
+        self._set_message(self.bt_message_label, "Scanning for devices ...", "dim")
+        self._render_net()
+
+        def work():
+            return self.netbt.bt_scan(6)
+
+        def done(result):
+            self.bt_busy = False
+            devices, error = result if result is not None else ([], "Bluetooth scan failed")
+            if error:
+                self._set_message(self.bt_message_label, error, "error")
+            else:
+                self.bt_devices = devices
+                text = f"{len(devices)} device(s) found" if devices else "No devices found"
+                self._set_message(self.bt_message_label, text, "dim")
+            self._refresh_net()
+
+        self._run_bg(work, done)
+
+    def _bt_choose(self, device):
+        if self.bt_busy:
+            return
+        if not self.bt_state.powered:
+            self._set_message(self.bt_message_label, "Bluetooth is off. Turn it on first.", "warn")
+            return
+        self.bt_busy = True
+        action = ("Disconnecting from" if device.connected
+                  else ("Connecting to" if device.paired else "Pairing with"))
+        self._set_message(self.bt_message_label, f"{action} {device.display} ...", "dim")
+        self._render_net()
+
+        def work():
+            if device.connected:
+                ok, message = self.netbt.bt_disconnect(device.mac)
+            elif not device.paired:
+                ok, message = self.netbt.bt_pair(device.mac)
+                if ok:
+                    connected, connect_message = self.netbt.bt_connect(device.mac)
+                    if connected:
+                        message = f"{device.display} connected"
+                    else:
+                        ok, message = False, f"{message}, but connect failed: {connect_message}"
+            else:
+                ok, message = self.netbt.bt_connect(device.mac)
+                if ok:
+                    message = f"{device.display} connected"
+            devices, _ = self.netbt.bt_devices()
+            return ok, message, devices
+
+        def done(result):
+            self.bt_busy = False
+            if result is None:
+                ok, message, devices = False, "Bluetooth action failed", None
+            else:
+                ok, message, devices = result
+            if devices is not None:
+                self.bt_devices = devices
+            self._refresh_status()
+            self._refresh_net()
+            self._set_message(self.bt_message_label, message, "ok" if ok else "error")
+
+        self._run_bg(work, done)
 
     def _open_tui(self, app: str):
         self.probe.launch(model.command_open_tui(app))
