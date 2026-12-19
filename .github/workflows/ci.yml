@@ -62,7 +62,7 @@ jobs:
             git diff --name-only "$BEFORE_SHA...HEAD" >> changed-files.txt || true
           fi
           if [ ! -s changed-files.txt ] && git rev-parse --verify --quiet HEAD~1 >/dev/null; then
-            git diff --name-only "HEAD>1...HEAD" > changed-files.txt || true
+            git diff --name-only "HEAD~1...HEAD" > changed-files.txt || true
           fi
           echo "Changed files:"
           cat changed-files.txt || true
