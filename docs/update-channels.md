@@ -40,10 +40,15 @@ sudo angel channel set nightly
 URLs (`angelos.invalid`, `example.com`, `placeholder`, angle brackets or an
 empty server) and channels without the required signature level are rejected.
 
-`angel update` validates both the active channel file and
-`/etc/pacman.d/angelos-repo.conf` before it runs `pacman -Syu`; it refuses to
-start if the configuration still contains a placeholder or an insecure
-signature level.
+`angel update check` validates both the active channel file and
+`/etc/pacman.d/angelos-repo.conf`, downloads `angelos.db` plus its signature,
+verifies the signature against the pacman keyring and lists available updates.
+`angel update apply` runs the same preflight check, then starts `pacman -Syu`
+interactively (never with an automatic `--noconfirm`). Both refuse to start if
+the configuration contains a placeholder, an insecure signature level, a
+missing database signature or a signature that does not verify.
+`angelos-update-check.timer` runs `angel update check` daily on installed
+systems (`systemctl enable angelos-update-check.timer`).
 
 ## Signing and the keyring
 

@@ -90,7 +90,6 @@ for base in angelos.db angelos.files; do
   fi
 done
 
-ln -sfn "$stage" "$ROOT/build/publish/$tag"
 log "Channel:   $channel"
 log "Release:   $slug tag $tag"
 log "Server:    $CHANNEL_SERVER"

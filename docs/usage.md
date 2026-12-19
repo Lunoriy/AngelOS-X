@@ -74,7 +74,7 @@ brand-related words.
 | `angel monitor` | `btop` (falls back to a live `angel status --brief` loop) |
 | `angel logs [options]` | `angellog` journal frontend |
 | `angel install` | starts `angelos-install` |
-| `angel update` | `pacman -Syu` through the active channel |
+| `angel update [check\|apply]` | verify the active channel and its database signature, then list or apply updates |
 | `angel channel [list\|show\|set <name>]` | list or switch update channel |
 | `angel theme [list\|current\|set <name>]` | shell and kitty theme |
 | `angel transparency [0..1]` | terminal opacity |

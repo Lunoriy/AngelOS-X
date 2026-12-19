@@ -1,0 +1,8 @@
+[Unit]
+Description=AngelOS! update channel check
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/angel update check
