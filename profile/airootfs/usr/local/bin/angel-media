@@ -2,8 +2,18 @@
 """AngelOS! starter - loads the shared TUI from /usr/share/angelos/tui."""
 import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.environ.get("ANGELOS_TUI_DIR", "/usr/share/angelos/tui"))
-from media import main  # noqa: E402
+TUI_DIR = os.environ.get("ANGELOS_TUI_DIR", "/usr/share/angelos/tui")
+if not (Path(TUI_DIR) / "media.py").is_file():
+    repo = Path(__file__).resolve().parents[2] / "share/angelos/tui"
+    if (repo / "media.py").is_file():
+        TUI_DIR = str(repo)
+sys.path.insert(0, TUI_DIR)
+try:
+    from media import main  # noqa: E402
+except ImportError as exc:
+    print(f"angel-media: TUI module not found in {TUI_DIR}: {exc}", file=sys.stderr)
+    raise SystemExit(1)
 
 raise SystemExit(main())
