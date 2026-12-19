@@ -734,6 +734,8 @@ class MediaApp:
                 if index == self.current:
                     self.player.stop()
                     self.current = -1
+                elif index < self.current:
+                    self.current -= 1
                 self.playlist.pop(index)
                 self.playlist_selected = max(0, min(index, len(self.playlist) - 1))
                 self.notify(f"{track.title} entfernt")

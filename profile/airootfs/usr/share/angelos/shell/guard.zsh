@@ -1,6 +1,7 @@
 # AngelShell – Befehlsschutz
-# Prüft jede eingegebene Zeile vor der Ausführung. Ein preexec-Hook, der
-# einen Status != 0 zurückgibt, verhindert die Ausführung des Befehls.
+# Prüft jede eingegebene Zeile vor dem Absenden. Der Schutz sitzt im
+# accept-line-Widget: zsh ignoriert den Rückgabewert von preexec-Hooks,
+# deshalb würde ein preexec-Hook abgelehnte Befehle trotzdem ausführen.
 
 typeset -ga _ANGEL_GUARD_PATTERNS
 _ANGEL_GUARD_PATTERNS=(
@@ -38,21 +39,21 @@ _angel_guard_prompt() {
   [[ $answer == (j|J|ja|Ja|y|Y|yes) ]]
 }
 
-_angel_guard_preexec() {
+_angel_guard_check() {
   local command=$1 pattern
   [[ ${ANGEL_CFG[GUARD]:-on} == off ]] && return 0
 
   for pattern in "${_ANGEL_GUARD_PATTERNS[@]}"; do
     if [[ $command =~ $pattern ]]; then
-      _angel_guard_prompt "$command" || {
-        print -r -- $'\e[38;2;107;107;133m     Abgebrochen.\e[0m' > /dev/tty
-        return 1
-      }
-      return 0
+      if _angel_guard_prompt "$command"; then
+        return 0
+      fi
+      print -r -- $'\e[38;2;107;107;133m     Abgebrochen.\e[0m' > /dev/tty
+      return 1
     fi
   done
 
-  if [[ ${SHELL_PROFILE:-} == recovery || ${ANGEL_CFG[GUARD]:-on} == strict ]]; then
+  if [[ ${ANGEL_CFG[SHELL_PROFILE]:-} == recovery || ${ANGEL_CFG[GUARD]:-on} == strict ]]; then
     for pattern in "${_ANGEL_GUARD_STRICT[@]}"; do
       if [[ $command =~ $pattern ]]; then
         _angel_guard_prompt "$command" || return 1
@@ -64,5 +65,13 @@ _angel_guard_preexec() {
   return 0
 }
 
-autoload -Uz add-zsh-hook
-add-zsh-hook preexec _angel_guard_preexec
+_angel_guard_accept_line() {
+  if [[ -n $BUFFER ]] && ! _angel_guard_check "$BUFFER"; then
+    BUFFER=""
+    zle .reset-prompt
+    return 0
+  fi
+  zle .accept-line
+}
+
+zle -N accept-line _angel_guard_accept_line

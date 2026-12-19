@@ -4,6 +4,6 @@
 angel_session_user="angel"
 [[ -r /etc/angelos/session-user ]] && angel_session_user=$(< /etc/angelos/session-user)
 if [[ -z $WAYLAND_DISPLAY && -z $DISPLAY && ${XDG_VTNR:-0} == 1 &&
-  $USER == "$angel_session_user" ]]; then
+  -z ${ANGELOS_SESSION_DONE:-} && $USER == "$angel_session_user" ]]; then
   exec /usr/local/bin/angel-session
 fi

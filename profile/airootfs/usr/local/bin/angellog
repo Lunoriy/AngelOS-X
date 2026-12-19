@@ -85,7 +85,7 @@ def entry_source(entry: dict) -> str:
         unit = unit[: -len(".service")]
     if unit:
         return unit
-    for key in ("SYSLOG_IDENTIFIER", "_COMM", "SYSLOG_IDENTIFIER"):
+    for key in ("SYSLOG_IDENTIFIER", "_COMM"):
         value = entry.get(key)
         if value:
             return parse_message(value)
