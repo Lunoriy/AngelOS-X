@@ -19,7 +19,7 @@ VERSION = "1.0"
 FIXED_ACTIONS = (
     ("action:terminal", "Open Terminal", "kitty", ">_"),
     ("action:files", "Files", "kitty --title 'AngelOS! Files' -e yazi", "▤"),
-    ("action:angelvd", "AngelVD", "angel vd", "▶"),
+    ("action:angelvd", "AngelVD TUI", "angel vd", "▶"),
     ("action:settings", "Settings", "angel settings", "⚙"),
     ("action:network", "Network", "angel net", "⇅"),
     ("action:bluetooth", "Bluetooth", "angel bt", "ᛒ"),
@@ -40,7 +40,7 @@ GLYPH_HINTS = (
     ("bluetooth", "ᛒ"),
     ("lock", "⊘"), ("logout", "⇥"), ("exit", "⇥"),
     ("reboot", "↻"), ("restart", "↻"), ("shutdown", "⏻"), ("power", "⏻"),
-    ("video", "▶"), ("vlc", "▶"), ("media", "▶"), ("player", "▶"),
+    ("video", "▶"), ("vlc", "▶"), ("media", "▶"), ("player", "▶"), ("glass", "▶"),
     ("audio", "♪"), ("music", "♪"), ("sound", "♪"),
     ("image", "▣"), ("photo", "▣"), ("picture", "▣"),
     ("text", "≡"), ("edit", "≡"), ("note", "≡"),
