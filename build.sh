@@ -26,7 +26,7 @@ command -v mkarchiso >/dev/null 2>&1 ||
 [[ -x "$ROOT/build/angelbootd" ]] ||
   fail "build/angelbootd fehlt – bitte 'make angelbootd' ausführen."
 
-[[ -r "$PROFILE/repo/angelos.db.tar.zst" ]] ||
+[[ -r "$PROFILE/repo/angelos-local.db.tar.zst" ]] ||
   fail "Offline-Repository fehlt – bitte 'make iso-repo' ausführen."
 compgen -G "$PROFILE/repo/*.pkg.tar.zst" >/dev/null ||
   fail "Keine Pakete im Offline-Repository – bitte 'make iso-repo' ausführen."
