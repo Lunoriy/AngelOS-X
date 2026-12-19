@@ -12,6 +12,8 @@ mkinitcpio
 # Tools and system
 sudo
 polkit
+arch-install-scripts
+gptfdisk
 networkmanager
 efibootmgr
 dosfstools
@@ -29,7 +31,9 @@ pciutils
 usbutils
 lm_sensors
 iproute2
-jq
+# gpg: angel update signature checks and pacman-key; tzdata: time zone files
+gnupg
+tzdata
 git
 less
 man-db
@@ -60,20 +64,22 @@ eza
 
 # Yazi file manager (optional: the system works without it; angel-files
 # falls back to a plain bash listing) and preview/search helpers
+# fd and ripgrep are Yazi's file and content search helpers.
 yazi
 ffmpeg
 7zip
 poppler
 fd
 ripgrep
-zoxide
 wl-clipboard
 
-# Desktop capture and clipboard history (Hyprland/Wayland)
+# Desktop capture and clipboard history (Hyprland/Wayland); libnotify
+# provides notify-send, the bar owns the org.freedesktop.Notifications daemon
 grim
 slurp
 wf-recorder
 cliphist
+libnotify
 
 # AngelTerminal UI
 hyprland
