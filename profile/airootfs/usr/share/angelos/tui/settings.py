@@ -405,7 +405,7 @@ class SettingsApp:
             pass
         finally:
             self.screen.resume()
-        self.notify("Aktualisierung beendet – R im System-Reiter zeigt den Kanal")
+        self.notify("Aktualisierung beendet")
 
     def open_app(self, name: str):
         command = [angel_command(), name]

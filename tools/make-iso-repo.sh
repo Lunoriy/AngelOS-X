@@ -62,7 +62,8 @@ printf '    Pakete: %d Einträge aus Basis- und Zusatzliste\n' "${#packages[@]}"
 # Das Repository wird bei jedem Lauf vollständig neu aufgebaut, damit keine
 # veralteten oder nicht mehr benötigten Pakete im ISO landen.
 shopt -s nullglob
-rm -f "$REPO"/*.pkg.tar.* "$REPO"/angelos-local.db* "$REPO"/angelos-local.files*
+rm -f "$REPO"/*.pkg.tar.* "$REPO"/angelos-local.db* "$REPO"/angelos-local.files* \
+  "$REPO"/angelos.db* "$REPO"/angelos.files*
 rm -rf "${TMP:?}"
 mkdir -p "$REPO" "$TMP/var/lib/pacman"
 cp "${kernel_packages[@]}" "$REPO"/
@@ -109,7 +110,7 @@ mapfile -t archives < <(
 ((${#archives[@]} > 0)) || fail "Keine Pakete heruntergeladen."
 
 printf '>>> Erzeuge lokale Paketdatenbank (%d Pakete)\n' "${#archives[@]}"
-repo-add "$REPO/angelos-local.db.tar.zst" "${archives[@]}" >/dev/null
+repo-add "$REPO/angelos.db.tar.zst" "${archives[@]}" >/dev/null
 
 printf '\n>>> Offline-Repository fertig:\n'
 printf '    %s Pakete, %s\n' "${#archives[@]}" "$(du -sh "$REPO" | cut -f1)"

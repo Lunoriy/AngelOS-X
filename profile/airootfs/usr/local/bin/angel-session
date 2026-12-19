@@ -13,11 +13,14 @@ MODE="normal"
 
 mkdir -p "$LOG_DIR"
 
+# Nach dem Ende der Sitzung startet die Rettungsshell keine neue Hyprland-Sitzung.
+export ANGELOS_SESSION_DONE=1
+
 if [[ $MODE == installer ]]; then
   clear
   printf '\n'
   printf '  \e[38;2;255;255;255m✦  AngelOS! Installer\e[0m\n'
-  printf '  \e[38;2;158;158;158mUEFI · GPT · systemd-boot · Pakete werden aus den Arch-Repos geladen\e[0m\n\n'
+  printf '  \e[38;2;158;158;158mUEFI · GPT · systemd-boot · Pakete werden aus dem Offline-Repo geladen\e[0m\n\n'
   printf '  Das Live-System bleibt unverändert; installiert wird auf die gewählte Platte.\n\n'
 
   if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
