@@ -89,7 +89,8 @@ hyprpaper
 mpv
 sound-theme-freedesktop
 
-# AngelVD - libVLC engine and plugins
+# AngelVD - libVLC engine and plugins; AngelOS VLC (angel-vlc) uses the same
+# VLC packages together with the GTK 3 stack below.
 vlc
 libvlc
 vlc-plugins-base
