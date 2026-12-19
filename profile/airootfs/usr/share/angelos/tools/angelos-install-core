@@ -700,6 +700,8 @@ copy_live_assets() {
     /usr/local/bin/mai \
     /Wings/Mai \
     /usr/share/applications/angel-vlc.desktop \
+    /usr/share/applications/angelvd.desktop \
+    /usr/share/applications/angelvd-tui.desktop \
     /usr/share/doc/angelos; do
     [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
     run cp -a --parents "$path" "$TARGET"
@@ -929,6 +931,7 @@ enable_services() {
   run arch-chroot "$TARGET" systemctl enable angelos-bootmode.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-hardware.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-filesystem.service
+  run arch-chroot "$TARGET" systemctl enable angelos-phase-hardware.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-services.service
   run arch-chroot "$TARGET" systemctl enable fstrim.timer
 }
