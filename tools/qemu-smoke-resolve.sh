@@ -13,6 +13,10 @@
 #    WORKFLOW_RUN_ID          github.event.workflow_run.id (workflow_run only)
 #    WORKFLOW_RUN_CONCLUSION  github.event.workflow_run.conclusion
 #    OUT_DIR                  output directory (default qemu-smoke-out)
+#    SUMMARY_TITLE            heading prefix for the SKIP summary (default "QEMU smoke test")
+#    SKIP_LABEL               prefix for the serial.log skip line (default "SKIP boot")
+#
+#  Also used by .github/workflows/screenshots.yml (tools/screenshots.py).
 #
 #  Outputs (GITHUB_OUTPUT and stdout):
 #    skip=true|false, mode=artifact|url, run_id, artifact, iso_url, reason
@@ -23,6 +27,8 @@ set -uo pipefail
 OUT_DIR=${OUT_DIR:-qemu-smoke-out}
 ARTIFACT=${INPUT_ARTIFACT:-angelos-x-iso}
 REPO=${REPO:-}
+SUMMARY_TITLE=${SUMMARY_TITLE:-QEMU smoke test}
+SKIP_LABEL=${SKIP_LABEL:-SKIP boot}
 API=https://api.github.com
 
 mkdir -p "$OUT_DIR"
@@ -38,9 +44,9 @@ emit() {
 write_skip() {
   local reason=$1
   echo "SKIP: $reason"
-  echo "SKIP boot: $reason" > "$OUT_DIR/serial.log"
+  echo "$SKIP_LABEL: $reason" > "$OUT_DIR/serial.log"
   {
-    echo "## QEMU smoke test - SKIP"
+    echo "## $SUMMARY_TITLE - SKIP"
     echo ""
     echo "**Result:** SKIP - no ISO artifact is available to boot."
     echo ""
