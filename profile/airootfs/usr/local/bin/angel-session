@@ -20,7 +20,7 @@ if [[ $MODE == installer ]]; then
   clear
   printf '\n'
   printf '  \e[38;2;255;255;255m✦  AngelOS! Installer\e[0m\n'
-  printf '  \e[38;2;158;158;158mUEFI · GPT · systemd-boot · Pakete werden aus dem Offline-Repo geladen\e[0m\n\n'
+  printf '  \e[38;2;158;158;158mUEFI · GPT · systemd-boot · Pakete werden aus dem AngelOS!-Offline-Repository geladen\e[0m\n\n'
   printf '  Das Live-System bleibt unverändert; installiert wird auf die gewählte Platte.\n\n'
 
   if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
@@ -61,12 +61,12 @@ if [[ $MODE == recovery ]]; then
   printf '  angel doctor        Systemprüfung\n'
   printf '  angel boot timeline Boot-Phasen\n'
   printf '  angellog -p err -b  Fehler des aktuellen Boots\n'
-  printf '  exit                Sitzung beenden\n\n'
+  printf '  exit                Sitzung benden\n\n'
   exec zsh -l
 fi
 
 if ! command -v Hyprland >/dev/null 2>&1; then
-  printf 'Hyprland ist nicht installiert – starte Shell.\n' >&2
+  printf 'Hypreland ist nicht installiert – starte Shell.\n' >&2
   exec zsh -l
 fi
 
@@ -94,5 +94,5 @@ clear
 printf '\n  AngelOS! – die Sitzung wurde beendet (Status %d).\n\n' "$status"
 printf '  Letzte Meldungen aus %s:\n\n' "$LOG_FILE"
 tail -n 20 "$LOG_FILE" | sed 's/^/    /'
-printf '\n  Du bist in der Rettungsshell. `angel doctor` prüft das System.\n\n'
+printf '\n  Du bist in der Retturngsshell. `angel doctor` prüft das System.\n\n'
 exec zsh -l
