@@ -13,7 +13,7 @@ fill, rounded corners and sharp text.
 | `/usr/share/angelos/launcher/launcher.py` | CLI entry (`--selftest`, `--print-apps`, `--print-favorites`, `--print-theme`) |
 | `/usr/share/angelos/launcher/launcher_core.py` | Pure core: .desktop parser, fixed actions, scoring/filter, launch argv |
 | `/usr/share/angelos/launcher/launcher_theme.py` | Palette (Dawn/Mono + themes) and GTK CSS (no GTK import) |
-| `/usr/share/angelos/launcher/launcher_ui.py` | GTK 3 layer-shell overlay: search, result list, preview |
+| `/usr/share/angelos/launcher/launcher_ui.py` | GTK 3 layer-shell overlay: search, result list and preview |
 | `/usr/share/angelos/launcher/tests/test_launcher.py` | Unit tests for parsing, scoring, theme and argv building |
 
 ## Usage
