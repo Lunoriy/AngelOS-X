@@ -53,8 +53,9 @@ optional packages: `firefox`, `discord`, `telegram-desktop`, `thunderbird`,
 `angel vencord`; `vencord` itself is not a pacman package. Selecting
 `nvidia-open-dkms` also installs `linux-angel-headers` so the kernel module
 builds offline. The base system includes `btop`, `fastfetch`, `eza`, `fzf`,
-`yazi`, `vlc`, `tar`, `zip`, `unzip`, `man-db`, `xdg-user-dirs`, `exfatprogs`,
-`sound-theme-freedesktop` and the Mesa/Vulkan/VA-API userspace drivers.
+`vlc`, `tar`, `zip`, `unzip`, `man-db`, `xdg-user-dirs`, `exfatprogs`,
+`sound-theme-freedesktop` and the Mesa/Vulkan/VA-API userspace drivers. `yazi`
+is optional: when it is missing, `angel-files` falls back to a bash listing.
 
 The installer asks for the user name (unless given), the root and user
 passwords, and the LUKS passphrase when `--encrypt` is set. Passwords follow
@@ -86,7 +87,7 @@ brand-related words.
 | `angel glass [file]` | Angel Player: transparent glass player (`angelvd`) |
 | `angel vd <URL>` | AngelVD TUI: terminal libVLC player |
 | `angel vlc [file\|URL]` | VLC with the AngelOS glass interface (`angel-vlc`) |
-| `angel files [dir]` | start Yazi file manager (aliases `files`, `y`) |
+| `angel files [dir]` | start the file manager (`angel-files`, Yazi; aliases `files`, `y`) |
 | `angel firefox-theme [status\|install\|remove]` | Firefox theme integration |
 | `angel vencord` | set up Vencord for Discord |
 | `angel media`, `bt`, `net`, `audio`, `settings`, `center` | terminal apps |
@@ -138,6 +139,7 @@ Useful paths:
 | `/usr/share/angelos/shell/` | AngelShell modules |
 | `~/.config/hypr/hyprland.lua` | Hyprland configuration |
 | `~/.config/kitty/kitty.conf` | kitty configuration |
+| `~/.config/yazi/` | Yazi file manager configuration (`yazi.toml`, `keymap.toml`, `theme.toml`) |
 | `/usr/share/angelos/themes/` | shell, kitty and TUI themes |
 | `/usr/share/angelos/preset/` | fastfetch, btop and zsh preset sources |
 | `/usr/share/angelos/install/` | package lists, extras catalog, pacman templates |
@@ -163,7 +165,7 @@ opens the app launcher (`angel-launcher`).
 | `SUPER+Alt+M/B/N/A/E` | media, Bluetooth, network, audio, settings |
 | `SUPER+Alt+F/D/T` | Firefox, Discord, Telegram Desktop |
 | `SUPER+B`, `SUPER+Shift+B` | next background, background status |
-| `SUPER+E` | Yazi file manager in kitty (`angel files`) |
+| `SUPER+E` | file manager (`angel-files`: Yazi in kitty, glass class `angel-files`) |
 | `Print`, `SUPER+Print`, `SUPER+Shift+Print` | screenshot: region, screen, window (`angel-shot`) |
 | `SUPER+Shift+R` | toggle screen recording (`angel-record toggle`) |
 | `SUPER+Alt+V` | Angel Player glass player (`angelvd`) |
@@ -174,9 +176,15 @@ opens the app launcher (`angel-launcher`).
 `angelbg start` selects the background for `BACKGROUND_MODE`; `angelbg next`
 picks a random image from `/usr/share/angelos/backgrounds/`; `angelbg status`
 shows the current state. Video backgrounds need `mpvpaper` from the AUR; if it
-is missing, `angelbg` falls back to a static image. Yazi and VLC are part of the
-base installation; `angel files`, `angel vlc`, the `files`/`y` shell aliases and
-`SUPER+E` start them without leaving the terminal session.
+is missing, `angelbg` falls back to a static image. VLC is part of the base
+installation and starts with `angel vlc`. The file manager is `angel-files
+[dir]`: it opens Yazi in kitty with the glass window class `angel-files` and
+starts in `$HOME` by default. `SUPER+E`, `angel files` and the `files`/`y`
+aliases use the same wrapper. Yazi is optional: when it is missing,
+`angel-files` prints a clear message and falls back to `bash` with `ls`.
+Keys: `Enter` opens, `e` editor, `o` xdg-open, `g`/`G`, `/` find, `y`/`p`,
+`d` trash, `a` create, `r` rename, `Tab` info, `q` quit. Configuration lives in
+`~/.config/yazi/`; image previews need kitty plus `ffmpeg`, `poppler` and `7zip`.
 
 ## Terminal apps
 
