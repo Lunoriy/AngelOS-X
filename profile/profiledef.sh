@@ -30,6 +30,7 @@ file_permissions=(
   ["/usr/local/bin/angelbg"]="0:0:755"
   ["/usr/local/bin/angel-session"]="0:0:755"
   ["/usr/local/bin/angel-boot-video"]="0:0:755"
+  ["/usr/share/angelos/boot/angelos-boot.mp4"]="0:0:644"
   ["/usr/local/bin/mai"]="0:0:755"
   ["/Wings/Mai/mai"]="0:0:755"
   ["/usr/local/bin/angel-user-setup"]="0:0:755"
