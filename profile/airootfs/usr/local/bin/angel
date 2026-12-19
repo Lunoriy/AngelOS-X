@@ -618,16 +618,9 @@ cmd_boot() {
 cmd_history() {
   local histfile="${HISTFILE:-$(angel_home)/.zsh_history}" query=${1:-}
   [[ -r $histfile ]] || { printf 'Keine History gefunden: %s\n' "$histfile" >&2; return 1; }
-  # Zsh extended history: ": <start timestamp>:<elapsed seconds>;<command>".
-  # Strip the duration before strftime; the command may contain semicolons.
-  awk '
-    /^: [0-9]+:[0-9]+;/ {
-      line = $0
-      sub(/^: /, "", line)
-      ts = line
-      sub(/:.*/, "", ts)
-      cmd = line
-      sub(/^[0-9]+:[0-9]+;/, "", cmd)
+  awk -F';' '/^: [0-9]+:[0-9]+;/ {
+      ts = $1; sub(/^: /, "", ts)
+      cmd = $0; sub(/^[^;]*;/, "", cmd)
       printf "%s  %s\n", strftime("%Y-%m-%d %H:%M", ts), cmd
     }' "$histfile" |
     fzf --tac --no-sort --query="$query" --prompt='  ⟲ History: ' |
