@@ -1,4 +1,4 @@
-# AngelOS! Live-System: der Benutzer `angel` darf ohne Passwort
-# administrative Aufgaben ausführen. Auf installierten Systemen
-# sollte diese Datei entfernt oder durch eine Passwortabfrage ersetzt werden.
+# AngelOS! live system: the user `angel` may run administrative tasks
+# without a password. On installed systems this file should be removed
+# or replaced with a password prompt.
 angel ALL=(ALL:ALL) NOPASSWD: ALL

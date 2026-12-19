@@ -1,5 +1,5 @@
 [Unit]
-Description=AngelBoot – transparentes Logo-Overlay über der Kernel-Konsole
+Description=AngelBoot - transparent logo overlay over the kernel console
 Documentation=man:angelbootd(8)
 DefaultDependencies=no
 After=systemd-udev-trigger.service angelos-bootmode.service
