@@ -49,14 +49,14 @@ def rewrite_entry(
     return "\n".join(out) + "\n"
 
 
-def rewrite_loader_conf(text: str, default_entry: str) -> str:
+def rewrite_loader_conf(text: str, default_entry: str, menu_timeout: int = 0) -> str:
     lines = []
     for line in text.splitlines():
         key = line.strip().split(None, 1)[0] if line.strip() else ""
         if key in ("default", "timeout", "editor"):
             continue
         lines.append(line)
-    return "\n".join([f"default {default_entry}", "timeout 0", "editor no", *lines]) + "\n"
+    return "\n".join([f"default {default_entry}", f"timeout {menu_timeout}", "editor no", *lines]) + "\n"
 
 
 def pick_entry(
@@ -140,7 +140,8 @@ def extract_iso_files(iso: str, extract_dir: Path) -> None:
     chmod_writable(extract_dir)
 
 
-def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str) -> dict:
+def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str,
+              menu_timeout: int = 0) -> dict:
     """Build a FAT test ESP from the ISO and return info about the entries."""
     loader_dir = extract_dir / "loader"
     entries_dir = loader_dir / "entries"
@@ -220,7 +221,8 @@ def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str) -> dict:
         if f.parent == entries_dir:
             continue
         if f == loader_dir / "loader.conf":
-            text = rewrite_loader_conf(f.read_text(errors="replace"), target_name)
+            text = rewrite_loader_conf(f.read_text(errors="replace"), target_name,
+                                       menu_timeout=menu_timeout)
             tmp = extract_dir / "loader.conf.test"
             tmp.write_text(text)
             mcopy(tmp, rel)
