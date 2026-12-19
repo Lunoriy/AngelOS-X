@@ -22,15 +22,15 @@ hl.window_rule({
 hl.window_rule({
   name  = "angelos-xwayland-fix",
   match = {
-    class      = "^$",
-    title      = "^$",
-    xwayland   = true,
-    float      = true,
-    fullscreen = false,
-    pin        = false,
+    class    = "^$",
+    title    = "^$",
+    xwayland = true,
   },
 
-  no_focus = true,
+  float      = true,
+  fullscreen = false,
+  pin        = false,
+  no_focus   = true,
 })
 
 -- Terminal windows: no forced floating, no maximizing, glass corners.
