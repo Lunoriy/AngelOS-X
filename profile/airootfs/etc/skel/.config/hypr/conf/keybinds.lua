@@ -28,6 +28,9 @@ hl.bind(mod .. " + ALT + N", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Netzwer
 hl.bind(mod .. " + ALT + A", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Audio' -e angel audio"))
 hl.bind(mod .. " + ALT + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Einstellungen' -e angel settings"))
 
+-- AngelVD glass player (libVLC, glass window; terminal player stays `angel vd`)
+hl.bind(mod .. " + ALT + V", hl.dsp.exec_cmd("angelvd"))
+
 -- Desktop-Apps im Preset (transparent über conf/rules.lua)
 hl.bind(mod .. " + ALT + F", hl.dsp.exec_cmd("firefox"))
 hl.bind(mod .. " + ALT + D", hl.dsp.exec_cmd("discord"))

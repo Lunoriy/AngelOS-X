@@ -67,3 +67,14 @@ hl.window_rule({
   blur    = true,
   opacity = "1.0 override 1.0 override",
 })
+\n\n-- AngelVD glass player: floating window, translucent surfaces (blur from the
+-- global decoration.blur setting); fullscreen is solid black without UI.
+-- No window opacity here: the glass comes from RGBA surfaces in the UI.
+hl.window_rule({
+  name  = "angelos-angelvd-glass",
+  match = { class = "^(angelvd|AngelVD)$" },
+
+  float  = true,
+  size   = "68% 68%",
+  center = true,
+})

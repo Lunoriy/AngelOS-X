@@ -91,6 +91,12 @@ vlc-plugins-extra
 vlc-plugins-video-output
 vlc-plugin-pulse
 
+# AngelVD – glass UI (GTK 3 + PyGObject); python-vlc is not in the Arch repos
+# (the libVLC API is bound directly through ctypes).
+gtk3
+python-gobject
+python-cairo
+
 # Network, Bluetooth and audio
 networkmanager
 bluez

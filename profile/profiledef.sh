@@ -39,6 +39,7 @@ file_permissions=(
   ["/usr/local/bin/angel-firefox-theme"]="0:0:755"
   ["/usr/local/bin/angel-passwd"]="0:0:755"
   ["/usr/local/bin/angelVD"]="0:0:755"
+  ["/usr/local/bin/angelvd"]="0:0:755"
   ["/usr/local/bin/angel-media"]="0:0:755"
   ["/usr/local/bin/angel-bt"]="0:0:755"
   ["/usr/local/bin/angel-net"]="0:0:755"
