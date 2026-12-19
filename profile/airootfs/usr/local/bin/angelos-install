@@ -463,7 +463,7 @@ copy_live_assets() {
   for path in \
     /etc/angelos \
     /etc/zsh \
-    /etc/skel/.config \
+    /etc/skel \
     /etc/security/pwquality.conf \
     /etc/pam.d/system-auth \
     /etc/pacman.d/angelos-repo.conf \
@@ -491,6 +491,9 @@ copy_live_assets() {
     /usr/local/bin/angel-audio \
     /usr/local/bin/angel-settings \
     /usr/local/bin/angel-center \
+    /usr/local/bin/angel-ls \
+    /usr/local/bin/angel-tree \
+    /usr/local/bin/angel-wingline \
     /usr/share/doc/angelos; do
     [[ -e $path ]] || { warn "Nicht vorhanden, übersprungen: $path"; continue; }
     run cp -a --parents "$path" "$TARGET"
@@ -607,6 +610,33 @@ create_user() {
   unset USER_PASS ROOT_PASS
 }
 
+create_layout() {
+  step "Lege AngelOS-Verzeichnislayout an"
+  local dir uid gid
+  local -a layout=(
+    /boot/recovery
+    /system/bin /system/lib /system/drivers /system/firmware /system/share
+    /config/init /config/syscalls /config/network /config/services /config/trust
+    /apps /libx/linux /local/bin /local/lib /local/share
+    /srv/media /srv/web /share /Wings/Orbital /Wings/Mai
+    /data/services /data/packages /data/containers /data/updates
+    /logs /cache /run /tmp /volumes
+  )
+  if (( DRY_RUN )); then
+    say "  + Verzeichnislayout unter $TARGET (${#layout[@]} Systempfade + Home-Layout)"
+    return 0
+  fi
+  for dir in "${layout[@]}"; do
+    mkdir -p "$TARGET$dir"
+  done
+  mkdir -p "$TARGET/home/$USERNAME"/{Desktop,Documents,Downloads,Music,Pictures,Videos,.config,.data,.cache}
+  uid=$(arch-chroot "$TARGET" id -u "$USERNAME")
+  gid=$(arch-chroot "$TARGET" id -g "$USERNAME")
+  chown "$uid:$gid" "$TARGET/home/$USERNAME"
+  chown "$uid:$gid" "$TARGET/home/$USERNAME"/{Desktop,Documents,Downloads,Music,Pictures,Videos,.config,.data,.cache}
+  chown "$uid:$gid" "$TARGET/home/$USERNAME/.config/angelos" "$TARGET/home/$USERNAME/.config/kitty" "$TARGET/home/$USERNAME/.config/hypr" 2>/dev/null || true
+}
+
 setup_vencord() {
   extra_selected vencord || return 0
   step "Vencord vorbereiten"
@@ -707,6 +737,7 @@ main() {
   configure_system
   configure_bootloader
   create_user
+  create_layout
   setup_vencord
   enable_services
   finish
