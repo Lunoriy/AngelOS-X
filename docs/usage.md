@@ -8,6 +8,8 @@ starts `angelos-install` on tty1; Normal starts the live session as user
 `angel`, whose login on tty1 launches `angel-session`. Recovery opens a rescue
 shell without Hyprland. Verbose and Debug raise the kernel log level.
 
+Hard boot check without screenshots: `python3 tools/boot-verify.py --iso out/angelos-*.iso --out boot-verify-out` (or `--dry-run` offline).
+
 The active boot mode comes from the kernel parameter `angelos.boot=<mode>`.
 `angel boot mode` shows the current mode; to change it, edit the systemd-boot
 entry with `e` and add or change `angelos.boot=`. On an installed system the

@@ -54,7 +54,7 @@ jobs:
   qemu-smoke:
     name: Boot ISO in QEMU
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out workflow scripts
         uses: actions/checkout@v4
@@ -109,6 +109,24 @@ jobs:
             qemu-system-x86 qemu-utils ovmf mtools dosfstools xorriso \
             netpbm imagemagick python3 jq
 
+      - name: Boot verification (serial, hard checks)
+        if: steps.resolve.outputs.skip != 'true'
+        env:
+          BOOT_TIMEOUT: ${{ github.event.inputs.boot_timeout || '900' }}
+        run: |
+          set +e
+          ISO=$(find qemu-smoke-out/iso -maxdepth 2 -type f \( -name '*.iso' -o -name '*.img' \) | head -n1)
+          if [ -z "$ISO" ]; then
+            {
+              echo "## Boot verification - FAIL"
+              echo ""
+              echo "**Result:** FAIL - the downloaded artifact does not contain an .iso file."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 tools/boot-verify.py --iso "$ISO" --out boot-verify-out \
+            --timeout "${BOOT_TIMEOUT:-900}"
+
       - name: Boot ISO in QEMU
         if: steps.resolve.outputs.skip != 'true'
         env:
@@ -153,5 +171,18 @@ jobs:
         with:
           name: qemu-screens
           path: qemu-smoke-out/screens/
+          retention-days: 5
+          if-no-files-found: ignore
+
+      - name: Upload boot verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-verify-report
+          path: |
+            boot-verify-out/summary.md
+            boot-verify-out/serial.log
+            boot-verify-out/virtio-console.log
+            boot-verify-out/qemu.log
           retention-days: 5
           if-no-files-found: ignore

@@ -82,6 +82,18 @@ EOF
   check_contains "angel-files missing directory message" "not a directory" "$(cat "$tmp/err")"
 }
 
+test_boot_verify_tool() {
+  local out rc
+  out=$(GITHUB_STEP_SUMMARY= python3 "$ROOT/tools/test-boot-verify.py" 2>&1); rc=$?
+  check_rc "boot-verify offline tests exit" 0 "$rc"
+  check_contains "boot-verify offline tests summary" "OK" "$out"
+
+  out=$(GITHUB_STEP_SUMMARY= python3 "$ROOT/tools/boot-verify.py" --dry-run \
+    --out "$tmp/boot-verify-out" 2>&1); rc=$?
+  check_rc "boot-verify --dry-run exit" 0 "$rc"
+  check_contains "boot-verify --dry-run headless plan" "-nographic" "$out"
+}
+
 test_file_modes() {
   local f missing=()
   for f in "$BIN"/* "$CORE"; do
@@ -665,6 +677,7 @@ test_starters
 test_installer_copy_list
 test_angel_files_wrapper
 test_update_command
+test_boot_verify_tool
 
 printf '\n%d passed, %d failed, %d skipped\n' "$passed" "$failed" "$skipped"
 if ((passed == 0)); then
