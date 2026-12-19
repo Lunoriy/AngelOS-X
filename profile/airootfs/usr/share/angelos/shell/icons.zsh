@@ -1,8 +1,8 @@
 # ─────────────────────────────────────────────────────────────
-#  AngelShell · Icons (Nerd Font)   – Preset-Design
-#  ANGELOS_ICONS=1: Nerd-Font-Icons · =0: Text-Kürzel
-#  Dauerhaft umschalten: angel config set PRESET_ICONS 0
-#  Übersicht: /usr/share/angelos/preset/ICONS.md
+#  AngelShell · icons (Nerd Font)   - preset design
+#  ANGELOS_ICONS=1: Nerd Font icons · =0: text short names
+#  Switch permanently: angel config set PRESET_ICONS 0
+#  Overview: /usr/share/angelos/preset/ICONS.md
 #  Test:      icons
 # ─────────────────────────────────────────────────────────────
 : ${ANGELOS_ICONS:=${ANGEL_CFG[PRESET_ICONS]:-1}}
@@ -182,8 +182,8 @@ else
   )
 fi
 
-# Distro-Icon aus /etc/os-release (ID und ID_LIKE); AngelOS & Unbekanntes -> Tux.
-# Überschreiben: export ANGELOS_DISTRO_ICON=$'\uf31a'  (leer = kein Icon)
+# Distro icon from /etc/os-release (ID and ID_LIKE); AngelOS and unknown -> Tux.
+# Override: export ANGELOS_DISTRO_ICON=$'\uf31a'  (empty = no icon)
 _angelos_distro() {
   [[ ${ANGELOS_ICONS:-1} == 1 ]] || return 0
   local icon=$'\uf31a' ids w

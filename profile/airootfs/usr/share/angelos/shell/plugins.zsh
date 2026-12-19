@@ -1,6 +1,6 @@
-# AngelShell – Vervollständigung, Vorschläge, Syntaxfarben
+# AngelShell - completion, suggestions, syntax colors
 
-# --- Vervollständigung -----------------------------------------------------
+# --- Completion ------------------------------------------------------------
 autoload -Uz compinit
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
 compinit -d "${XDG_CACHE_HOME:-$HOME/.cache}/zsh/zcompdump"
@@ -18,7 +18,7 @@ if [[ -r /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; 
   source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
 fi
 
-# Tab übernimmt den Vorschlag, sonst normale Vervollständigung.
+# Tab accepts the suggestion, else normal completion.
 _angel_tab() {
   if (( $+widgets[autosuggest-accept] )) && [[ -n $POSTDISPLAY ]]; then
     zle autosuggest-accept
@@ -29,7 +29,7 @@ _angel_tab() {
 zle -N _angel_tab
 bindkey '^I' _angel_tab
 
-# --- Syntax-Highlighting ---------------------------------------------------
+# --- Syntax highlighting ---------------------------------------------------
 if [[ -r /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
   typeset -gA ZSH_HIGHLIGHT_STYLES
   ZSH_HIGHLIGHT_STYLES[default]='fg=#f0f0f0'

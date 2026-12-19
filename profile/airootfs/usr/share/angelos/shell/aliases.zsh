@@ -1,5 +1,5 @@
-# AngelShell – Preset-Aliase
-# ls, ll, la und tree kommen aus listing.zsh (angel-ls / angel-tree).
+# AngelShell - preset aliases
+# ls, ll, la and tree come from listing.zsh (angel-ls / angel-tree).
 
 
 # Yazi file manager (installed in the base system)
@@ -15,7 +15,7 @@ alias ff='fastfetch'
 alias top='btop'
 alias icons='bash /usr/share/angelos/preset/test-icons.sh'
 
-# AngelOS!-Kontrollzentrum und die fünf Terminal-Apps
+# AngelOS! control center and the five terminal apps
 alias center='angel center'
 alias media='angel media'
 alias bluetooth='angel bt'

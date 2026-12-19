@@ -1,9 +1,9 @@
-# AngelShell – Prompt (Wingline-Look)
+# AngelShell - prompt (Wingline look)
 #   ╭─ <machine>@<user> in <folder-icon> <cwd> [status]
 #   ╰─❯ <command>
-# Status: roter Lock, wenn das Arbeitsverzeichnis nicht beschreibbar ist;
-# sonst "via <tool-icon> <tool> <version>" für das erkannte Projekt/Werkzeug.
-# Ohne Nerd Font (ANGELOS_ICONS=0 / ASCII): Klartext-Toolname und [no write].
+# Status: red lock when the working directory is not writable;
+# else "via <tool-icon> <tool> <version>" for the detected project/tool.
+# Without Nerd Font (ANGELOS_ICONS=0 / ASCII): plain tool name and [no write].
 
 autoload -Uz add-zsh-hook
 
@@ -16,8 +16,8 @@ _angelos_icons_on() {
   [[ ${ANGELOS_ICONS:-1} == 1 && -z ${ANGELOS_ASCII:-} && ${TERM:-} != linux && ${TERM:-} != dumb ]]
 }
 
-# Verzeichnis-Schreibprüfung mit den Regeln des Anlegens (w+x auf dem Ordner),
-# nicht die Datei-Hilfe writable_as. Modus-String bleibt separat.
+# Directory write check with create rules (w+x on the folder),
+# not the file helper writable_as. Mode string stays separate.
 _angelos_dir_writable() {
   local dir=${1:-$PWD}
   [[ -d $dir && -w $dir && -x $dir ]]
@@ -53,7 +53,7 @@ _angelos_tool_version() {
   print -r -- "$out"
 }
 
-# Liefert "<tool>\t<icon-name>" für das erste passende Projekt/Werkzeug.
+# Return "<tool>\t<icon-name>" for the first matching project/tool.
 _angelos_detect_tool() {
   local tool="" icon=""
   if [[ -n ${VIRTUAL_ENV:-} || -f pyproject.toml || -f requirements.txt || -f setup.py ]]; then
@@ -89,7 +89,7 @@ _angelos_prompt_status() {
 
   if ! _angelos_dir_writable "$PWD"; then
     if _angelos_icons_on; then
-      # Dawn: roter Lock. Mono: helle/bold Glyphe, damit der Lock sichtbar bleibt.
+      # Dawn: red lock. Mono: light/bold glyph so the lock stays visible.
       if [[ $mode == mono ]]; then
         st=" ${c_bold}${c_err}${_ANGELOS_LOCK_ICON}${c_reset}"
       else
@@ -134,7 +134,7 @@ _angelos_build_prompt() {
 ${c_track}╰─❯${c_reset} "
   PROMPT2=''
   RPROMPT=''
-  # Kein Prompt-Präfix vor der Ausgabe; Zeilen beginnen linksbündig.
+  # No prompt prefix before output; lines start at the left.
   PROMPT_EOL_MARK=''
 }
 

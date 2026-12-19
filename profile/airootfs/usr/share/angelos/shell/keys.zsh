@@ -1,9 +1,9 @@
-# AngelShell – Tastenkürzel in der Shell
-# (Globale Fenster-Shortcuts liegen in ~/.config/hypr/conf/keybinds.lua)
+# AngelShell - shell key bindings
+# (Global window shortcuts live in ~/.config/hypr/conf/keybinds.lua)
 
-bindkey -e   # Emacs-Modus
+bindkey -e   # Emacs mode
 
-# Wortweise springen
+# Jump by word
 bindkey '^[[1;5C' forward-word
 bindkey '^[[1;5D' backward-word
 bindkey '^[[1;3C' forward-word
@@ -13,13 +13,13 @@ bindkey '^[[1;3D' backward-word
 bindkey '^[[H' beginning-of-line
 bindkey '^[[F' end-of-line
 
-# Letztes Argument des vorherigen Befehls einfügen
+# Insert last argument of the previous command
 bindkey '^[.' insert-last-word
 
-# Zeile verwerfen
+# Discard line
 bindkey '^U' backward-kill-line
 
-# Schnellzugriff auf das Angel-Dashboard
+# Quick access to the angel dashboard
 _angel_monitor_widget() {
   zle -I
   angel monitor

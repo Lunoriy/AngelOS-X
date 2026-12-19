@@ -1,7 +1,7 @@
-# AngelShell – Befehlsschutz
-# Prüft jede eingegebene Zeile vor dem Absenden. Der Schutz sitzt im
-# accept-line-Widget: zsh ignoriert den Rückgabewert von preexec-Hooks,
-# deshalb würde ein preexec-Hook abgelehnte Befehle trotzdem ausführen.
+# AngelShell - command guard
+# Checks every entered line before it is submitted. The guard sits in the
+# accept-line widget: zsh ignores the return value of preexec hooks, so a
+# preexec hook would run rejected commands anyway.
 
 typeset -ga _ANGEL_GUARD_PATTERNS
 _ANGEL_GUARD_PATTERNS=(
@@ -30,10 +30,10 @@ _angel_guard_prompt() {
   local answer=""
   {
     print -r -- ""
-    print -r -- $'\e[1;33m  ⚠  AngelShell-Schutz\e[0m'
-    print -r -- "     Der Befehl kann Daten oder das System beschädigen:"
+    print -r -- $'\e[1;33m  ⚠  AngelShell guard\e[0m'
+    print -r -- "     This command can damage data or the system:"
     print -r -- $'\e[38;2;255;107;129m'"     ${command}"$'\e[0m'
-    print -rn -- "     Wirklich ausführen? [j/N] "
+    print -rn -- "     Really run it? [y/N] "
   } > /dev/tty
   read -r answer < /dev/tty || return 1
   [[ $answer == (j|J|ja|Ja|y|Y|yes) ]]
@@ -48,7 +48,7 @@ _angel_guard_check() {
       if _angel_guard_prompt "$command"; then
         return 0
       fi
-      print -r -- $'\e[38;2;107;107;133m     Abgebrochen.\e[0m' > /dev/tty
+      print -r -- $'\e[38;2;107;107;133m     Cancelled.\e[0m' > /dev/tty
       return 1
     fi
   done

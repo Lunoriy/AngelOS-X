@@ -1,6 +1,6 @@
-# AngelShell – Login-Banner und fastfetch (Preset-Design)
-# fastfetch erscheint nur in der ersten interaktiven Shell. Abschalten mit
-# ANGELOS_NO_FETCH=1 oder dauerhaft: angel config set PRESET_FETCH off
+# AngelShell - login banner and fastfetch (preset design)
+# fastfetch shows only in the first interactive shell. Disable with
+# ANGELOS_NO_FETCH=1 or permanently: angel config set PRESET_FETCH off
 
 _angel_fallback_banner() {
   local kernel_version=${ANGELOS_KERNEL_VERSION:-1.0}

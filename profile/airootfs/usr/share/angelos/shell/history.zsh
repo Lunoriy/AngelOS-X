@@ -1,19 +1,19 @@
-# AngelShell – intelligente History
+# AngelShell - smart history
 
 HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
 HISTSIZE=100000
 SAVEHIST=100000
 
-setopt EXTENDED_HISTORY        # Zeitstempel + Dauer pro Befehl
-setopt INC_APPEND_HISTORY      # sofort schreiben (auch bei Absturz)
-setopt SHARE_HISTORY           # mehrere Terminals teilen die History
+setopt EXTENDED_HISTORY        # timestamp + duration per command
+setopt INC_APPEND_HISTORY      # write at once (also on crash)
+setopt SHARE_HISTORY           # several terminals share the history
 setopt HIST_IGNORE_ALL_DUPS
 setopt HIST_IGNORE_SPACE
 setopt HIST_REDUCE_BLANKS
 setopt HIST_VERIFY
 HISTORY_IGNORE="(ls|ll|cd|pwd|exit|clear|history|:q)"
 
-# fzf: Strg+R (History), Strg+T (Dateien), Alt+C (Verzeichnisse)
+# fzf: Ctrl+R (history), Ctrl+T (files), Alt+C (directories)
 if [[ -r /usr/share/fzf/key-bindings.zsh ]]; then
   source /usr/share/fzf/key-bindings.zsh
   export FZF_DEFAULT_OPTS="--height 45% --reverse --border --prompt='  ✦ ' \
@@ -21,7 +21,7 @@ if [[ -r /usr/share/fzf/key-bindings.zsh ]]; then
 border:#8a8a8a,info:#9e9e9e,prompt:#ffffff,pointer:#ffffff"
 fi
 
-# Pfeiltasten: Suche nach dem bereits getippten Präfix
+# Arrow keys: search for the typed prefix
 bindkey '^[[A' history-search-backward
 bindkey '^[[B' history-search-forward
 
