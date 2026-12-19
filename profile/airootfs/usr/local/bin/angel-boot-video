@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# ============================================================================
+#  angel-boot-video – AngelBoot boot video and boot display path selector
+#  The clip is the Orbital boot animation (H.264 yuv420p) vendored at
+#  /usr/share/angelos/boot/angelos-boot.mp4.
+#
+#  Single decision point for the boot display:
+#    * "video"  when BOOT_VIDEO=on, the asset exists, mpv is available and a
+#               DRM node exists (and the boot mode is not installer/recovery).
+#    * "splash" in every other case (static angelbootd overlay).
+#  angelbootd.service and angelos-boot-video.service ask this script via
+#  `--splash` / `--selected`, so never both services drive the display.
+# ============================================================================
+set -uo pipefail
+
+BOOT_CONF="${ANGEL_BOOT_CONF:-/etc/angelos/boot.conf}"
+VIDEO_CONF="${ANGEL_BOOT_VIDEO_CONF:-/etc/angelos/boot-video.conf}"
+CMDLINE_FILE="${ANGELBOOT_CMDLINE_FILE:-/proc/cmdline}"
+DRM_NODE="${ANGELBOOT_VIDEO_DRM:-/dev/dri/card0}"
+MPV_BIN="${MPV:-$(command -v mpv 2>/dev/null || true)}"
+
+_conf_read() {
+  local file=$1 key=$2 line value
+  [[ -r $file ]] || return 1
+  while IFS= read -r line; do
+    [[ $line == "$key="* ]] || continue
+    value=${line#*=}
+    value=${value%$'\r'}
+    value=${value#\"}
+    value=${value%\"}
+    printf '%s\n' "$value"
+    return 0
+  done < "$file"
+  return 1
+}
+
+get_conf() {
+  local key=$1 default=${2:-} value
+  if value=$(_conf_read "$VIDEO_CONF" "$key"); then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  if value=$(_conf_read "$BOOT_CONF" "$key"); then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  printf '%s\n' "$default"
+}
+
+note() {
+  printf 'angel-boot-video: %s\n' "$*" >&2
+  if [[ -w /dev/kmsg ]]; then
+    printf '<6>AngelBoot-Video: %s\n' "$*" > /dev/kmsg 2>/dev/null || true
+  fi
+}
+
+boot_mode_skips_video() {
+  [[ -r $CMDLINE_FILE ]] || return 1
+  local token
+  for token in $(<"$CMDLINE_FILE"); do
+    case $token in
+      angelos.boot=installer | angelos.boot=recovery) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+enabled=$(get_conf BOOT_VIDEO on)
+asset=$(get_conf BOOT_VIDEO_FILE /usr/share/angelos/boot/angelos-boot.mp4)
+fallback=$(get_conf BOOT_VIDEO_FALLBACK on)
+timeout=$(get_conf BOOT_VIDEO_TIMEOUT 20)
+audio=$(get_conf BOOT_VIDEO_AUDIO off)
+
+if [[ ! $timeout =~ ^[0-9]+$ ]] || (( timeout < 1 )); then
+  timeout=20
+fi
+
+asset_ok=0
+[[ -n $asset && -s $asset ]] && asset_ok=1
+tool_ok=0
+[[ -n $MPV_BIN && -x $MPV_BIN ]] && tool_ok=1
+drm_ok=0
+[[ -e $DRM_NODE ]] && drm_ok=1
+
+selected_mode="splash"
+reason="video disabled (BOOT_VIDEO=$enabled)"
+if boot_mode_skips_video; then
+  reason="installer/recovery boot mode"
+elif [[ $enabled != on ]]; then
+  reason="video disabled (BOOT_VIDEO=$enabled)"
+elif (( ! asset_ok )); then
+  reason="boot video missing ($asset)"
+elif (( ! tool_ok )); then
+  reason="mpv missing"
+elif (( ! drm_ok )); then
+  reason="no DRM node ($DRM_NODE)"
+else
+  selected_mode="video"
+  reason="boot video ready ($asset)"
+fi
+
+# --check and --status report whether the video path is actually used right now.
+playable=0
+[[ $selected_mode == video ]] && playable=1
+
+action=${1:-play}
+case $action in
+  --help | -h)
+    cat <<'EOF'
+angel-boot-video – AngelBoot boot video and display path selector
+
+  angel-boot-video            play the boot video when selected (else no-op)
+  angel-boot-video --mode     print "video" or "splash"
+  angel-boot-video --selected exit 0 when the video path is selected
+  angel-boot-video --splash   exit 0 when the static splash path is selected
+  angel-boot-video --status   asset, mode and availability
+  angel-boot-video --check    exit 0 when the video path is playable
+EOF
+    exit 0
+    ;;
+  --mode)
+    printf '%s\n' "$selected_mode"
+    exit 0
+    ;;
+  --selected)
+    [[ $selected_mode == video ]] && exit 0
+    exit 1
+    ;;
+  --splash)
+    [[ $selected_mode == splash ]] && exit 0
+    exit 1
+    ;;
+  --status)
+    printf 'DISPLAY_PATH: %s (%s)\n' "$selected_mode" "$reason"
+    printf 'BOOT_VIDEO: %s\n' "$enabled"
+    printf 'BOOT_VIDEO_FILE: %s\n' "$asset"
+    printf 'asset exists: %s\n' "$([[ $asset_ok == 1 ]] && printf yes || printf no)"
+    printf 'mpv: %s\n' "${MPV_BIN:-missing}"
+    printf 'drm node: %s (%s)\n' "$DRM_NODE" "$([[ $drm_ok == 1 ]] && printf found || printf missing)"
+    printf 'audio: %s\n' "$audio"
+    printf 'fallback: %s\n' "$fallback"
+    printf 'playable: %s\n' "$([[ $playable == 1 ]] && printf yes || printf no)"
+    exit 0
+    ;;
+  --check)
+    [[ $playable == 1 ]] && exit 0
+    exit 1
+    ;;
+  play) ;;
+  *)
+    printf 'Unknown option: %s\n' "$action" >&2
+    exit 2
+    ;;
+esac
+
+if [[ $selected_mode != video ]]; then
+  if [[ $enabled != on || $reason == "installer/recovery boot mode" || $fallback == on ]]; then
+    note "$reason – static AngelBoot splash stays active."
+    exit 0
+  fi
+  note "$reason and fallback is off."
+  exit 3
+fi
+
+note "playing boot video $asset (max ${timeout}s, audio $audio)"
+mpv_args=(--vo=drm --drm-device="$DRM_NODE" --no-config --fs
+  --really-quiet --no-osc --no-input-default-bindings --no-terminal
+  --keep-open=no "--length=$timeout")
+[[ $audio == on ]] || mpv_args+=(--no-audio)
+status=0
+"$MPV_BIN" "${mpv_args[@]}" -- "$asset" || status=$?
+if (( status == 0 )); then
+  exit 0
+fi
+if [[ $fallback == on ]]; then
+  note "mpv exited with status $status – static AngelBoot splash stays active."
+  exit 0
+fi
+note "mpv exited with status $status and fallback is off."
+exit "$status"

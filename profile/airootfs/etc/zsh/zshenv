@@ -1,4 +1,4 @@
-# AngelOS! – globale Zsh-Umgebung (wird für jede Shell gelesen)
+# AngelOS! - global zsh environment (read for every shell)
 export PATH="/usr/local/bin:/usr/local/sbin:${PATH}"
 export LANG="${LANG:-C.UTF-8}"
 export EDITOR="${EDITOR:-nano}"

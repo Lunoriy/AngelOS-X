@@ -1,8 +1,8 @@
-"""AngelPlayer – Medienplayer im AngelOS-Preset-Design.
+"""AngelPlayer: media player in the AngelOS preset design.
 
-VLC-Umbau für ein Terminal-System: Bibliothek, Playlist, Transport, Spulen,
-Lautstärke, Wiederholen und Zufallswiedergabe. Die Wiedergabe läuft über mpv
-mit JSON-IPC; Video öffnet ein mpv-Fenster, Audio bleibt im Hintergrund.
+VLC rebuild for a terminal system: library, playlist, transport, seeking,
+volume, repeat and shuffle. Playback runs through mpv with JSON IPC; video
+opens an mpv window, audio stays in the background.
 """
 
 from __future__ import annotations
@@ -175,7 +175,7 @@ class MpvPlayer:
     # -- IPC -------------------------------------------------------------
     def start(self) -> bool:
         if not have("mpv"):
-            self.error = "mpv ist nicht installiert (pacman -S mpv)."
+            self.error = "mpv is not installed (pacman -S mpv)."
             return False
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir()))
         try:
@@ -199,12 +199,12 @@ class MpvPlayer:
                 stderr=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"},
             )
         except OSError as exc:
-            self.error = f"mpv konnte nicht gestartet werden: {exc}"
+            self.error = f"mpv could not start: {exc}"
             return False
         deadline = time.time() + 3.0
         while time.time() < deadline:
             if self.process.poll() is not None:
-                self.error = "mpv wurde beendet."
+                self.error = "mpv exited."
                 return False
             if self.sock_path.exists():
                 try:
@@ -220,7 +220,7 @@ class MpvPlayer:
                         pass
                     self.sock = None
             time.sleep(0.05)
-        self.error = "mpv-IPC ist nicht erreichbar."
+        self.error = "mpv IPC is not reachable."
         return False
 
     def _readline(self) -> str | None:
@@ -271,7 +271,7 @@ class MpvPlayer:
     def set(self, prop: str, value):
         self.command(["set_property", prop, value], timeout=0.6)
 
-    # -- Wiedergabe -------------------------------------------------------
+    # -- Playback ---------------------------------------------------------
     def load(self, path: Path, autoplay: bool = True) -> bool:
         self.current = path
         self.title = path.stem.replace("_", " ").strip() or path.name
@@ -282,16 +282,16 @@ class MpvPlayer:
         self._playing = autoplay
         data = self.command(["loadfile", str(path), "replace"], timeout=2.0)
         if not data or data.get("error") not in (None, "success"):
-            self.error = f"mpv konnte {path.name} nicht laden."
+            self.error = f"mpv could not load {path.name}."
             return False
         if autoplay:
             self.set("pause", False)
         return True
 
     def poll(self) -> bool:
-        """Aktualisiert den Zustand; True, wenn die Datei zu Ende ist."""
+        """Update the state; True when the file has ended."""
         if not self.process or self.process.poll() is not None:
-            self.error = "mpv läuft nicht mehr."
+            self.error = "mpv is no longer running."
             return False
         position = self.get("time-pos")
         duration = self.get("duration")
@@ -383,7 +383,7 @@ class MediaApp:
         self.status_until = 0.0
         self.running = True
 
-    # -- Hilfen -----------------------------------------------------------
+    # -- Helpers ----------------------------------------------------------
     def notify(self, text: str, seconds: float = 3.0):
         self.status = text
         self.status_until = time.time() + seconds
@@ -408,7 +408,7 @@ class MediaApp:
             self.add_track(track)
             if len(self.playlist) > before:
                 added += 1
-        self.notify(f"{added} Titel aus {folder.name} hinzugefügt")
+        self.notify(f"{added} tracks added from {folder.name}")
         return len(self.playlist)
 
     def play_index(self, index: int):
@@ -417,7 +417,7 @@ class MediaApp:
         track = self.playlist[index]
         self.current = index
         if not self.player.load(track.path):
-            self.notify(self.player.error or "Wiedergabe fehlgeschlagen", 5)
+            self.notify(self.player.error or "Playback failed", 5)
             return
         self.notify(f"▶ {track.title}")
 
@@ -452,7 +452,7 @@ class MediaApp:
         if index is None:
             self.player.stop()
             self.current = -1
-            self.notify("Ende der Playlist")
+            self.notify("End of playlist")
             return
         self.play_index(index)
 
@@ -461,7 +461,7 @@ class MediaApp:
         if index is not None:
             self.play_index(index)
 
-    # -- Zeichnen ---------------------------------------------------------
+    # -- Drawing ----------------------------------------------------------
     def draw(self):
         screen = self.screen
         screen.begin()
@@ -471,7 +471,7 @@ class MediaApp:
         status = f"{state}  {self.player.volume}%"
         if self.player.muted:
             status += "  mute"
-        screen.header("ANGELPLAYER", "VLC-Umbau · mpv", status)
+        screen.header("ANGELPLAYER", "VLC rebuild · mpv", status)
 
         now_height = 5
         now_y = max(4, screen.h - 7)
@@ -486,7 +486,7 @@ class MediaApp:
             self.draw_playlist(2, 0, panes_height, screen.w)
 
         self.draw_now(now_y, 0, now_height, screen.w)
-        hints = "↑↓ · Tab · Enter Öffnen · Leertaste Pause · ←→ Spulen · +/- Vol · ? · q"
+        hints = "↑↓ · Tab · Enter Open · Space Pause · ←→ Seek · +/- Vol · ? · q"
         if self.status and time.time() < self.status_until:
             hints = self.status
         screen.footer(hints)
@@ -494,7 +494,7 @@ class MediaApp:
 
     def draw_browser(self, y: int, x: int, height: int, width: int):
         screen = self.screen
-        title = "[ Bibliothek ]" if self.active == "browser" else "Bibliothek"
+        title = "[ Library ]" if self.active == "browser" else "Library"
         screen.panel(y, x, height, width, ui.clip(title, width - 6))
         path_text = ui.clip(str(self.browser.folder).replace(str(Path.home()), "~"), width - 4)
         screen.put(y + 1, x + 2, f"{ui.icon('folder')} {path_text}", "muted", width - 4)
@@ -505,7 +505,7 @@ class MediaApp:
         elif self.browser.selected >= self.browser.offset + visible:
             self.browser.offset = self.browser.selected - visible + 1
         if not self.browser.entries:
-            screen.put(y + 2, x + 2, "Keine Medien in diesem Ordner.", "dim", width - 4)
+            screen.put(y + 2, x + 2, "No media in this folder.", "dim", width - 4)
         for row in range(visible):
             index = self.browser.offset + row
             if index >= len(self.browser.entries):
@@ -514,7 +514,7 @@ class MediaApp:
             selected = index == self.browser.selected
             if entry.is_up:
                 glyph, size = "..", ""
-                name = "Übergeordneter Ordner"
+                name = "Parent folder"
             elif entry.is_dir:
                 glyph, size = ui.icon("folder"), ""
                 name = entry.name
@@ -541,8 +541,8 @@ class MediaApp:
         if self.current >= 0 and not self.playlist:
             self.current = -1
         if not self.playlist:
-            screen.put(y + 2, x + 2, "Noch keine Titel. Links eine Datei mit Enter öffnen", "dim", width - 3)
-            screen.put(y + 3, x + 2, "oder mit a den ganzen Ordner hinzufügen.", "dim", width - 3)
+            screen.put(y + 2, x + 2, "No tracks yet. Open a file on the left with Enter", "dim", width - 3)
+            screen.put(y + 3, x + 2, "or add the whole folder with a.", "dim", width - 3)
             return
         selected = self.current if self.active == "browser" else getattr(self, "playlist_selected", self.current)
         if self.active == "playlist":
@@ -570,7 +570,7 @@ class MediaApp:
 
     def draw_now(self, y: int, x: int, height: int, width: int):
         screen = self.screen
-        screen.panel(y, x, height, width, "Wiedergabe")
+        screen.panel(y, x, height, width, "Now playing")
         track = self.current_track()
         if track and self.player.current:
             state = "⏸" if self.player.paused else "▶"
@@ -587,51 +587,51 @@ class MediaApp:
             progress = ui.bar(pct, max(10, width - 24))
             line = f"{ui.format_time(position)} {progress} {ui.format_time(duration)}"
             screen.put(y + 2, x + 2, line, "text", width - 4)
-            mode = {"off": "↻ aus", "all": "↻ alle", "one": "↻ eins"}[self.repeat]
+            mode = {"off": "↻ off", "all": "↻ all", "one": "↻ one"}[self.repeat]
             if self.shuffle:
-                mode += "  ⇄ zufall"
+                mode += "  ⇄ shuffle"
             screen.put(y + 3, x + 2, mode, "dim", width - 4)
             screen.put(y + 3, x + width - 12, track.kind, "dim")
         else:
-            screen.put(y + 1, x + 2, "Nichts in Wiedergabe", "dim", width - 4)
-            screen.put(y + 2, x + 2, "Enter spielt eine Datei, a fügt den Ordner hinzu.", "dim", width - 4)
-            mode = {"off": "↻ aus", "all": "↻ alle", "one": "↻ eins"}[self.repeat]
+            screen.put(y + 1, x + 2, "Nothing playing", "dim", width - 4)
+            screen.put(y + 2, x + 2, "Enter plays a file, a adds the folder.", "dim", width - 4)
+            mode = {"off": "↻ off", "all": "↻ all", "one": "↻ one"}[self.repeat]
             if self.shuffle:
-                mode += "  ⇄ zufall"
+                mode += "  ⇄ shuffle"
             screen.put(y + 3, x + 2, mode, "dim", width - 4)
 
-    # -- Aktionen ---------------------------------------------------------
+    # -- Actions ----------------------------------------------------------
     def help(self):
         self.screen.message(
-            "AngelPlayer – Hilfe",
+            "AngelPlayer - Help",
             [
-                "Bibliothek: ↑↓ wählen, Enter Ordner öffnen oder Datei abspielen.",
-                "a fügt die gewählte Datei/den Ordner hinzu, o öffnet einen Pfad.",
-                "Playlist: Tab wechselt, Enter spielt, d entfernt, c leert.",
-                "Leertaste/p Pause, s Stopp, n/b nächster/vorheriger Titel.",
-                "←/→ 10 s zurück/vor, Shift+←/→ 60 s, +/- Lautstärke, m stumm.",
-                "r wiederholt (aus/alle/eins), z Zufall, R Bibliothek neu laden.",
-                "Video öffnet ein mpv-Fenster; SUPER+Tab holt das Terminal zurück.",
-                "q beendet, Q beendet sofort.",
+                "Library: ↑↓ select, Enter opens a folder or plays a file.",
+                "a adds the selected file/folder, o opens a path.",
+                "Playlist: Tab switches, Enter plays, d removes, c clears.",
+                "Space/p pause, s stop, n/b next/previous track.",
+                "←/→ 10 s back/forward, Shift+←/→ 60 s, +/- volume, m mute.",
+                "r repeats (off/all/one), z shuffle, R reloads the library.",
+                "Video opens an mpv window; SUPER+Tab brings the terminal back.",
+                "q quits, Q quits at once.",
             ],
         )
 
     def info(self):
         track = self.current_track()
         if not track:
-            self.notify("Keine Datei gewählt")
+            self.notify("No file selected")
             return
         try:
             size = ui.human_size(track.path.stat().st_size)
         except OSError:
             size = "?"
         self.screen.message(
-            "Titelinformationen",
+            "Track info",
             [
-                f"Titel: {track.title}",
-                f"Datei: {track.path}",
-                f"Typ: {track.kind} ({track.path.suffix.lstrip('.').upper()})",
-                f"Größe: {size}",
+                f"Title: {track.title}",
+                f"File: {track.path}",
+                f"Type: {track.kind} ({track.path.suffix.lstrip('.').upper()})",
+                f"Size: {size}",
             ],
         )
 
@@ -641,7 +641,7 @@ class MediaApp:
             return True
         if ch in (ord("q"),):
             if self.player.current:
-                if not screen.confirm("Wiedergabe beenden und AngelPlayer schließen?"):
+                if not screen.confirm("Stop playback and close AngelPlayer?"):
                     return True
             return False
         if ch == ord("Q"):
@@ -705,13 +705,13 @@ class MediaApp:
             return True
 
         if ch == ord("o"):
-            path = screen.prompt("Pfad öffnen", initial=str(self.browser.folder), hint="Ordner oder Mediendatei")
+            path = screen.prompt("Open path", initial=str(self.browser.folder), hint="Folder or media file")
             if path:
                 self.browser.load(Path(path).expanduser())
             return True
         if ch == ord("R"):
             self.browser.load(self.browser.folder)
-            self.notify("Bibliothek neu geladen")
+            self.notify("Library reloaded")
             return True
         if ch == ord("a"):
             entry = self.browser.current()
@@ -722,7 +722,7 @@ class MediaApp:
                 self.browser.load(entry.path)
             else:
                 self.add_track(Track(entry.path))
-                self.notify(f"{entry.name} zur Playlist hinzugefügt")
+                self.notify(f"{entry.name} added to playlist")
             return True
         if ch == ord("A"):
             self.add_folder(self.browser.folder)
@@ -734,18 +734,20 @@ class MediaApp:
                 if index == self.current:
                     self.player.stop()
                     self.current = -1
+                elif index < self.current:
+                    self.current -= 1
                 self.playlist.pop(index)
                 self.playlist_selected = max(0, min(index, len(self.playlist) - 1))
-                self.notify(f"{track.title} entfernt")
+                self.notify(f"{track.title} removed")
             else:
-                self.notify("Playlist-Fenster mit Tab wählen")
+                self.notify("Select the playlist pane with Tab")
             return True
         if ch == ord("c"):
-            if self.playlist and screen.confirm("Playlist wirklich leeren?", danger=True):
+            if self.playlist and screen.confirm("Clear the playlist?", danger=True):
                 self.player.stop()
                 self.playlist.clear()
                 self.current = -1
-                self.notify("Playlist geleert")
+                self.notify("Playlist cleared")
             return True
 
         if ch in (ord("p"), ord(" ")):
@@ -757,7 +759,7 @@ class MediaApp:
         if ch == ord("s"):
             self.player.stop()
             self.current = -1
-            self.notify("Wiedergabe gestoppt")
+            self.notify("Playback stopped")
             return True
         if ch == ord("n"):
             self.next_track()
@@ -779,24 +781,24 @@ class MediaApp:
             return True
         if ch in (ord("+"), ord("=")):
             self.player.set_volume(self.player.volume + 5)
-            self.notify(f"Lautstärke {self.player.volume}%")
+            self.notify(f"Volume {self.player.volume}%")
             return True
         if ch in (ord("-"), ord("_")):
             self.player.set_volume(self.player.volume - 5)
-            self.notify(f"Lautstärke {self.player.volume}%")
+            self.notify(f"Volume {self.player.volume}%")
             return True
         if ch == ord("m"):
             self.player.toggle_mute()
-            self.notify("Stumm" if self.player.muted else "Ton an")
+            self.notify("Muted" if self.player.muted else "Sound on")
             return True
         if ch == ord("r"):
             order = ["off", "all", "one"]
             self.repeat = order[(order.index(self.repeat) + 1) % len(order)]
-            self.notify(f"Wiederholen: {self.repeat}")
+            self.notify(f"Repeat: {self.repeat}")
             return True
         if ch == ord("z"):
             self.shuffle = not self.shuffle
-            self.notify("Zufallswiedergabe an" if self.shuffle else "Zufallswiedergabe aus")
+            self.notify("Shuffle on" if self.shuffle else "Shuffle off")
             return True
         if ch == ord("i"):
             self.info()
@@ -813,7 +815,7 @@ class MediaApp:
 
     def run(self):
         if not self.player.start():
-            self.screen.message("Medienplayer", self.player.error or "mpv fehlt.", "error")
+            self.screen.message("Media player", self.player.error or "mpv is missing.", "error")
             return 1
         try:
             while self.running:
@@ -856,9 +858,9 @@ def main(argv: list[str] | None = None) -> int:
     if "--selftest" in argv:
         return selftest()
     if "--help" in argv or "-h" in argv:
-        print("AngelPlayer – VLC-Umbau für AngelOS!")
-        print("Aufruf: angel media   (TUI; mpv wird automatisch gestartet)")
-        print("Optionen: --selftest  Prüfroutinen ohne Terminal")
+        print("AngelPlayer - VLC rebuild for AngelOS!")
+        print("Usage: angel media   (TUI; mpv starts automatically)")
+        print("Options: --selftest  check routines without a terminal")
         return 0
     try:
         curses.wrapper(lambda stdscr: MediaApp(ui.Screen(stdscr)).run())

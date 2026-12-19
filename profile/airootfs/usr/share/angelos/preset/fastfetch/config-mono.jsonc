@@ -1,0 +1,50 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  // AngelOS – fastfetch preset: Mono (black-gray-white), transparent background.
+  // Colors follow the terminal color mode; switch with `angel color set color|mono`.
+  // Icons need a Nerd Font in the terminal (see ../ICONS.md). Without: config-plain.jsonc.
+  "logo": {
+    "type": "file",
+    "source": "~/.config/fastfetch/angelos.txt",
+    "color": { "1": "38;2;255;255;255" },
+    "padding": { "top": 1, "left": 2, "right": 4 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": {
+      "title": "1;38;2;255;255;255",
+      "keys": "1;38;2;255;255;255",
+      "separator": "38;2;140;140;140",
+      "output": "38;2;242;242;242"
+    },
+    "key": { "width": 12 }
+  },
+  "modules": [
+    "title",
+    { "type": "custom", "format": "\u001b[38;2;46;46;46m────────────────────────────\u001b[0m" },
+    { "type": "os", "key": "\uf31a OS" },
+    { "type": "host", "key": "\uf108 Host" },
+    { "type": "kernel", "key": "\uf085 Kernel" },
+    { "type": "uptime", "key": "\uf017 Uptime" },
+    { "type": "packages", "key": "\uf1b2 Packages" },
+    { "type": "shell", "key": "\uf120 Shell" },
+    { "type": "de", "key": "\uf009 DE" },
+    { "type": "wm", "key": "\uf2d0 WM" },
+    { "type": "terminal", "key": "\ue795 Terminal" },
+    { "type": "terminalfont", "key": "\uf031 Font" },
+    { "type": "cpu", "key": "\uf2db CPU" },
+    { "type": "gpu", "key": "\uf0e4 GPU" },
+    { "type": "memory", "key": "\uf1c0 RAM" },
+    { "type": "swap", "key": "\uf0ec Swap" },
+    { "type": "disk", "key": "\uf0a0 Disk", "folders": "/" },
+    { "type": "display", "key": "\uf26c Display" },
+    { "type": "localip", "key": "\uf0ac IP" },
+    { "type": "battery", "key": "\uf240 Battery" },
+    { "type": "wallpaper", "key": "\uf03e Wallpaper" },
+    "break",
+    {
+      "type": "custom",
+      "format": "\u001b[38;2;46;46;46m███\u001b[38;2;74;74;74m███\u001b[38;2;100;100;100m███\u001b[38;2;130;130;130m███\u001b[38;2;170;170;170m███\u001b[38;2;210;210;210m███\u001b[38;2;255;255;255m███\u001b[0m"
+    }
+  ]
+}

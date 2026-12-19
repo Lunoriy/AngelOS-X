@@ -1,4 +1,4 @@
--- AngelOS! – Eingabe
+-- AngelOS! - input
 
 hl.config({
   input = {
@@ -13,7 +13,7 @@ hl.config({
     touchpad = {
       natural_scroll = true,
       tap_to_click   = true,
-      drag_lock      = true,
+      drag_lock      = 1,
     },
   },
 })

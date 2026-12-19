@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# Terminal-suite entry point for Mai (scripts live in /Wings/Mai).
+exec /Wings/Mai/mai "$@"

@@ -1,0 +1,219 @@
+"""Entry point for the AngelOS! QEMU screenshot run (see tools/README-screenshots.md)."""
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+from qemu_smoke.iso import (build_cmd_preview, build_esp, extract_iso_files,
+                            find_ovmf, kvm_usable)
+from qemu_smoke.vm import Guest, QemuVm
+
+from .capture import Capture, check_pillow
+from .qmp import QmpClient
+from .report import ShotReport
+from .scenes import (DESKTOP_SCENES, INSTALLER_SCENES, OPTIONAL_SCENES,
+                     capture_boot_display, capture_installer_display,
+                     run_desktop_scenes)
+
+PLANNED_SCENES = (
+    "boot display (splash/video frames)",
+    *DESKTOP_SCENES,
+    *INSTALLER_SCENES,
+    *(name for name, _detail in OPTIONAL_SCENES),
+)
+
+
+def _connect_qmp(vm: QemuVm, report: ShotReport) -> None:
+    """Connect the QMP client used for screendumps, keys and pointer input."""
+    if not getattr(vm, "qmp_enabled", False):
+        return
+    try:
+        vm.qmp = QmpClient(vm.qmp_sock).connect(timeout=30)
+        report.add("PASS", "qmp", f"connected to {vm.qmp_sock.name}")
+    except Exception as exc:
+        # The HMP monitor remains as a fallback for screendump and input.
+        report.add("WARN", "qmp", f"QMP connect failed, using HMP fallback: {exc}")
+
+
+def _write_summary(out: Path, report: ShotReport, title: str, verdict: str) -> int:
+    report.write_manifest(out, verdict)
+    serial_log = out / "serial.log"
+    if serial_log.is_file():
+        report.excerpt = "\n".join(
+            serial_log.read_text(errors="replace").replace("\r", "").splitlines()[-90:])
+    summary = report.summary(title, verdict)
+    (out / "summary.md").write_text(summary)
+    print(summary, flush=True)
+    return 1 if verdict == "FAIL" else 0
+
+
+def _run_installer_boot(iso: Path, work: Path, out: Path, extract_dir: Path,
+                        report: ShotReport, args: argparse.Namespace) -> None:
+    """Second QEMU boot with angelos.boot=installer: splash and installer screen."""
+    install_work = work / "installer"
+    install_work.mkdir(parents=True, exist_ok=True)
+    vm: QemuVm | None = None
+    try:
+        esp = install_work / "esp.img"
+        info = build_esp(str(iso), extract_dir, esp, "installer")
+        report.add("PASS", "installer/esp",
+                   f"entry {info['entry']} selected (angelos.boot=installer)")
+        vm = QemuVm(iso=iso, esp=esp, work=install_work, out=out,
+                    mem_mb=args.mem, cpus=args.cpus,
+                    name="angelos-screens-installer", qmp=True)
+        vm.start()
+        report.add("PASS", "installer/qemu",
+                   "started (" + ("KVM" if vm.kvm else "TCG") + ")")
+        _connect_qmp(vm, report)
+        capture_installer_display(vm, Capture(vm, out), report, args.timeout)
+    except Exception as exc:
+        report.fail("installer/boot", f"installer boot failed: {exc}")
+    finally:
+        if vm is not None:
+            vm.stop()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description="Boot the AngelOS! live ISO in QEMU and capture real screenshots.")
+    ap.add_argument("--iso", help="path to the AngelOS! ISO file")
+    ap.add_argument("--out", default="screenshots-out", help="output directory")
+    ap.add_argument("--mode", default="normal",
+                    choices=["normal", "installer", "verbose", "recovery", "debug"],
+                    help="value for angelos.boot= (default: normal)")
+    ap.add_argument("--timeout", type=int, default=1500,
+                    help="boot timeout in seconds (default: 1500)")
+    ap.add_argument("--mem", type=int, default=6144, help="guest RAM in MiB")
+    ap.add_argument("--cpus", type=int, default=2)
+    ap.add_argument("--dry-run", action="store_true",
+                    help="do not start QEMU; print the plan and write a SKIP summary")
+    args = ap.parse_args()
+
+    out = Path(args.out).resolve()
+    work = out / "work"
+    (out / "screens").mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
+    report = ShotReport()
+    report.meta["Timestamp (UTC)"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    report.meta["Requested boot mode (angelos.boot)"] = args.mode
+    report.meta["Boot timeout"] = f"{args.timeout}s"
+
+    iso = Path(args.iso).resolve() if args.iso else None
+
+    # ---------------- dry run -------------------------------------------------
+    if args.dry_run:
+        title = "dry run - QEMU was not started"
+        report.meta["ISO"] = str(iso) if iso else "(not provided)"
+        if iso and iso.is_file():
+            report.add("SKIP", "qemu boot",
+                       f"dry run; ISO present ({iso.stat().st_size} bytes)")
+            plan = build_cmd_preview(iso, work, args.mem, args.cpus)
+            report.findings["Planned QEMU command (dry run)"] = [" ".join(plan)]
+        else:
+            report.add("SKIP", "qemu boot", "dry run without ISO file")
+        for scene in PLANNED_SCENES:
+            report.add("SKIP", scene, "planned; dry run did not start QEMU")
+        report.write_manifest(out, "SKIP")
+        summary = report.summary(title, "SKIP")
+        print(summary, flush=True)
+        (out / "summary.md").write_text(summary)
+        return 0
+
+    if not iso or not iso.is_file():
+        report.fail("iso file", f"ISO not found: {iso}", fatal=True)
+        return _write_summary(out, report, "No ISO file to boot", "FAIL")
+    report.meta["ISO"] = f"{iso.name} ({iso.stat().st_size} bytes)"
+    report.meta["KVM"] = "yes" if kvm_usable() else "no (TCG, slow)"
+    report.meta["CPU/RAM"] = f"{args.cpus} vCPU / {args.mem} MiB"
+
+    vm: QemuVm | None = None
+    try:
+        # ---------------- host tools ------------------------------------------
+        missing = [tool for tool in
+                   ("qemu-system-x86_64", "xorriso", "mkfs.vfat", "mmd", "mcopy")
+                   if not shutil.which(tool)]
+        if missing:
+            raise RuntimeError(f"Missing host tools: {', '.join(missing)}")
+        find_ovmf()
+        check_pillow()
+
+        # ---------------- build test ESP --------------------------------------
+        extract_dir = work / "extract"
+        shutil.rmtree(extract_dir, ignore_errors=True)
+        extract_iso_files(str(iso), extract_dir)
+        esp = work / "esp.img"
+        info = build_esp(str(iso), extract_dir, esp, args.mode)
+        report.add("PASS", "iso/esp",
+                   f"entry {info['entry']} selected (angelos.boot={args.mode})")
+
+        # ---------------- start QEMU ------------------------------------------
+        vm = QemuVm(iso=iso, esp=esp, work=work, out=out,
+                    mem_mb=args.mem, cpus=args.cpus, qmp=True)
+        vm.start()
+        report.meta["Acceleration"] = "kvm" if vm.kvm else "tcg"
+        report.add("PASS", "qemu", "started (" + ("KVM" if vm.kvm else "TCG") + ")")
+        _connect_qmp(vm, report)
+
+        capture = Capture(vm, out)
+        if not capture_boot_display(vm, capture, report, args.timeout):
+            return _write_summary(out, report, "QEMU boot failed before the kernel", "FAIL")
+
+        # ---------------- serial login ----------------------------------------
+        guest = Guest(vm, report)
+        if not guest.login():
+            report.fail("serial login", "could not log in as angel on ttyS0", fatal=True)
+            try:
+                saved = capture.capture("login-failed.png")
+                report.add_image("login failure display", saved,
+                                 getattr(capture, "last_info", None))
+                report.add("PASS", "login failure display",
+                           "captured the QEMU display after the failed login",
+                           files=[saved])
+            except Exception as exc:
+                report.add("WARN", "login failure display", str(exc))
+            return _write_summary(out, report, "Boot did not reach a serial shell", "FAIL")
+        report.add("PASS", "serial login", "logged in as angel on ttyS0 (empty password)")
+
+        # ---------------- desktop scenes --------------------------------------
+        run_desktop_scenes(guest, vm, capture, report)
+
+        # Stop the desktop VM first: only one QEMU boot runs at a time.
+        vm.stop()
+        vm = None
+
+        # ---------------- installer boot (splash + installer screen) ----------
+        _run_installer_boot(iso, work, out, extract_dir, report, args)
+
+        verdict = report.verdict()
+        if verdict == "PASS":
+            title = "all requested scenes were captured"
+        elif verdict == "PARTIAL":
+            title = "some scenes were skipped or failed; see the scene table"
+        else:
+            title = "no screenshot scene succeeded"
+        return _write_summary(out, report, title, verdict)
+
+    except Exception as exc:
+        report.fail("screenshots", str(exc), fatal=True)
+        report.findings["Traceback"] = traceback.format_exc().splitlines()[-20:]
+        if vm is not None:
+            try:
+                error_capture = Capture(vm, out)
+                saved = error_capture.capture("error.png")
+                report.add_image("error display", saved, error_capture.last_info)
+                report.add("PASS", "error display", "captured the QEMU display on failure",
+                           files=[saved])
+            except Exception:
+                pass
+        return _write_summary(out, report, "Screenshot run failed", "FAIL")
+    finally:
+        if vm is not None:
+            vm.stop()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

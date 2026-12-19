@@ -1,25 +1,73 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angelboot – Boot-Phasen, Zeitmessung und Boot-Modi für AngelOS!
+#  angelboot – boot phases, timing and boot modes for AngelOS!
 # ============================================================================
 set -uo pipefail
 
-# Für Tests und Diagnose überschreibbar, im Betrieb immer /run/angelos.
+# Overridable for tests and diagnostics; always /run/angelos in normal use.
 readonly STATE_DIR="${ANGEL_STATE_DIR:-/run/angelos}"
 readonly TIMELINE="$STATE_DIR/boot.timeline"
 readonly MODE_FILE="$STATE_DIR/mode"
-readonly BOOT_CONF="/etc/angelos/boot.conf"
+readonly BOOT_CONF="${ANGEL_BOOT_CONF:-/etc/angelos/boot.conf}"
+readonly SYSTEM_CONF="${ANGEL_THEME_SYSTEM_CONF:-/etc/angelos/terminal.conf}"
+readonly USER_CONF="${ANGEL_THEME_USER_CONF:-${XDG_CONFIG_HOME:-${HOME:-/root}/.config}/angelos/settings.conf}"
 readonly PHASES=(firmware kernel hardware filesystem services)
+readonly BOOT_MODES=(normal verbose recovery debug installer)
 
 mkdir -p "$STATE_DIR" 2>/dev/null || true
 
-if [[ -t 1 ]]; then
-  C_ACCENT=$'\e[38;2;185;140;255m'
-  C_DIM=$'\e[38;2;107;107;133m'
+_conf_value() {
+  local file=$1 key=$2 line value
+  [[ -r $file ]] || return 1
+  while IFS= read -r line; do
+    [[ $line == "$key="* ]] || continue
+    value=${line#*=}
+    value=${value%$'\r'}
+    value=${value#\"}
+    value=${value%\"}
+    printf '%s' "$value"
+    return 0
+  done < "$file"
+  return 1
+}
+
+resolve_color_mode() {
+  local value
+  if [[ -n ${ANGELOS_COLOR_MODE:-} ]]; then
+    value=${ANGELOS_COLOR_MODE,,}
+  else
+    value=$(_conf_value "$USER_CONF" COLOR_MODE || true)
+    if [[ -z $value ]]; then
+      value=$(_conf_value "$SYSTEM_CONF" COLOR_MODE || true)
+    fi
+    if [[ -z $value ]]; then
+      printf 'color'
+      return 0
+    fi
+    value=${value,,}
+  fi
+  case $value in
+    color | colour | dawn) printf 'color' ;;
+    *) printf 'mono' ;;
+  esac
+}
+
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+  if [[ $(resolve_color_mode) == mono ]]; then
+    C_ACCENT=$'\e[38;2;242;242;242m'
+    C_DIM=$'\e[38;2;140;140;140m'
+    C_WARN=$'\e[38;2;196;196;196m'
+    C_ERR=$'\e[1;38;2;255;255;255m'
+  else
+    C_ACCENT=$'\e[38;2;142;197;255m'
+    C_DIM=$'\e[38;2;138;147;168m'
+    C_WARN=$'\e[38;2;255;210;138m'
+    C_ERR=$'\e[38;2;255;143;163m'
+  fi
   C_RESET=$'\e[0m'
 else
-  C_ACCENT="" C_DIM="" C_RESET=""
+  C_ACCENT="" C_DIM="" C_WARN="" C_ERR="" C_RESET=""
 fi
 
 ms_now() {
@@ -47,12 +95,29 @@ get_conf() {
 
 set_conf() {
   local key=$1 value=$2 tmp
-  [[ -w $BOOT_CONF ]] || { printf 'Keine Schreibrechte auf %s (sudo nötig).\n' "$BOOT_CONF" >&2; return 1; }
+  [[ -w $BOOT_CONF ]] || { printf 'No write permission on %s (sudo required).\n' "$BOOT_CONF" >&2; return 1; }
   tmp=$(mktemp)
   grep -v "^${key}=" "$BOOT_CONF" > "$tmp" || true
   printf '%s=%s\n' "$key" "$value" >> "$tmp"
   install -m 644 "$tmp" "$BOOT_CONF"
   rm -f "$tmp"
+}
+
+update_boot_entries() {
+  local mode=$1 entry count=0
+  for entry in /boot/loader/entries/angelos.conf /boot/loader/entries/angelos-fallback.conf; do
+    [[ -r $entry ]] || continue
+    if grep -q 'angelos\.boot=' "$entry"; then
+      sed -i "s/angelos\.boot=[^[:space:]]*/angelos.boot=$mode/" "$entry" || continue
+      count=$(( count + 1 ))
+    elif grep -q '^options' "$entry"; then
+      sed -i "/^options/ s/$/ angelos.boot=$mode/" "$entry" || continue
+      count=$(( count + 1 ))
+    fi
+  done
+  if (( count > 0 )); then
+    printf 'Updated %d boot loader entries: angelos.boot=%s\n' "$count" "$mode"
+  fi
 }
 
 phase_number() {
@@ -70,8 +135,8 @@ emit_hardware() {
   gpu=$(basename "$(readlink -f /sys/class/drm/card0/device/driver 2>/dev/null)" 2>/dev/null)
   temp=$(awk '{ printf "%d", $1 / 1000; exit }' /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
 
-  kmsg "AngelBoot: CPU ${cpu:-unbekannt} · RAM ${ram:-unbekannt}"
-  kmsg "AngelBoot: GPU ${gpu:-unbekannt} · CPU-Temperatur ${temp:-?} °C"
+  kmsg "AngelBoot: CPU ${cpu:-unknown} · RAM ${ram:-unknown}"
+  kmsg "AngelBoot: GPU ${gpu:-unknown} · CPU temperature ${temp:-?} °C"
 }
 
 cmd_phase() {
@@ -96,8 +161,8 @@ cmd_phase() {
 }
 
 cmd_ready() {
-  # Im Betrieb schreibt systemd die Timeline (root). Startet die Sitzung als
-  # Benutzer, wird der Root-Kontext über das Live-sudo einmalig genutzt.
+  # In operation systemd writes the timeline (root). When the session starts as
+  # a user, the root context is borrowed once over the live sudo rule.
   if [[ ${EUID} -ne 0 && ! -w $STATE_DIR ]] && command -v sudo >/dev/null 2>&1; then
     exec sudo -n "$0" ready "$@"
   fi
@@ -114,26 +179,26 @@ cmd_ready() {
 
   printf '\n'
   printf '%s  ✦ SYSTEM READY%s  ·  %ss%s\n' "$C_ACCENT" "$C_RESET" "$seconds" "$C_DIM"
-  printf '  %sGesamte Bootdauer: %s ms%s\n\n' "$C_DIM" "$total" "$C_RESET"
+  printf '  %sTotal boot duration: %s ms%s\n\n' "$C_DIM" "$total" "$C_RESET"
 }
 
 cmd_timeline() {
   local name label ms prev total
   if [[ ! -r $TIMELINE ]]; then
-    printf 'Keine Boot-Zeitmessung vorhanden (%s).\n' "$TIMELINE" >&2
+    printf 'No boot timing data available (%s).\n' "$TIMELINE" >&2
     return 1
   fi
   total=$(awk -F'|' 'END { print $3 }' "$TIMELINE")
   prev=0
-  printf '\n%sAngelBoot – Zeitmessung%s\n\n' "$C_ACCENT" "$C_RESET"
-  printf '  %-14s %-24s %10s %10s\n' "PHASE" "BEZEICHNUNG" "SEIT START" "DAUER"
+  printf '\n%sAngelBoot - timing%s\n\n' "$C_ACCENT" "$C_RESET"
+  printf '  %-14s %-24s %10s %10s\n' "PHASE" "LABEL" "SINCE START" "DURATION"
   while IFS='|' read -r name label ms; do
     [[ -z ${ms:-} ]] && continue
     printf '  %-14s %-24s %8s ms %8s ms\n' "$name" "$label" "$ms" "$(( ms - prev ))"
     prev=$ms
   done < "$TIMELINE"
-  printf '\n  %sGesamt:%s %s ms\n' "$C_DIM" "$C_RESET" "$total"
-  printf '  %sDie erste Phase misst ab Kernelstart; Firmware und Kernel siehe unten.%s\n' \
+  printf '\n  %sTotal:%s %s ms\n' "$C_DIM" "$C_RESET" "$total"
+  printf '  %sThe first phase measures from kernel start; see below for firmware and kernel.%s\n' \
     "$C_DIM" "$C_RESET"
 
   if command -v systemd-analyze >/dev/null 2>&1; then
@@ -144,10 +209,10 @@ cmd_timeline() {
 }
 
 cmd_mode() {
-  local action=${1:-show} mode kernel
-  mode=$(get_conf BOOT_MODE normal)
+  local action=${1:-show} mode configured token
+  configured=$(get_conf BOOT_MODE normal)
+  mode=$configured
   if [[ -r /proc/cmdline ]]; then
-    local token
     for token in $(< /proc/cmdline); do
       [[ $token == angelos.boot=* ]] && mode=${token#angelos.boot=}
     done
@@ -155,13 +220,14 @@ cmd_mode() {
 
   case $action in
     show | "")
-      printf 'Boot-Modus: %s%s%s\n' "$C_ACCENT" "$mode" "$C_RESET"
+      printf 'Boot mode (active): %s%s%s\n' "$C_ACCENT" "$mode" "$C_RESET"
+      printf 'Default boot mode: %s%s%s\n' "$C_ACCENT" "$configured" "$C_RESET"
       ;;
     apply)
       case $mode in
         normal | verbose | recovery | debug | installer) ;;
         *)
-          kmsg "AngelBoot: unbekannter Modus '${mode}', verwende normal"
+          kmsg "AngelBoot: unknown mode '${mode}', using normal"
           mode=normal
           ;;
       esac
@@ -169,38 +235,56 @@ cmd_mode() {
       if [[ $mode == verbose || $mode == debug ]]; then
         printf '8\n' > /proc/sys/kernel/printk 2>/dev/null || true
       fi
-      kmsg "AngelBoot: Modus ${mode}"
+      kmsg "AngelBoot: mode ${mode}"
       ;;
     set)
-      if [[ -z ${2:-} ]]; then
-        printf 'angelboot mode set <normal|verbose|recovery|debug>\n' >&2
+      local new_mode=${2:-}
+      if [[ -z $new_mode ]]; then
+        printf 'Usage: angelboot mode set <normal|verbose|recovery|debug|installer>\n' >&2
         return 1
       fi
-      set_conf BOOT_MODE "$2"
-      printf 'Standard-Boot-Modus: %s\n' "$2"
+      case $new_mode in
+        normal | verbose | recovery | debug | installer) ;;
+        *)
+          printf 'Unknown boot mode: %s\n' "$new_mode" >&2
+          return 1
+          ;;
+      esac
+      if [[ $EUID -ne 0 ]]; then
+        printf 'Root privileges required (sudo angelboot mode set %s).\n' "$new_mode" >&2
+        return 1
+      fi
+      set_conf BOOT_MODE "$new_mode" || return 1
+      update_boot_entries "$new_mode"
+      printf 'Default boot mode: %s\n' "$new_mode"
       ;;
     *)
-      printf 'Verwendung: angelboot mode [show|apply|set <modus>]\n' >&2
+      printf 'Usage: angelboot mode [show|apply|set <mode>]\n' >&2
       return 1
       ;;
   esac
 }
 
 cmd_status() {
-  local kernel theme alpha mode sound
+  local kernel theme alpha mode sound display
   kernel=$(uname -r)
   theme=$(get_conf SPLASH_THEME dark-angel)
   alpha=$(get_conf SPLASH_ALPHA 0.65)
   mode=$(cat "$MODE_FILE" 2>/dev/null || get_conf BOOT_MODE normal)
   sound=$(get_conf STARTSOUND off)
+  display="splash"
+  if command -v angel-boot-video >/dev/null 2>&1; then
+    display=$(angel-boot-video --mode 2>/dev/null || printf 'splash')
+  fi
 
   printf '\n%sAngelBoot%s\n' "$C_ACCENT" "$C_RESET"
   printf '  %-14s %s\n' "Kernel" "$kernel"
-  printf '  %-14s %s (%s)\n' "Modus" "$mode" "$(get_conf BOOT_MODE normal) als Standard"
-  printf '  %-14s %s\n' "Splash-Theme" "$theme"
-  printf '  %-14s %s\n' "Deckkraft" "$alpha"
-  printf '  %-14s %s\n' "Startsound" "$sound"
-  printf '  %-14s %s\n' "Timeline" "$([[ -r $TIMELINE ]] && printf '%s' "$TIMELINE" || printf 'nicht vorhanden')"
+  printf '  %-14s %s (%s as default)\n' "Mode" "$mode" "$(get_conf BOOT_MODE normal)"
+  printf '  %-14s %s\n' "Display" "$display"
+  printf '  %-14s %s\n' "Splash theme" "$theme"
+  printf '  %-14s %s\n' "Opacity" "$alpha"
+  printf '  %-14s %s\n' "Start sound" "$sound"
+  printf '  %-14s %s\n' "Timeline" "$([[ -r $TIMELINE ]] && printf '%s' "$TIMELINE" || printf 'not available')"
   printf '\n'
 }
 
@@ -211,12 +295,12 @@ cmd_splash() {
     return 0
   fi
   if [[ ! -d /usr/share/angelos/splash/$theme ]]; then
-    printf 'Unbekanntes Splash-Theme: %s\n' "$theme" >&2
-    printf 'Verfügbar: %s\n' "$(find /usr/share/angelos/splash -mindepth 1 -maxdepth 1 -type d -printf '%f ' 2>/dev/null)" >&2
+    printf 'Unknown splash theme: %s\n' "$theme" >&2
+    printf 'Available: %s\n' "$(find /usr/share/angelos/splash -mindepth 1 -maxdepth 1 -type d -printf '%f ' 2>/dev/null)" >&2
     return 1
   fi
   set_conf SPLASH_THEME "$theme"
-  printf 'Splash-Theme für den nächsten Start: %s\n' "$theme"
+  printf 'Splash theme for next boot: %s\n' "$theme"
 }
 
 cmd_sound() {
@@ -236,16 +320,16 @@ cmd_sound() {
 
 cmd_help() {
   cat <<'EOF'
-angelboot – AngelBoot-Werkzeug
+angelboot - AngelBoot tool
 
-  angelboot phase <name> [label]   Boot-Phase protokollieren
-  angelboot ready                  SYSTEM READY + Gesamtdauer
-  angelboot timeline               Zeitmessung anzeigen
-  angelboot status                 Boot-Konfiguration anzeigen
-  angelboot mode [show|apply]      Aktiven Modus anzeigen/anwenden
-  angelboot mode set <modus>       normal|verbose|recovery|debug|installer
-  angelboot splash [theme]         Splash-Theme anzeigen/setzen
-  angelboot sound                  Startsound abspielen (falls aktiv)
+  angelboot phase <name> [label]   record a boot phase
+  angelboot ready                  SYSTEM READY + total duration
+  angelboot timeline               show timing data
+  angelboot status                 show boot configuration
+  angelboot mode [show|apply]      show/apply the active mode
+  angelboot mode set <mode>        normal|verbose|recovery|debug|installer
+  angelboot splash [theme]         show/set the splash theme
+  angelboot sound                  play the start sound (if enabled)
 EOF
 }
 

@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""Unit and self tests for the AngelOS! bar (pure logic plus stubbed system).
+
+Run:  PYTHONPATH=profile/airootfs/usr/share/angelos/bar \
+        python3 profile/airootfs/usr/share/angelos/bar/tests/test_bar.py
+or:   angel-bar --selftest
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+BAR_DIR = Path(__file__).resolve().parent.parent
+if str(BAR_DIR) not in sys.path:
+    sys.path.insert(0, str(BAR_DIR))
+
+import bar_model as model  # noqa: E402
+import bar_system  # noqa: E402
+import bar_theme  # noqa: E402
+from bar_model import (  # noqa: E402
+    BatteryState, BluetoothState, BrightnessState, MenuState, NetworkState,
+    NotificationCenter, StatusState, VolumeState,
+)
+
+
+class ClockTests(unittest.TestCase):
+    def test_format_clock(self):
+        moment = datetime(2026, 12, 19, 9, 5, 7)
+        self.assertEqual(model.format_clock(moment), "09:05")
+        self.assertEqual(model.format_clock(moment, seconds=True), "09:05:07")
+
+    def test_format_date(self):
+        moment = datetime(2026, 12, 19, 9, 5)
+        self.assertEqual(model.format_date(moment), "Sat, 19 Dec")
+        self.assertEqual(model.format_long_date(moment), "Saturday, 19 December 2026")
+
+    def test_format_time_ago(self):
+        now = 10000.0
+        self.assertEqual(model.format_time_ago(now - 10, now), "now")
+        self.assertEqual(model.format_time_ago(now - 120, now), "2m")
+        self.assertEqual(model.format_time_ago(now - 7200, now), "2h")
+        self.assertEqual(model.format_time_ago(now - 172800, now), "2d")
+        self.assertEqual(model.format_time_ago(now + 50, now), "now")
+
+
+class CalendarTests(unittest.TestCase):
+    def test_month_grid_december_2026(self):
+        grid = model.month_grid(2026, 12)
+        self.assertEqual(grid[0], [0, 1, 2, 3, 4, 5, 6])
+        days = [day for week in grid for day in week if day]
+        self.assertEqual(days, list(range(1, 32)))
+        for week in grid:
+            self.assertEqual(len(week), 7)
+        self.assertEqual(grid[-1], [28, 29, 30, 31, 0, 0, 0])
+
+    def test_month_grid_february_2026_starts_on_sunday(self):
+        grid = model.month_grid(2026, 2)
+        self.assertEqual(grid[0], [0, 0, 0, 0, 0, 0, 1])
+        self.assertEqual(len([d for week in grid for d in week if d]), 28)
+        self.assertEqual(len(grid[-1]), 7)
+
+    def test_month_title_and_shift(self):
+        self.assertEqual(model.month_title(2026, 12), "December 2026")
+        self.assertEqual(model.shift_month(2026, 12, 1), (2027, 1))
+        self.assertEqual(model.shift_month(2026, 1, -1), (2025, 12))
+        self.assertEqual(model.shift_month(2026, 12, -11), (2026, 1))
+
+
+class ParserTests(unittest.TestCase):
+    def test_nmcli_wifi_connected(self):
+        text = "wlan0:wifi:connected:HomeNet\neth0:ethernet:disconnected:\n"
+        state = model.parse_nmcli_devices(text)
+        self.assertEqual(state, NetworkState("wifi", True, "HomeNet", True))
+
+    def test_nmcli_ethernet_connected(self):
+        text = "wlan0:wifi:disconnected:\neth0:ethernet:connected:Wired\n"
+        state = model.parse_nmcli_devices(text)
+        self.assertEqual(state.kind, "lan")
+        self.assertTrue(state.connected)
+        self.assertEqual(state.name, "Wired")
+
+    def test_nmcli_wifi_disconnected(self):
+        state = model.parse_nmcli_devices("wlan0:wifi:disconnected:\n")
+        self.assertEqual(state, NetworkState("wifi", False, "", True))
+
+    def test_nmcli_empty(self):
+        self.assertEqual(model.parse_nmcli_devices(""), NetworkState("none", False, "", False))
+
+    def test_radio_state(self):
+        self.assertTrue(model.parse_radio_state("enabled\n"))
+        self.assertFalse(model.parse_radio_state("disabled\n"))
+
+    def test_wpctl_volume(self):
+        self.assertEqual(model.parse_wpctl_volume("Volume: 0.42\n"), (42, False))
+        self.assertEqual(model.parse_wpctl_volume("Volume: 0.10 [MUTED]\n"), (10, True))
+        self.assertEqual(model.parse_wpctl_volume("garbage"), (None, False))
+
+    def test_bluetooth(self):
+        self.assertTrue(model.parse_bluetooth_show("Controller 00:11\n\tPowered: yes\n"))
+        self.assertFalse(model.parse_bluetooth_show("\tPowered: no\n"))
+        connected = "Device AA:BB:CC:DD:EE:FF Studio Headphones\nDevice 11:22 X\n"
+        self.assertEqual(model.parse_bluetooth_connected(connected), "Studio Headphones")
+        self.assertEqual(model.parse_bluetooth_connected(""), "")
+
+    def test_battery(self):
+        self.assertEqual(model.parse_battery("78\n", "Charging\n"), BatteryState(78, True))
+        self.assertEqual(model.parse_battery("55\n", "Discharging\n"), BatteryState(55, False))
+        self.assertFalse(model.parse_battery("", "").present)
+
+    def test_brightness(self):
+        self.assertEqual(model.parse_brightnessctl("intel_backlight,backlight,500,1000,50%\n"), 50)
+        self.assertIsNone(model.parse_brightnessctl(""))
+
+    def test_proc_parsers(self):
+        self.assertEqual(model.parse_loadavg("0.52 0.48 0.40 1/500 1234"), (0.52, 0.48, 0.40))
+        mem = "MemTotal: 8000000 kB\nMemFree: 1000000 kB\nMemAvailable: 2000000 kB\n"
+        used, total, pct = model.parse_meminfo(mem)
+        self.assertEqual((used, total, pct), (6000000, 8000000, 75))
+        self.assertEqual(model.parse_uptime("3661.20 3000.00"), 3661.20)
+        self.assertEqual(model.format_uptime(0), "0m")
+        self.assertEqual(model.format_uptime(90), "1m")
+        self.assertEqual(model.format_uptime(3660), "1h 1m")
+        self.assertEqual(model.format_uptime(90000), "1d 1h")
+
+    def test_hypr_workspaces(self):
+        workspaces = json.dumps([{"id": 3}, {"id": 1}, {"id": -99}])
+        active = json.dumps({"id": 3})
+        self.assertEqual(model.parse_hypr_workspaces(workspaces, active), ([1, 3], 3))
+        self.assertEqual(model.parse_hypr_workspaces("", ""), ([1, 2, 3, 4, 5], 0))
+        self.assertEqual(model.parse_hypr_workspaces("not json", "{}"), ([1, 2, 3, 4, 5], 0))
+
+
+class StatusAssemblyTests(unittest.TestCase):
+    def _full_state(self):
+        return StatusState(
+            network=NetworkState("wifi", True, "HomeNet", True),
+            bluetooth=BluetoothState(True, "Headphones"),
+            volume=VolumeState(42, False),
+            battery=BatteryState(78, False),
+            brightness=BrightnessState(60),
+        )
+
+    def test_items_order_and_content(self):
+        items = model.status_items(self._full_state())
+        self.assertEqual([item.id for item in items], ["network", "bluetooth", "volume", "battery"])
+        by_id = {item.id: item for item in items}
+        self.assertEqual(by_id["network"].icon, model.ICONS["wifi"])
+        self.assertEqual(by_id["network"].text, "HomeNet")
+        self.assertEqual(by_id["bluetooth"].text, "Headphones")
+        self.assertEqual(by_id["volume"].text, "42%")
+        self.assertEqual(by_id["battery"].icon, model.ICONS["battery-three"])
+        self.assertEqual(by_id["battery"].text, "78%")
+
+    def test_battery_omitted_when_absent(self):
+        state = self._full_state()
+        state = StatusState(state.network, state.bluetooth, state.volume, BatteryState(), state.brightness)
+        ids = [item.id for item in model.status_items(state)]
+        self.assertNotIn("battery", ids)
+
+    def test_offline_and_muted_states(self):
+        state = StatusState(NetworkState("wifi", False, "", True), BluetoothState(False, ""),
+                            VolumeState(30, True), BatteryState(8, False))
+        items = {item.id: item for item in model.status_items(state)}
+        self.assertEqual(items["network"].level, "off")
+        self.assertEqual(items["bluetooth"].level, "off")
+        self.assertEqual(items["volume"].icon, model.ICONS["volume-mute"])
+        self.assertEqual(items["volume"].level, "off")
+        self.assertEqual(items["battery"].level, "critical")
+        self.assertEqual(items["battery"].icon, model.ICONS["battery-empty"])
+
+    def test_charging_battery_icon_and_low_warning(self):
+        state = StatusState(battery=BatteryState(18, True), volume=VolumeState(None, False))
+        items = {item.id: item for item in model.status_items(state)}
+        self.assertEqual(items["battery"].icon, model.ICONS["bolt"])
+        self.assertEqual(items["battery"].level, "normal")
+        self.assertEqual(items["volume"].icon, model.ICONS["volume-mute"])
+        state2 = StatusState(battery=BatteryState(18, False))
+        self.assertEqual({i.id: i for i in model.status_items(state2)}["battery"].level, "alert")
+
+    def test_status_summary(self):
+        summary = model.status_summary(self._full_state())
+        self.assertIn("network=HomeNet", summary)
+        self.assertIn("volume=42%", summary)
+        self.assertIn("battery=78%", summary)
+        self.assertIn("brightness=60%", summary)
+
+
+class PaletteTests(unittest.TestCase):
+    def _themes_dir(self, tmp: str) -> Path:
+        root = Path(tmp) / "themes"
+        for name, accent, bg in (("preset", "#f0f0f0", "#000000"),
+                                 ("dark-angel", "#b98cff", "#0b0b12")):
+            folder = root / name
+            folder.mkdir(parents=True)
+            (folder / "theme.conf").write_text(
+                f'THEME_NAME="{name}"\nACCENT="{accent}"\nACCENT2="#6fe3ff"\n'
+                f'BG="{bg}"\nFG="#e6e6f0"\nDIM="#6b6b85"\nOK="#7ee787"\n'
+                f'WARN="#ffcc66"\nERR="#ff6b81"\n', encoding="utf-8")
+        return root
+
+    def test_color_mode_preset_uses_dawn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            themes = self._themes_dir(tmp)
+            palette = bar_theme.resolve_theme(mode="color", theme_name="preset", themes_dir=themes)
+            self.assertEqual(palette.mode, "color")
+            self.assertEqual(palette.accent, bar_theme.DAWN["sky"])
+            self.assertEqual(palette.bg, bar_theme.DAWN["bg"])
+
+    def test_color_mode_follows_theme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            themes = self._themes_dir(tmp)
+            palette = bar_theme.resolve_theme(mode="color", theme_name="dark-angel", themes_dir=themes)
+            self.assertEqual(palette.accent, "#b98cff")
+            self.assertEqual(palette.bg, "#0b0b12")
+
+    def test_mono_mode_is_black_gray_white(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            themes = self._themes_dir(tmp)
+            palette = bar_theme.resolve_theme(mode="mono", theme_name="dark-angel", themes_dir=themes)
+            self.assertEqual(palette.mode, "mono")
+            self.assertEqual(palette.bg, bar_theme.MONO["bg"])
+            self.assertEqual(palette.fg, bar_theme.MONO["fg"])
+            self.assertEqual(palette.accent, bar_theme.MONO["sky"])
+            self.assertEqual(palette.dim, bar_theme.MONO["dim"])
+
+    def test_settings_and_env_resolution(self):
+        self.assertEqual(bar_theme.resolve_theme(settings={"COLOR_MODE": "mono"}).mode, "mono")
+        self.assertEqual(bar_theme.resolve_theme(settings={"COLOR_MODE": "bw"}).mode, "mono")
+        self.assertEqual(
+            bar_theme.resolve_theme(env={"ANGELOS_COLOR_MODE": "mono"},
+                                    settings={"COLOR_MODE": "color"}).mode, "mono")
+        self.assertEqual(bar_theme.resolve_theme(env={}, settings={}).mode, "color")
+
+    def test_css_has_glass_and_rounding(self):
+        palette = bar_theme.resolve_theme(settings={"COLOR_MODE": "color", "THEME": "preset"})
+        css = bar_theme.gtk_css(palette)
+        self.assertIn("border-radius: 15px", css)
+        self.assertIn("rgba(", css)
+        self.assertIn(bar_theme.FONT_STACK, css)
+        bg_r, bg_g, bg_b = palette.rgb(palette.bg)
+        self.assertIn(f"rgba({bg_r},{bg_g},{bg_b},0.600)", css)
+        mono_css = bar_theme.gtk_css(bar_theme.resolve_theme(settings={"COLOR_MODE": "mono"}))
+        self.assertIn("rgba(0,0,0,0.600)", mono_css)
+
+    def test_bar_enabled(self):
+        self.assertTrue(bar_theme.bar_enabled(env={}, settings={}))
+        self.assertTrue(bar_theme.bar_enabled(env={}, settings={"BAR": "on"}))
+        self.assertFalse(bar_theme.bar_enabled(env={}, settings={"BAR": "off"}))
+        self.assertFalse(bar_theme.bar_enabled(env={"ANGELOS_BAR": "off"}, settings={"BAR": "on"}))
+
+    def test_set_color_mode_writes_setting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"XDG_CONFIG_HOME": tmp, "HOME": tmp}
+            conf = Path(tmp) / "angelos" / "settings.conf"
+            conf.parent.mkdir(parents=True)
+            conf.write_text("# user\nTHEME=preset\nCOLOR_MODE=color\n", encoding="utf-8")
+            self.assertTrue(bar_system.set_color_mode("mono", env))
+            self.assertEqual(bar_theme.read_kv(conf)["COLOR_MODE"], "mono")
+            self.assertEqual(bar_theme.read_kv(conf)["THEME"], "preset")
+            self.assertTrue(bar_system.set_color_mode("dawn", env))
+            self.assertEqual(bar_theme.read_kv(conf)["COLOR_MODE"], "color")
+
+
+class NotificationTests(unittest.TestCase):
+    def test_notify_replace_close(self):
+        center = NotificationCenter()
+        first = center.notify("App", "Hello", "Body", timestamp=10.0)
+        second = center.notify("App", "Again", "Body", timestamp=11.0)
+        self.assertEqual((first, second), (1, 2))
+        self.assertEqual(center.count(), 2)
+        self.assertEqual(center.items()[0].summary, "Again")  # newest first
+        replaced = center.notify("App", "Replaced", replaces_id=first, timestamp=12.0)
+        self.assertEqual(replaced, first)
+        self.assertEqual(center.count(), 2)
+        self.assertEqual([n.summary for n in center.items()], ["Replaced", "Again"])
+        self.assertTrue(center.close(first))
+        self.assertFalse(center.close(first))
+        center.clear()
+        self.assertEqual(center.count(), 0)
+
+    def test_limit_and_urgency(self):
+        center = NotificationCenter(limit=3)
+        for index in range(5):
+            center.notify("App", f"s{index}", urgency=index)
+        items = center.items()
+        self.assertEqual(len(items), 3)
+        self.assertEqual(items[0].summary, "s4")
+        self.assertEqual(items[0].urgency, 2)  # clamped to 2
+        self.assertEqual(items[2].summary, "s2")
+
+    def test_unknown_replace_id_becomes_new(self):
+        center = NotificationCenter()
+        nid = center.notify("App", "Hello", replaces_id=99)
+        self.assertEqual(nid, 1)
+        self.assertEqual(center.count(), 1)
+
+
+class MenuStateTests(unittest.TestCase):
+    def test_toggle_and_escape(self):
+        menu = MenuState()
+        self.assertIsNone(menu.open)
+        self.assertEqual(menu.toggle("control"), "control")
+        self.assertTrue(menu.is_open("control"))
+        self.assertEqual(menu.toggle("control"), None)
+        self.assertEqual(menu.toggle("calendar"), "calendar")
+        self.assertEqual(menu.toggle("control"), "control")  # switching closes other
+        self.assertFalse(menu.is_open("calendar"))
+        self.assertTrue(menu.escape())
+        self.assertIsNone(menu.open)
+        self.assertFalse(menu.escape())
+
+    def test_show_and_close(self):
+        menu = MenuState()
+        menu.show("control")
+        self.assertTrue(menu.is_open("control"))
+        menu.close()
+        self.assertFalse(menu.is_open("control"))
+
+
+class CommandTests(unittest.TestCase):
+    def test_command_builders(self):
+        self.assertEqual(model.command_wifi(True), ["nmcli", "radio", "wifi", "on"])
+        self.assertEqual(model.command_wifi(False), ["nmcli", "radio", "wifi", "off"])
+        self.assertEqual(model.command_bluetooth(True), ["bluetoothctl", "power", "on"])
+        self.assertEqual(model.command_volume(150), ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "100%"])
+        self.assertEqual(model.command_mute_toggle(), ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        self.assertEqual(model.command_brightness(0), ["brightnessctl", "set", "1%"])
+        self.assertEqual(model.command_power("lock"), ["hyprlock"])
+        self.assertEqual(model.command_power("logout"), ["hyprctl", "dispatch", "exit"])
+        self.assertEqual(model.command_power("reboot"), ["systemctl", "reboot"])
+        self.assertEqual(model.command_power("shutdown"), ["systemctl", "poweroff"])
+        self.assertEqual(model.command_power("unknown"), [])
+        self.assertEqual(model.command_open_tui("settings")[:6],
+                         ["kitty", "--class", "angel-portal", "--title", "AngelOS! Settings", "-e"])
+        self.assertEqual(model.command_open_tui("net")[-2:], ["angel", "net"])
+        self.assertEqual(model.command_workspace(3), ["hyprctl", "dispatch", "workspace", "3"])
+
+    def test_action_lists_are_english(self):
+        self.assertEqual([a[0] for a in model.POWER_ACTIONS], ["lock", "logout", "reboot", "shutdown"])
+        labels = [a[1] for a in model.POWER_ACTIONS] + [a[1] for a in model.TUI_ACTIONS]
+        self.assertIn("Lock", labels)
+        self.assertIn("Log out", labels)
+        self.assertIn("Restart", labels)
+        self.assertIn("Power off", labels)
+        self.assertIn("Settings", labels)
+
+
+class StubProbeTests(unittest.TestCase):
+    """SystemProbe with stubbed runner, reader and spawn (no real tools)."""
+
+    def setUp(self):
+        self.calls: list[list[str]] = []
+        self.spawned: list[list[str]] = []
+        self.files = {
+            "/proc/loadavg": "0.52 0.48 0.40 1/500 1234\n",
+            "/proc/meminfo": "MemTotal: 8000000 kB\nMemAvailable: 2000000 kB\n",
+            "/proc/uptime": "3661.20 3000.00\n",
+            "/sys/class/power_supply/BAT0/type": "Battery\n",
+            "/sys/class/power_supply/BAT0/capacity": "78\n",
+            "/sys/class/power_supply/BAT0/status": "Discharging\n",
+        }
+        self.outputs = {
+            ("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"):
+                (0, "wlan0:wifi:connected:HomeNet\n", ""),
+            ("nmcli", "radio", "wifi"): (0, "enabled\n", ""),
+            ("bluetoothctl", "show"): (0, "Powered: yes\n", ""),
+            ("bluetoothctl", "devices", "Connected"): (0, "Device AA:BB:CC:DD:EE:FF Headphones\n", ""),
+            ("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"): (0, "Volume: 0.42\n", ""),
+            ("brightnessctl", "-m"): (0, "intel_backlight,backlight,500,1000,50%\n", ""),
+            ("hyprctl", "-j", "workspaces"): (0, json.dumps([{"id": 1}, {"id": 2}]), ""),
+            ("hyprctl", "-j", "activeworkspace"): (0, json.dumps({"id": 2}), ""),
+            ("hyprlock",): (0, "", ""),
+        }
+
+    def _probe(self):
+        def runner(args, timeout=3.0):
+            self.calls.append(list(args))
+            return self.outputs.get(tuple(args), (127, "", "not stubbed"))
+
+        def spawn(args):
+            self.spawned.append(list(args))
+            return True
+
+        return bar_system.SystemProbe(
+            runner=runner, reader=lambda path: self.files.get(path, ""),
+            have=lambda name: name in {"nmcli", "bluetoothctl", "wpctl", "brightnessctl", "hyprctl"},
+            spawn=spawn,
+            lister=lambda pattern: ["/sys/class/power_supply/BAT0"],
+        )
+
+    def test_probe_status(self):
+        state = self._probe().probe_status()
+        self.assertEqual(state.network, NetworkState("wifi", True, "HomeNet", True))
+        self.assertEqual(state.bluetooth, BluetoothState(True, "Headphones"))
+        self.assertEqual(state.volume, VolumeState(42, False))
+        self.assertEqual(state.battery, BatteryState(78, False))
+        self.assertEqual(state.brightness, BrightnessState(50))
+        self.assertTrue(self._probe().wifi_enabled())
+
+    def test_probe_info_and_workspaces(self):
+        probe = self._probe()
+        info = probe.probe_info()
+        self.assertEqual(info["load"], "0.52  0.48  0.40")
+        self.assertEqual(info["memory"], "75% of 7 GiB")
+        self.assertEqual(info["uptime"], "1h 1m")
+        self.assertEqual(probe.workspaces(), ([1, 2], 2))
+
+    def test_missing_tools_degrade_gracefully(self):
+        probe = bar_system.SystemProbe(
+            runner=lambda args, timeout=3.0: (127, "", "not installed"),
+            reader=lambda path: "",             have=lambda name: False, spawn=lambda args: False,
+            lister=lambda pattern: [])
+        state = probe.probe_status()
+        self.assertEqual(state.network, NetworkState())
+        self.assertFalse(state.battery.present)
+        self.assertIsNone(state.brightness.percent)
+        self.assertEqual(probe.workspaces(), ([], 0))
+        self.assertFalse(probe.launch(["reboot"]))
+
+    def test_actions_use_expected_commands(self):
+        probe = self._probe()
+        self.assertTrue(probe.launch(model.command_wifi(True)))
+        self.assertTrue(probe.launch(model.command_bluetooth(False)))
+        self.assertTrue(probe.launch(model.command_volume(65)))
+        self.assertTrue(probe.launch(model.command_brightness(40)))
+        self.assertTrue(probe.launch(model.command_mute_toggle()))
+        self.assertTrue(probe.launch(model.command_power("reboot")))
+        self.assertTrue(probe.launch(model.command_open_tui("bt")))
+        self.assertTrue(probe.launch(model.command_workspace(2)))
+        self.assertEqual(self.spawned, [
+            ["nmcli", "radio", "wifi", "on"],
+            ["bluetoothctl", "power", "off"],
+            ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "65%"],
+            ["brightnessctl", "set", "40%"],
+            ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
+            ["systemctl", "reboot"],
+            ["kitty", "--class", "angel-portal", "--title", "AngelOS! Bluetooth", "-e", "angel", "bt"],
+            ["hyprctl", "dispatch", "workspace", "2"],
+        ])
+
+    def test_execute_reports_result(self):
+        probe = self._probe()
+        self.assertTrue(probe.execute(model.command_power("lock")))
+        self.assertFalse(probe.execute(["nonexistent-tool"]))
+        self.assertTrue(probe.last_error)
+
+
+class PackageConsistencyTests(unittest.TestCase):
+    """Guard the package/integration wiring inside the repository checkout."""
+
+    def setUp(self):
+        self.root = BAR_DIR.parents[5]
+        if not (self.root / "profile").is_dir():
+            self.skipTest("not inside the AngelOS repository checkout")
+
+    def test_bar_packages_listed(self):
+        for rel in ("profile/packages.x86_64",
+                    "profile/airootfs/usr/share/angelos/install/packages"):
+            text = "\n" + (self.root / rel).read_text(encoding="utf-8")
+            for package in ("gtk-layer-shell", "brightnessctl"):
+                self.assertIn(f"\n{package}\n", text)
+            # gtk3 and python-gobject are required by the bar as well; a merged
+            # tree may provide them from the AngelVD glass section instead.
+            if "# AngelOS! Bar" in text:
+                for package in ("gtk3", "python-gobject"):
+                    self.assertIn(f"\n{package}\n", text)
+            else:
+                for package in ("gtk3", "python-gobject"):
+                    self.assertIn(f"\n{package}\n", text)
+
+    def test_autostart_and_layer_rules(self):
+        autostart = (self.root / "profile/airootfs/etc/skel/.config/hypr/conf/autostart.lua").read_text(encoding="utf-8")
+        self.assertIn('hl.exec_cmd("angel-bar")', autostart)
+        rules = (self.root / "profile/airootfs/etc/skel/.config/hypr/conf/rules.lua").read_text(encoding="utf-8")
+        self.assertIn("hl.layer_rule", rules)
+        for namespace in ("angelos-bar", "angelos-control", "angelos-calendar"):
+            self.assertIn(namespace, rules)
+        layer_block = rules.split("hl.layer_rule({", 1)[1]
+        self.assertRegex(layer_block, r"blur\s*=\s*true")
+        self.assertRegex(layer_block, r"ignore_alpha\s*=\s*[0-9.]+")
+
+    def test_profile_permissions_and_settings(self):
+        profiledef = (self.root / "profile/profiledef.sh").read_text(encoding="utf-8")
+        self.assertIn('["/usr/local/bin/angel-bar"]="0:0:755"', profiledef)
+        settings = (self.root / "profile/airootfs/etc/skel/.config/angelos/settings.conf").read_text(encoding="utf-8")
+        self.assertIn("BAR=on", settings)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,13 +1,11 @@
-# AngelShell – Preset-Aliase
-# eza ist im Live-System und in installierten Systemen vorinstalliert.
+# AngelShell - preset aliases
+# ls, ll, la and tree come from listing.zsh (angel-ls / angel-tree).
 
-if (( $+commands[eza] )); then
-  _angel_eza='--icons=never'
-  [[ ${ANGELOS_ICONS:-1} == 1 ]] && _angel_eza='--icons=always'
-  alias ls="eza --group-directories-first $_angel_eza"
-  alias ll="eza -lah --group-directories-first $_angel_eza"
-  alias la="eza -lah --group-directories-first $_angel_eza"
-  alias tree="eza --tree $_angel_eza"
+
+# File manager via angel-files (Yazi in the glass kitty window, bash fallback)
+if (( $+commands[angel-files] )); then
+  alias files='angel-files'
+  alias y='angel-files'
 fi
 
 alias grep='grep --color=auto'
@@ -17,10 +15,11 @@ alias ff='fastfetch'
 alias top='btop'
 alias icons='bash /usr/share/angelos/preset/test-icons.sh'
 
-# AngelOS!-Kontrollzentrum und die fünf Terminal-Apps
+# AngelOS! control center and the five terminal apps
 alias center='angel center'
 alias media='angel media'
 alias bluetooth='angel bt'
 alias network='angel net'
 alias audio='angel audio'
 alias settings='angel settings'
+alias launcher='angel launcher'

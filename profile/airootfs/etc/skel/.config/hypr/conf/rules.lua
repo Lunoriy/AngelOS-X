@@ -1,6 +1,6 @@
--- AngelOS! – Fensterregeln
+-- AngelOS! - window rules
 
--- Maximieren-Anfragen von Anwendungen ignorieren
+-- Ignore maximize requests from applications
 hl.window_rule({
   name  = "angelos-suppress-maximize",
   match = { class = ".*" },
@@ -8,46 +8,135 @@ hl.window_rule({
   suppress_event = "maximize",
 })
 
--- Dashboard schwebt mittig
+-- Dashboard floats centered
 hl.window_rule({
   name  = "angelos-dashboard",
   match = { class = "angel-dashboard" },
 
   float  = true,
-  size   = "70% 70%",
+  size   = { "monitor_w * 0.7", "monitor_h * 0.7" },
   center = true,
 })
 
--- XWayland-Korrekturen
+-- XWayland corrections
 hl.window_rule({
   name  = "angelos-xwayland-fix",
   match = {
-    class      = "^$",
-    title      = "^$",
-    xwayland   = true,
-    float      = true,
-    fullscreen = false,
-    pin        = false,
+    class    = "^$",
+    title    = "^$",
+    xwayland = true,
   },
 
-  no_focus = true,
+  float      = true,
+  fullscreen = false,
+  pin        = false,
+  no_focus   = true,
 })
 
--- Terminalfenster: kein erzwungenes Schweben, keine Maximierung
+-- Terminal windows: no forced floating, no maximizing, glass corners.
+-- Transparency comes from kitty itself (background_opacity), so text stays
+-- sharp; Hyprland blurs the wallpaper behind it.
 hl.window_rule({
   name  = "angelos-terminals",
   match = { class = "^(kitty|Kitten)$" },
 
-  float = false,
+  float    = false,
+  rounding = 12,
 })
 
--- Desktop-Apps im Preset: transparent, im Vollbild deckend.
--- Vencord läuft im gepatchten Discord und teilt dessen Fensterklasse.
+-- AngelOS! Files (angel-files): tiled glass window like the other kitty
+-- apps; Hyprland blurs the wallpaper behind the transparent terminal and
+-- rounds the corners.
+hl.window_rule({
+  name  = "angelos-angel-files-glass",
+  match = { class = "^angel-files$" },
+
+  float    = false,
+  blur     = true,
+  rounding = 12,
+})
+
+-- Desktop apps in the preset: transparent, opaque in fullscreen.
+-- Vencord runs in patched Discord and shares its window class.
 hl.window_rule({
   name  = "angelos-desktop-transparency",
   match = {
-    class = "^(firefox|firefox-esr|firefox-developer-edition|org\\.mozilla\\.firefox|discord|Discord|Vencord|com\\.discordapp\\.Discord|vesktop|Vesktop|dev\\.vencord\\.Vesktop|webcord|WebCord|telegram-desktop|TelegramDesktop|org\\.telegram\\.desktop|thunderbird|Thunderbird|org\\.mozilla\\.Thunderbird)$",
+    class = "^(discord|Discord|Vencord|com\\.discordapp\\.Discord|vesktop|Vesktop|dev\\.vencord\\.Vesktop|webcord|WebCord|telegram-desktop|TelegramDesktop|org\\.telegram\\.desktop|thunderbird|Thunderbird|org\\.mozilla\\.Thunderbird)$",
   },
 
   opacity = "0.92 override 0.88 override 1.0 override",
+})
+
+-- Firefox (AngelOS Glass): blur only, the window itself stays fully opaque.
+-- Transparent tabs/toolbar/sidebar come from the profile theme (userChrome.css);
+-- websites and fullscreen video remain solid.
+hl.window_rule({
+  name  = "angelos-firefox-glass",
+  match = {
+    class = "^(firefox|firefox-esr|firefox-developer-edition|org\\.mozilla\\.firefox)$",
+  },
+
+  blur    = true,
+  opacity = "1.0 override 1.0 override",
+})
+
+-- AngelOS VLC: the dedicated VLC process runs without its own Qt interface,
+-- so only the video output window (class vlc) appears. It gets liquid glass:
+-- translucent, blurred, rounded; fullscreen video stays opaque.
+hl.window_rule({
+  name  = "angelos-vlc-glass",
+  match = { class = "^(vlc|VLC|vlc-media-player)$" },
+
+  blur     = true,
+  rounding = 12,
+  opacity  = "0.88 override 0.84 override 1.0 override",
+})
+
+-- AngelOS VLC controller window: floating, centered, translucent glass
+-- surfaces with blur and rounded corners (text stays opaque via RGBA UI).
+hl.window_rule({
+  name  = "angelos-angel-vlc-glass",
+  match = { class = "^(angel-vlc|AngelVLC|AngelOS VLC)$" },
+
+  float    = true,
+  size     = "70% 70%",
+  center   = true,
+  blur     = true,
+  rounding = 12,
+  opacity  = "0.96 override 0.94 override 1.0 override",
+})
+
+-- AngelVD glass player: floating window, translucent surfaces (blur from the
+-- global decoration.blur setting); fullscreen is solid black without UI.
+-- No window opacity here: the glass comes from RGBA surfaces in the UI.
+hl.window_rule({
+  name  = "angelos-angelvd-glass",
+  match = { class = "^(angelvd|AngelVD)$" },
+
+  float  = true,
+  size   = "68% 68%",
+  center = true,
+})
+
+-- AngelOS! Bar: liquid glass for the top bar (angelos-bar) and the two
+-- click-catching overlays (control center, calendar). Background alpha comes
+-- from GTK CSS; ignore_alpha keeps fully transparent pixels sharp.
+hl.layer_rule({
+  name  = "angelos-bar-glass",
+  match = { namespace = "^(angelos-bar|angelos-control|angelos-calendar)$" },
+
+  blur         = true,
+  blur_popups  = true,
+  ignore_alpha = 0.08,
+  no_anim      = true,
+})
+
+-- AngelOS! Launcher: liquid glass overlay (namespace angelos-launcher).
+hl.layer_rule({
+  name  = "angelos-launcher-glass",
+  match = { namespace = "^angelos-launcher$" },
+
+  blur         = true,
+  ignore_alpha = 0.08,
+  no_anim      = true,
 })

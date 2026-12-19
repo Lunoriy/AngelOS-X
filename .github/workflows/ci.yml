@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref or commit to check (default: current ref)"
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref or commit to check"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  static-checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install check tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.4 zsh >/dev/null
+
+      - name: Collect changed files
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          : > changed-files.txt
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            git fetch --no-tags origin "$BASE_REF" >/dev/null 2>&1 || true
+            if git rev-parse --verify --quiet "origin/$BASE_REF" >/dev/null; then
+              git diff --name-only "origin/$BASE_REF...HEAD" >> changed-files.txt || true
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] \
+            && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            git diff --name-only "$BEFORE_SHA...HEAD" >> changed-files.txt || true
+          fi
+          if [ ! -s changed-files.txt ] && git rev-parse --verify --quiet HEAD~1 >/dev/null; then
+            git diff --name-only "HEAD~1...HEAD" > changed-files.txt || true
+          fi
+          echo "Changed files:"
+          cat changed-files.txt || true
+
+      - name: Static checks (syntax, permissions, references, secrets)
+        run: python3 tools/ci-static-check.py --changed-files changed-files.txt
+
+      - name: Project tests (no Arch, no display)
+        shell: bash
+        run: |
+          set -uo pipefail
+          status=0
+          ran=0
+          run() {
+            echo "::group::$*"
+            ran=$((ran + 1))
+            "$@" || status=1
+            echo "::endgroup::"
+          }
+
+          if [ -f profile/airootfs/usr/share/angelos/shell/tests/test_shell.py ]; then
+            run python3 profile/airootfs/usr/share/angelos/shell/tests/test_shell.py
+          fi
+
+          shopt -s nullglob
+          for test_file in \
+            tools/test-*.py \
+            tests/test_*.py \
+            tests/*.sh \
+            profile/airootfs/usr/share/angelos/*/tests/test_*.py \
+            profile/airootfs/usr/share/angelos/*/test_*.py; do
+            case "$test_file" in
+              profile/airootfs/usr/share/angelos/shell/tests/test_shell.py) continue ;;
+              *.py) run python3 "$test_file" ;;
+              *.sh) run bash "$test_file" ;;
+            esac
+          done
+
+          if [ -f profile/airootfs/usr/share/angelos/tui/angelvd.py ] \
+            && grep -q -- '--selftest' profile/airootfs/usr/share/angelos/tui/angelvd.py; then
+            echo "::group::angelvd --selftest"
+            ran=$((ran + 1))
+            (cd profile/airootfs/usr/share/angelos/tui && python3 angelvd.py --selftest) || status=1
+            echo "::endgroup::"
+          fi
+
+          echo "Tests run: $ran"
+          if [ "$ran" -eq 0 ]; then
+            echo "::error::NO TESTS RAN"
+            exit 1
+          fi
+          exit "$status"

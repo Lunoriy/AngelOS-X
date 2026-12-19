@@ -1,23 +1,23 @@
-# AngelOS! – optionale Zusatzpakete für den Installer
-# Format: paket<TAB>kategorie<TAB>beschreibung
-# btop, fastfetch, eza und fzf sind bereits in der Basisinstallation enthalten.
-# vencord ist kein pacman-Paket: Es wird über den offiziellen Upstream-Installer
-# nach dem ersten Discord-Start mit `angel vencord` eingerichtet.
-firefox	Desktop	Firefox mit transparentem Fenster im AngelOS!-Preset.
-discord	Kommunikation	Discord-Client; Grundlage für den Vencord-Patch und transparente Fenster.
-telegram-desktop	Kommunikation	Telegram Desktop mit transparentem Fenster.
-thunderbird	Büro	Thunderbird-Mailclient mit transparentem Fenster.
-vencord	Kommunikation	Vencord für Discord über den offiziellen Installer; Discord wird mitinstalliert.
-yazi	Dateien	Schneller TUI-Dateimanager mit Vorschaubildern, Tabs und Suche.
-cava	Audio	Audiovisualisierer für das Terminal; reagiert auf PipeWire.
-neovim	Entwicklung	Moderner, erweiterbarer Vim-Editor für das Terminal.
-zellij	Terminal	Terminal-Multiplexer mit Layouts, Panes und Sitzungen.
-tmux	Terminal	Klassischer Terminal-Multiplexer für dauerhafte Sitzungen.
-htop	System	Interaktiver Prozess- und Systemmonitor.
-ncdu	System	Interaktive Speicherplatzanalyse für große Verzeichnisse.
-ripgrep	Entwicklung	Schnelle rekursive Suche mit `rg`.
-fd	Entwicklung	Einfache und schnelle Alternative zu `find`.
-bat	Entwicklung	`cat` mit Syntaxhervorhebung und Git-Markierungen.
-lazygit	Entwicklung	Terminal-Oberfläche für Git-Repositories.
-newsboat	Netzwerk	RSS-/Atom-Reader für Nachrichten im Terminal.
-w3m	Netzwerk	Textbrowser mit Bildunterstützung für das Terminal.
+# AngelOS! - optional add-on packages for the installer
+# Format: package<TAB>category<TAB>description
+# btop, fastfetch, eza, fzf, yazi, vlc and the GPU userspace drivers are
+# already part of the base installation and are not listed here.
+# vencord is not a pacman package: it is installed with the official upstream
+# installer after the first Discord start via `angel vencord`.
+# nvidia-open-dkms pulls linux-angel-headers automatically in the installer.
+firefox	Desktop	Firefox with a transparent window in the AngelOS! preset.
+discord	Communication	Discord client; base for the Vencord patch and transparent windows.
+telegram-desktop	Communication	Telegram Desktop with a transparent window.
+thunderbird	Office	Thunderbird mail client with a transparent window.
+vencord	Communication	Vencord for Discord via the official installer; Discord is installed too.
+nvidia-open-dkms	Graphics	NVIDIA Open kernel module (DKMS) for Turing and newer; kernel headers are added automatically.
+cava	Audio	Audio visualizer for the terminal; reacts to PipeWire.
+neovim	Development	Modern, extensible Vim editor for the terminal.
+zellij	Terminal	Terminal multiplexer with layouts, panes and sessions.
+tmux	Terminal	Classic terminal multiplexer for persistent sessions.
+htop	System	Interactive process and system monitor.
+ncdu	System	Interactive disk usage analyzer for large directories.
+bat	Development	`cat` with syntax highlighting and Git markers.
+lazygit	Development	Terminal UI for Git repositories.
+newsboat	Network	RSS/Atom reader for news in the terminal.
+w3m	Network	Text browser with image support for the terminal.

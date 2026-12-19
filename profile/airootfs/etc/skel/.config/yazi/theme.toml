@@ -1,0 +1,134 @@
+# AngelOS! - Yazi theme: black, white and gray only (AngelOS! signature).
+# No opaque backgrounds: the terminal background (kitty glass) stays visible.
+# Rounded corners come from the rounded indicator and tab separators; the
+# window itself is rounded and blurred by Hyprland (class angel-files).
+
+[flavor]
+dark = ""
+light = ""
+
+[app]
+overall = {}
+
+[mgr]
+cwd = { fg = "#ffffff", bold = true }
+find_keyword = { fg = "#000000", bg = "#ffffff", bold = true }
+find_position = { fg = "#9e9e9e", bold = true }
+symlink_target = { fg = "#9e9e9e", italic = true }
+marker_copied = { fg = "#ffffff", bg = "#ffffff" }
+marker_cut = { fg = "#9e9e9e", bg = "#9e9e9e" }
+marker_marked = { fg = "#d0d0d0", bg = "#d0d0d0" }
+marker_selected = { fg = "#ffffff", bg = "#ffffff" }
+marker_symbol = "│"
+count_copied = { fg = "#000000", bg = "#ffffff", bold = true }
+count_cut = { fg = "#000000", bg = "#9e9e9e", bold = true }
+count_selected = { fg = "#000000", bg = "#d0d0d0", bold = true }
+border_symbol = "│"
+border_style = { fg = "#5a5a5a" }
+syntect_theme = ""
+
+[indicator]
+parent = { reversed = true }
+current = { reversed = true }
+preview = { underline = true }
+# Rounded indicator bar.
+padding = { open = "", close = "" }
+
+[tabs]
+active = { fg = "#000000", bg = "#ffffff", bold = true }
+inactive = { fg = "#bdbdbd", bg = "reset" }
+sep_inner = { open = "", close = "" }
+sep_outer = { open = "", close = "" }
+
+[mode]
+normal_main = { fg = "#000000", bg = "#ffffff", bold = true }
+normal_alt = { fg = "#ffffff", bg = "#2a2a2a" }
+select_main = { fg = "#000000", bg = "#d0d0d0", bold = true }
+select_alt = { fg = "#d0d0d0", bg = "#2a2a2a" }
+unset_main = { fg = "#000000", bg = "#9e9e9e", bold = true }
+unset_alt = { fg = "#9e9e9e", bg = "#2a2a2a" }
+
+[status]
+overall = {}
+sep_left = { open = "", close = "" }
+sep_right = { open = "", close = "" }
+perm_sep = { fg = "#5a5a5a" }
+perm_type = { fg = "#ffffff", bold = true }
+perm_read = { fg = "#d0d0d0" }
+perm_write = { fg = "#ffffff", bold = true }
+perm_exec = { fg = "#9e9e9e" }
+progress_label = { bold = true }
+progress_normal = { fg = "#ffffff", bg = "#2a2a2a" }
+progress_error = { fg = "#000000", bg = "#ffffff", bold = true }
+
+[which]
+border = { fg = "#9e9e9e" }
+cols = 3
+mask = {}
+cand = { fg = "#ffffff", bold = true }
+rest = { fg = "#9e9e9e" }
+desc = { fg = "#d0d0d0" }
+separator = "  "
+separator_style = { fg = "#5a5a5a" }
+
+[confirm]
+border = { fg = "#9e9e9e" }
+title = { fg = "#ffffff", bold = true }
+body = {}
+list = {}
+btn_yes = { reversed = true }
+btn_no = {}
+btn_labels = [ "  [Y]es  ", "  (N)o  " ]
+
+[spot]
+border = { fg = "#9e9e9e" }
+title = { fg = "#ffffff", bold = true }
+tbl_col = { fg = "#ffffff" }
+tbl_cell = { fg = "#000000", bg = "#ffffff" }
+
+[notify]
+title_info = { fg = "#ffffff", bold = true }
+title_warn = { fg = "#d0d0d0", bold = true }
+title_error = { fg = "#000000", bg = "#ffffff", bold = true }
+icon_info = ""
+icon_warn = ""
+icon_error = ""
+
+[pick]
+border = { fg = "#9e9e9e" }
+active = { fg = "#ffffff", bold = true }
+inactive = {}
+
+[input]
+border = { fg = "#9e9e9e" }
+title = { fg = "#ffffff", bold = true }
+value = {}
+selected = { reversed = true }
+
+[cmp]
+border = { fg = "#9e9e9e" }
+active = { reversed = true }
+inactive = {}
+
+[tasks]
+border = { fg = "#9e9e9e" }
+title = { fg = "#ffffff", bold = true }
+hovered = { fg = "#ffffff", bold = true }
+
+[help]
+border = { fg = "#9e9e9e" }
+chord = { fg = "#ffffff", bold = true }
+action = {}
+hovered = { reversed = true, bold = true }
+
+[filetype]
+rules = [
+	{ mime = "**/image/*", fg = "#d0d0d0" },
+	{ mime = "**/{audio,video}/*", fg = "#bdbdbd", bold = true },
+	{ mime = "**/application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", fg = "#9e9e9e", bold = true },
+	{ mime = "**/application/{pdf,doc,rtf}", fg = "#d0d0d0", underline = true },
+	{ url = "*", is = "orphan", fg = "#000000", bg = "#ffffff" },
+	{ url = "*", is = "exec", fg = "#ffffff", bold = true },
+	{ url = "*/", is = "dummy", fg = "#000000", bg = "#ffffff" },
+	{ url = "*/", fg = "#ffffff", bold = true },
+]

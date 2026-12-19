@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""AngelLog – zentrales, farbiges Log-Frontend für AngelOS!
+"""AngelLog - central, colored log frontend for AngelOS!
 
-Liest das systemd-Journal (und damit auch Kernel-Meldungen) und stellt es
-mit Zeitstempel, Priorität, Quelle und Filtermöglichkeiten dar.
+Reads the systemd journal (and therefore kernel messages) and displays it
+with timestamp, priority, source and filter options. Colors follow the
+active color mode (Color/Dawn or Mono) from shell/angel_colors.py.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -27,20 +29,61 @@ PRIORITY_NAMES = {
     "7": "debug",
 }
 
-PRIORITY_COLORS = {
-    "0": "\x1b[1;97;41m",
-    "1": "\x1b[1;97;41m",
-    "2": "\x1b[1;97;41m",
-    "3": "\x1b[1;31m",
-    "4": "\x1b[1;33m",
-    "5": "\x1b[36m",
-    "6": "\x1b[0m",
-    "7": "\x1b[2m",
+# Palette roles per syslog priority (Dawn or Mono resolves the actual colors).
+PRIORITY_ROLES = {
+    "0": ("err", True),
+    "1": ("err", True),
+    "2": ("err", True),
+    "3": ("err", True),
+    "4": ("warn", False),
+    "5": ("accent", False),
+    "6": ("fg", False),
+    "7": ("dim", False),
 }
 
 RESET = "\x1b[0m"
 DIM = "\x1b[2m"
 
+
+def _load_colors():
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.environ.get("ANGEL_COLORS_PY"),
+        "/usr/share/angelos/shell/angel_colors.py",
+        os.path.join(os.path.dirname(os.path.dirname(here)), "share", "angelos", "shell", "angel_colors.py"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("angelos_colors", path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["angelos_colors"] = module
+            spec.loader.exec_module(module)
+            return module
+        except Exception:
+            continue
+    return None
+
+
+def _sgr(role: str, bold: bool = False) -> str:
+    module = _load_colors()
+    if module is not None:
+        try:
+            style = module.Style.create(tty=True)
+            role_map = {"accent": "sky"}
+            return style.fg(role_map.get(role, role), bold=bold)
+        except Exception:
+            pass
+    if role == "err":
+        return "\x1b[1;97m"
+    if role == "warn":
+        return "\x1b[1;37m"
+    if role == "accent":
+        return "\x1b[37m"
+    if role == "dim":
+        return "\x1b[2m"
+    return ""
 
 def color_enabled(mode: bool, stream) -> bool:
     if not mode:
@@ -85,7 +128,7 @@ def entry_source(entry: dict) -> str:
         unit = unit[: -len(".service")]
     if unit:
         return unit
-    for key in ("SYSLOG_IDENTIFIER", "_COMM", "SYSLOG_IDENTIFIER"):
+    for key in ("SYSLOG_IDENTIFIER", "_COMM"):
         value = entry.get(key)
         if value:
             return parse_message(value)
@@ -129,10 +172,12 @@ def render(entry: dict, color: bool, width: int) -> str | None:
     stamp = entry_time(entry)
 
     if color:
-        level_color = PRIORITY_COLORS.get(priority, "")
+        role, bold = PRIORITY_ROLES.get(priority, ("fg", False))
+        level_color = _sgr(role, bold)
+        dim_color = _sgr("dim")
         level = f"{level_color}{PRIORITY_NAMES[priority].upper():<7}{RESET}"
-        source_text = f"{DIM}{source[:22]:<22}{RESET}"
-        stamp_text = f"{DIM}{stamp}{RESET}"
+        source_text = f"{dim_color}{source[:22]:<22}{RESET}"
+        stamp_text = f"{dim_color}{stamp}{RESET}"
     else:
         level = f"{PRIORITY_NAMES[priority].upper():<7}"
         source_text = f"{source[:22]:<22}"
@@ -165,7 +210,7 @@ def run(args) -> int:
             bufsize=1,
         )
     except FileNotFoundError:
-        print("angellog: journalctl nicht gefunden.", file=sys.stderr)
+        print("angellog: journalctl not found.", file=sys.stderr)
         return 1
 
     assert process.stdout is not None
@@ -213,44 +258,44 @@ def run(args) -> int:
         print(stderr.strip(), file=sys.stderr)
         return 1
     if shown == 0 and not args.json:
-        print(f"{DIM}Keine passenden Meldungen.{RESET}", file=sys.stderr)
+        print(f"{DIM}No matching messages.{RESET}", file=sys.stderr)
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="angellog",
-        description="AngelLog – farbiges Live-Logging für AngelOS!",
-        epilog="Beispiele: angellog -f  ·  angellog -p err -b  ·  angellog -u NetworkManager",
+        description="AngelLog - colored live logging for AngelOS!",
+        epilog="Examples: angellog -f  ·  angellog -p err -b  ·  angellog -u NetworkManager",
     )
-    parser.add_argument("-f", "--follow", action="store_true", help="live mitlesen")
+    parser.add_argument("-f", "--follow", action="store_true", help="follow live")
     parser.add_argument(
-        "-n", "--lines", type=int, default=30, help="Anzahl Zeilen (Standard: 30)"
+        "-n", "--lines", type=int, default=30, help="number of lines (default: 30)"
     )
     parser.add_argument(
         "-p",
         "--priority",
-        help="Mindestpriorität: emerg|alert|crit|err|warning|notice|info|debug oder 0-7",
+        help="minimum priority: emerg|alert|crit|err|warning|notice|info|debug or 0-7",
     )
-    parser.add_argument("-u", "--unit", action="append", help="Systemd-Unit filtern")
-    parser.add_argument("-b", "--boot", action="store_true", help="nur aktueller Boot")
-    parser.add_argument("-s", "--since", help="ab Zeitpunkt (journalctl-Syntax)")
-    parser.add_argument("--until", help="bis Zeitpunkt (journalctl-Syntax)")
+    parser.add_argument("-u", "--unit", action="append", help="filter by systemd unit")
+    parser.add_argument("-b", "--boot", action="store_true", help="current boot only")
+    parser.add_argument("-s", "--since", help="from time (journalctl syntax)")
+    parser.add_argument("--until", help="until time (journalctl syntax)")
     parser.add_argument(
         "--source",
         choices=["all", "kernel", "system"],
         default="all",
-        help="Kernel- oder Systemmeldungen",
+        help="kernel or system messages",
     )
-    parser.add_argument("-g", "--grep", help="Textsuche in der Meldung")
-    parser.add_argument("--json", action="store_true", help="Roh-JSON ausgeben")
-    parser.add_argument("--no-color", action="store_true", help="ohne Farben")
-    parser.add_argument("-v", "--verbose", action="store_true", help="journalctl-Aufruf zeigen")
+    parser.add_argument("-g", "--grep", help="text search in the message")
+    parser.add_argument("--json", action="store_true", help="output raw JSON")
+    parser.add_argument("--no-color", action="store_true", help="without colors")
+    parser.add_argument("-v", "--verbose", action="store_true", help="show the journalctl call")
     args = parser.parse_args()
 
     if args.priority and args.priority not in PRIORITY_NAMES:
         if args.priority not in PRIORITY_NAMES.values():
-            parser.error("unbekannte Priorität: %s" % args.priority)
+            parser.error("unknown priority: %s" % args.priority)
 
     return run(args)
 

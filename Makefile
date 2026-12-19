@@ -1,5 +1,5 @@
 # ============================================================================
-#  AngelOS! – Build-Einstieg
+#  AngelOS! - build entry
 # ============================================================================
 
 SHELL := /bin/bash
@@ -11,28 +11,24 @@ CFLAGS     ?= -O2 -std=c11 -Wall -Wextra -Wno-unused-parameter
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check check-patches assets media splash angelbootd kernel keys repo keyring iso iso-repo run clean
+.PHONY: help check-patches assets media splash angelbootd kernel kernel-source keys repo keyring iso iso-repo clean
 
 help:
-	@echo "AngelOS! 1.0 (Auriel) – Build-Ziele"
+	@echo "AngelOS! 1.0 (Auriel) - build targets"
 	@echo ""
-	@echo "  make check        Syntax- und Konsistenzprüfungen"
-	@echo "  make check-patches Kernel-Patches gegen Linux 7.3.5 prüfen"
-	@echo "  make assets       Banner importieren, Emblem/Wortmarke ausschneiden"
-	@echo "  make media        MP4-Hintergrund und Startsound erzeugen"
-	@echo "  make splash       Nur ein neues Boot-Banner importieren (SPLASH=<datei>)"
-	@echo "  make angelbootd   DRM-Overlay-Daemon kompilieren"
-	@echo "  make kernel       AngelOS! Kernel 1.0 (Fable) bauen"
-	@echo "  make keys         Repository-Signaturschlüssel erzeugen/exportieren"
-	@echo "  make repo         optionales Update-Repository bauen und signieren"
-	@echo "  make keyring      angelos-keyring-Paket bauen"
-	@echo "  make iso         Offline-Installer-ISO mit AngelOS! Kernel bauen"
-	@echo "  make iso-repo    Kernel + Basis-/Zusatzpakete in die ISO laden"
-	@echo "  make run         ISO in QEMU starten (UEFI)"
-	@echo "  make clean       Build-Artefakte entfernen"
-
-check:
-	./tools/check.sh
+	@echo "  make check-patches  check kernel patches offline against Linux 7.3.5"
+	@echo "  make assets       import banner, cut out emblem/wordmark"
+	@echo "  make media        create MP4 background and startup sound"
+	@echo "  make splash       import only a new boot banner (SPLASH=<file>)"
+	@echo "  make angelbootd   compile DRM overlay daemon"
+	@echo "  make kernel       build AngelOS! Kernel 1.0 (Fable)"
+	@echo "  make kernel-source assemble bundled kernel source archive"
+	@echo "  make keys         create/export repository signing key"
+	@echo "  make repo         build and sign optional update repository"
+	@echo "  make keyring      build angelos-keyring package"
+	@echo "  make iso         build offline installer ISO with AngelOS! kernel"
+	@echo "  make iso-repo    load kernel + base/extra packages into the ISO"
+	@echo "  make clean       remove build artifacts"
 
 check-patches:
 	./tools/check-patches.sh
@@ -45,7 +41,7 @@ media:
 
 splash:
 	@if [ -z "$(SPLASH)" ]; then \
-		echo "Aufruf: make splash SPLASH=branding/boot-splash.png"; \
+		echo "Usage: make splash SPLASH=branding/boot-splash.png"; \
 		exit 1; \
 	fi
 	python3 tools/splash-import.py "$(SPLASH)" --themes all
@@ -56,7 +52,10 @@ angelbootd:
 		-o build/angelbootd src/angelbootd/angelbootd.c \
 		$(shell $(PKG_CONFIG) --libs libdrm)
 
-kernel:
+kernel-source:
+	bash kernel/source/assemble.sh
+
+kernel: kernel-source
 	cd kernel && makepkg -sf --cleanbuild --noconfirm
 
 keys:
@@ -69,7 +68,7 @@ repo: kernel
 	cd profile/repo && repo-add angelos.db.tar.zst linux-angel-*.pkg.tar.zst
 	./tools/sign-repo.sh sign
 
-keyring: keys
+keyring:
 	mkdir -p profile/repo
 	cp keys/angelos-repo.asc keyring/
 	cd keyring && makepkg -sf --noconfirm
@@ -79,18 +78,15 @@ keyring: keys
 iso: assets media angelbootd iso-repo
 	./build.sh
 
-# Das Offline-Repository enthält den AngelOS! Kernel und den kompletten
-# Ziel-Paketbaum. Es wird nur beim ISO-Build benötigt; die Installation selbst
-# läuft ohne Netzwerk. Der Skript startet für pacman selbst per sudo neu.
+# The offline repository contains the AngelOS! kernel and the complete
+# target package tree. It is needed only for the ISO build; the installation
+# itself runs without network. The script re-runs itself with sudo for pacman.
 iso-repo: kernel
 	./tools/make-iso-repo.sh
 
-run:
-	./tools/run-iso.sh
-
 clean:
 	rm -rf build out work
-	rm -rf kernel/src kernel/pkg kernel/*.pkg.tar.zst
+	rm -rf kernel/src kernel/pkg kernel/*.pkg.tar.zst kernel/linux-*.tar.xz kernel/linux-*.tar.xz.tmp
 	rm -rf profile/repo profile/pacman.conf
 	rm -rf profile/airootfs/usr/share/angelos/repo
 	rm -f profile/airootfs/usr/local/bin/angelbootd

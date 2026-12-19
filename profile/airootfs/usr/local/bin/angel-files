@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# ============================================================================
+#  angel-files - AngelOS! file manager
+#  Starts Yazi in a kitty window with the glass window class "angel-files".
+#  Optional start directory: angel-files ~/Downloads (default: $HOME).
+#  When Yazi is missing, prints a clear message and falls back to bash + ls.
+# ============================================================================
+set -uo pipefail
+
+CLASS="angel-files"
+TITLE="AngelOS! Files"
+KITTY_BIN=${ANGEL_FILES_KITTY:-kitty}
+YAZI_BIN=${ANGEL_FILES_YAZI:-yazi}
+
+usage() {
+  printf 'Usage: angel-files [directory]\n\n'
+  printf 'Starts the Yazi file manager in kitty (window class %s).\n' "$CLASS"
+  printf 'Without a directory it starts in $HOME.\n'
+  printf 'Environment: ANGEL_FILES_KITTY, ANGEL_FILES_YAZI (binary overrides).\n'
+}
+
+fail() {
+  printf 'angel-files: %s\n' "$1" >&2
+  exit "${2:-2}"
+}
+
+case ${1:-} in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  --) shift ;;
+esac
+(($# <= 1)) || fail "too many arguments (expected one directory)"
+
+target=${1:-${HOME:-}}
+[[ -n $target ]] || fail "HOME is not set and no directory was given"
+case $target in
+  "~") target=${HOME:-~/} ;;
+  "~/"*) target="${HOME:-~}/${target#\~/}" ;;
+esac
+[[ -d $target ]] || fail "not a directory: $target"
+target=$(cd -- "$target" && pwd) || fail "cannot enter directory: $target"
+cd -- "$target" || fail "cannot enter directory: $target"
+
+# Terminal features for Yazi: kitty graphics and truecolor for image previews.
+export TERM="xterm-kitty"
+export COLORTERM="truecolor"
+export TERM_PROGRAM="kitty"
+
+if command -v "$YAZI_BIN" >/dev/null 2>&1; then
+  if command -v "$KITTY_BIN" >/dev/null 2>&1; then
+    exec "$KITTY_BIN" --class "$CLASS" --title "$TITLE" --directory "$target" \
+      -e "$YAZI_BIN" "$target"
+  fi
+  printf 'angel-files: kitty is not installed; starting yazi in this terminal.\n' >&2
+  exec "$YAZI_BIN" "$target"
+fi
+
+# Fallback without Yazi: clear message, plain listing, interactive bash.
+fallback_script='
+printf "angel-files: yazi is not installed. Install it with: sudo pacman -S yazi\n" >&2
+printf "angel-files: fallback to bash; showing a plain directory listing.\n" >&2
+ls -la -- "$1" 2>/dev/null || ls -la
+if [ -t 0 ] && [ -t 1 ]; then exec "${SHELL:-bash}" -i; fi
+'
+if command -v "$KITTY_BIN" >/dev/null 2>&1; then
+  exec "$KITTY_BIN" --class "$CLASS" --title "$TITLE" --directory "$target" \
+    -e bash --noprofile --norc -c "$fallback_script" angel-files "$target"
+fi
+exec bash --noprofile --norc -c "$fallback_script" angel-files "$target"

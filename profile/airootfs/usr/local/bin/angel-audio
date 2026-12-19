@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AngelOS!-Starter – lädt die gemeinsame TUI aus /usr/share/angelos/tui."""
+"""AngelOS! starter - loads the shared TUI from /usr/share/angelos/tui."""
 import os
 import sys
 

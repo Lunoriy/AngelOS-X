@@ -1,5 +1,5 @@
 [Unit]
-Description=AngelBoot-Phase: Hardware-Erkennung
+Description=AngelBoot phase: hardware detection
 DefaultDependencies=no
 After=systemd-udev-trigger.service
 Before=sysinit.target
@@ -7,7 +7,7 @@ Before=sysinit.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/bin/angelboot phase hardware "Hardware-Erkennung"
+ExecStart=/usr/local/bin/angelboot phase hardware "Hardware detection"
 
 [Install]
 WantedBy=sysinit.target

@@ -1,0 +1,120 @@
+/* AngelOS Glass – frosted, monochrome Firefox chrome (Mono color mode).
+ *
+ * Same layout as userChrome.css, but with the black-gray-white palette.
+ * Only the browser chrome (tabs, toolbar, sidebar) is transparent so the
+ * wallpaper and the Hyprland blur behind the window are visible. Websites,
+ * the content area, popups and fullscreen video stay opaque.
+ *
+ * Selected by `angel-firefox-theme install` when COLOR_MODE=mono.
+ */
+
+:root {
+  --angelos-chrome-fg: #f2f2f2;
+  --angelos-chrome-dim: #8c8c8c;
+  --angelos-chrome-line: rgba(255, 255, 255, 0.18);
+  --angelos-chrome-hover: rgba(255, 255, 255, 0.12);
+  --angelos-chrome-active: rgba(255, 255, 255, 0.20);
+  --angelos-chrome-tab: rgba(255, 255, 255, 0.16);
+  --angelos-field: rgba(20, 20, 20, 0.68);
+  --angelos-content: #000000;
+
+  --lwt-accent-color: transparent !important;
+  --lwt-text-color: var(--angelos-chrome-fg) !important;
+  --lwt-tab-text: var(--angelos-chrome-dim) !important;
+  --lwt-tab-line-color: transparent !important;
+  --lwt-selected-tab-background-color: var(--angelos-chrome-tab) !important;
+  --toolbar-bgcolor: transparent !important;
+  --toolbar-color: var(--angelos-chrome-fg) !important;
+  --toolbar-field-background-color: var(--angelos-field) !important;
+  --toolbar-field-focus-background-color: var(--angelos-field) !important;
+  --toolbar-field-border-color: var(--angelos-chrome-line) !important;
+  --toolbarbutton-hover-background: var(--angelos-chrome-hover) !important;
+  --toolbarbutton-active-background: var(--angelos-chrome-active) !important;
+  --tab-selected-bgcolor: var(--angelos-chrome-tab) !important;
+  --tab-selected-textcolor: #ffffff !important;
+  --urlbarView-background: rgba(20, 20, 20, 0.95) !important;
+  --urlbarView-separator-color: var(--angelos-chrome-line) !important;
+}
+
+#main-window,
+#browser,
+#navigator-toolbox,
+#titlebar,
+#TabsToolbar,
+#tabbrowser-tabs,
+#nav-bar,
+#PersonalToolbar,
+#sidebar-box,
+#sidebar-header,
+#sidebar,
+#sidebar-splitter {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+#navigator-toolbox {
+  border-bottom: 1px solid var(--angelos-chrome-line) !important;
+}
+
+.tabbrowser-tab {
+  color: var(--angelos-chrome-dim) !important;
+  border-radius: 6px !important;
+}
+.tabbrowser-tab[selected] {
+  color: #ffffff !important;
+  background-color: var(--angelos-chrome-tab) !important;
+}
+.tabbrowser-tab:hover {
+  background-color: var(--angelos-chrome-hover) !important;
+}
+.tab-background {
+  border: none !important;
+  box-shadow: none !important;
+}
+
+#urlbar-background,
+#searchbar {
+  background-color: var(--angelos-field) !important;
+  border: 1px solid var(--angelos-chrome-line) !important;
+  box-shadow: none !important;
+}
+#urlbar-background:focus-within {
+  background-color: rgba(20, 20, 20, 0.85) !important;
+}
+#urlbar,
+#searchbar {
+  color: #ffffff !important;
+}
+
+#sidebar-header {
+  color: var(--angelos-chrome-fg) !important;
+  border-bottom: 1px solid var(--angelos-chrome-line) !important;
+}
+#sidebar {
+  color: var(--angelos-chrome-fg) !important;
+}
+
+toolbarbutton,
+#PersonalToolbar toolbarbutton {
+  color: var(--angelos-chrome-fg) !important;
+}
+
+#tabbrowser-tabpanels,
+.browserContainer,
+#browser browser,
+#browser iframe,
+#content,
+browser[type="content-primary"] {
+  background-color: var(--angelos-content) !important;
+}
+
+:root[inFullscreen] #navigator-toolbox,
+:root[inDOMFullscreen] #navigator-toolbox {
+  background-color: var(--angelos-content) !important;
+}
+:root[inDOMFullscreen] #browser,
+:root[inDOMFullscreen] #tabbrowser-tabpanels {
+  background-color: #000000 !important;
+}

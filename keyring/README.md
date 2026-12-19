@@ -1,39 +1,55 @@
-# Signed packages
+# Repository signing and keyring
 
-> **Note:** The offline installer ISO reads its bundled repository with
-> `SigLevel = Optional TrustAll`, because it is generated directly from the
-> official Arch packages. The signing described here applies to the project's
-> own update channels.
+AngelOS! installs only its own `[angelos]` repository. The offline installer
+ISO reads its bundled repository with `SigLevel = Optional TrustAll`; that
+repository contains packages built from official Arch packages plus
+`linux-angel`, and is regenerated for each ISO. Update channels use the
+`Required DatabaseRequired` signature level for the package database and every
+package.
 
-AngelOS! signs packages and the repository database with its own Ed25519 key.
-The private key is **never** stored in the repository:
-`tools/sign-repo.sh init` creates it under `build/gnupg/` (gitignored).
+The public update signing key is committed as
+[`../keys/angelos-repo.asc`](../keys/angelos-repo.asc)
+(fingerprint `5258 EFEE BB65 1899 4D35 D1CB E8CE 93FB 87EB 4F43`). The private
+key is never committed; by default it lives in `build/gnupg/` (gitignored).
 
 ```bash
-make keys            # create key and export keys/angelos-repo.asc
-make repo            # build/sign kernel and update packages
-make keyring         # build the angelos-keyring package
-tools/sign-repo.sh verify
+make keys                           # create the key if needed and export it
+make repo                           # build linux-angel, add it to profile/repo, sign
+make keyring                        # build the angelos-keyring package
+tools/sign-repo.sh verify           # verify packages and angelos.db.tar.zst
+tools/sign-repo.sh backup [file]    # encrypted backup of build/gnupg
 ```
 
-Workflow:
+## Workflow
 
-1. `tools/sign-repo.sh init` — Ed25519 key without a passphrase (build server).
-2. `tools/sign-repo.sh export` — public key to `keys/`.
-3. `tools/sign-repo.sh sign` — `.sig` for each package plus a signed `angelos.db`.
-4. `keyring/` builds `angelos-keyring`; its install script imports and locally
-   signs the key (`pacman-key --add/--lsign-key`).
-5. `pacman.conf` uses `SigLevel = Required DatabaseOptional`; the channel file
-   can be tightened to `Required DatabaseRequired`.
+1. `tools/sign-repo.sh init` creates an Ed25519 key without a passphrase in
+   `GNUPGHOME` (`build/gnupg/` by default, gitignored).
+2. `tools/sign-repo.sh export` writes the public key to
+   `keys/angelos-repo.asc`. Only the public key belongs in the repository;
+   commit it when the key is rotated.
+3. `tools/sign-repo.sh sign` exports the key, writes a detached `.sig` for
+   every `*.pkg.tar.zst` in `profile/repo` (or `ANGELOS_REPO`) and signs
+   `angelos.db.tar.zst` with `repo-add --sign`.
+4. `keyring/PKGBUILD` builds `angelos-keyring` from `keys/angelos-repo.asc`.
+   Its install script adds the key to the pacman keyring and locally signs it.
+5. `angelos-install` copies `/usr/share/angelos/keys/angelos-repo.asc` into the
+   target and runs `pacman-key --add` and `pacman-key --lsign-key` when the file
+   exists. `build.sh` puts the key on the live ISO.
+6. `tools/sign-repo.sh backup [file]` stores an AES-256 encrypted tarball of
+   `GNUPGHOME` (default `build/backup/angelos-gnupg-<timestamp>.tar.gz.gpg`).
+   Keep it offline and restore it to `build/gnupg/` before signing again.
 
 On an installed system:
 
 ```bash
 sudo pacman-key --add /usr/share/pacman/keyrings/angelos-repo.asc
-sudo pacman-key --lsign-key <FINGERPRINT>
+sudo pacman-key --lsign-key 5258EFEEBB6518994D35D1CBE8CE93FB87EB4F43
 sudo pacman -Syu
 ```
 
-For a production build server, protect the key with a passphrase and set
-`GNUPGHOME` outside the repository. `keys/angelos-repo.asc` is the only public
-part and is included with the system.
+For a production release key, use a passphrase and set `ANGELOS_GNUPGHOME`
+(and `GNUPGHOME`) outside the repository. The update channels use the
+`Required DatabaseRequired` signature level in
+`/etc/angelos/channels/*.conf`; see
+[update-channels.md](../docs/update-channels.md) for channel configuration and
+publishing with `tools/publish-channel.sh`.

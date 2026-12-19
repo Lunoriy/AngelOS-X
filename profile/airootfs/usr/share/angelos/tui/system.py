@@ -1,10 +1,9 @@
-"""Systemzugriff für die AngelOS!-Terminal-Apps.
+"""System access for the AngelOS! terminal apps.
 
-Alle externen Werkzeuge werden mit LC_ALL=C aufgerufen, damit die Ausgabe
-unabhängig von der Systemsprache stabil parsebar bleibt. Schreibende
-NetworkManager-/BlueZ-Befehle laufen zuerst normal und werden nur bei einem
-Berechtigungsfehler über sudo wiederholt. Das sudo-Passwort wird ausschließlich
-über stdin übergeben und nie angezeigt oder protokolliert.
+All external tools run with LC_ALL=C so their output stays parseable
+regardless of the system language. Write NetworkManager/BlueZ commands run
+normally first and are repeated over sudo only on a permission error. The sudo
+password is passed only over stdin and is never shown or logged.
 """
 
 from __future__ import annotations
@@ -43,7 +42,7 @@ def have(program: str) -> bool:
 
 
 def run(args: list[str], timeout: float = 15, input_text: str | None = None) -> tuple[int, str, str]:
-    """Führt ein Kommando aus und liefert (returncode, stdout, stderr)."""
+    """Run a command and return (returncode, stdout, stderr)."""
     try:
         proc = subprocess.run(
             args,
@@ -55,7 +54,7 @@ def run(args: list[str], timeout: float = 15, input_text: str | None = None) -> 
         )
         return proc.returncode, proc.stdout or "", proc.stderr or ""
     except FileNotFoundError:
-        return 127, "", f"{args[0]}: nicht installiert"
+        return 127, "", f"{args[0]}: not installed"
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout or ""
         err = exc.stderr or ""
@@ -63,7 +62,7 @@ def run(args: list[str], timeout: float = 15, input_text: str | None = None) -> 
             out = out.decode("utf-8", "replace")
         if isinstance(err, bytes):
             err = err.decode("utf-8", "replace")
-        return 124, out, (err + "\nZeitüberschreitung").strip()
+        return 124, out, (err + "\nTimed out").strip()
     except OSError as exc:
         return 126, "", str(exc)
 
@@ -82,7 +81,7 @@ def angel_command() -> str:
 
 
 def split_colon(line: str) -> list[str]:
-    """Zerlegt nmcli -t-Ausgaben; \\: und \\\\ sind maskiert."""
+    """Split nmcli -t output; \\: and \\\\ are escaped."""
     parts: list[str] = []
     current: list[str] = []
     escaped = False
@@ -126,7 +125,7 @@ def write_setting(key: str, value: str) -> None:
     try:
         lines = USER_CONF.read_text(encoding="utf-8").splitlines()
     except OSError:
-        lines = ["# AngelOS! – Benutzereinstellungen"]
+        lines = ["# AngelOS! - user settings"]
     out: list[str] = []
     replaced = False
     for line in lines:
@@ -161,7 +160,7 @@ def backup(path: Path) -> Path | None:
 
 
 def install_preset_configs() -> list[str]:
-    """Kopiert fastfetch und btop aus /usr/share/angelos/preset nach ~/.config."""
+    """Copy fastfetch and btop from /usr/share/angelos/preset to ~/.config."""
     messages: list[str] = []
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     source = ANGEL_SHARE / "preset"
@@ -171,7 +170,7 @@ def install_preset_configs() -> list[str]:
     ]
     for src, dst in targets:
         if not src.exists():
-            messages.append(f"fehlt: {src}")
+            messages.append(f"missing: {src}")
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         backup(dst)
@@ -182,15 +181,15 @@ def install_preset_configs() -> list[str]:
                 shutil.copytree(src, dst)
             else:
                 shutil.copy2(src, dst)
-            messages.append(f"installiert: {dst}")
+            messages.append(f"installed: {dst}")
         except OSError as exc:
-            messages.append(f"Fehler {dst}: {exc}")
+            messages.append(f"Error {dst}: {exc}")
     if read_settings().get("PRESET_ICONS", "1") == "0":
         plain = source / "fastfetch" / "config-plain.jsonc"
         active = config_home / "fastfetch" / "config.jsonc"
         if plain.exists() and active.parent.is_dir():
             shutil.copy2(plain, active)
-            messages.append(f"fastfetch ohne Icons: {active}")
+            messages.append(f"fastfetch without icons: {active}")
     btop_conf = config_home / "btop" / "btop.conf"
     btop_conf.parent.mkdir(parents=True, exist_ok=True)
     if not btop_conf.exists():
@@ -198,7 +197,7 @@ def install_preset_configs() -> list[str]:
             'color_theme = "angelos"\ntheme_background = False\ntruecolor = True\n',
             encoding="utf-8",
         )
-        messages.append(f"angelegt: {btop_conf}")
+        messages.append(f"created: {btop_conf}")
     else:
         text = btop_conf.read_text(encoding="utf-8", errors="replace")
         original = text
@@ -212,12 +211,12 @@ def install_preset_configs() -> list[str]:
             text += "\ntheme_background = False"
         if text != original:
             btop_conf.write_text(text, encoding="utf-8")
-            messages.append(f"btop-Theme aktiv: {btop_conf}")
+            messages.append(f"btop theme active: {btop_conf}")
     return messages
 
 
 class Privileged:
-    """Führt Befehle aus und eskaliert nur bei Bedarf nach sudo."""
+    """Run commands and escalate to sudo only when needed."""
 
     def __init__(self, screen):
         self.screen = screen
@@ -240,14 +239,14 @@ class Privileged:
             return rc, out, err
 
         for attempt in range(3):
-            title = "sudo-Passwort" if attempt == 0 else "sudo-Passwort (falsch, erneut)"
+            title = "sudo password" if attempt == 0 else "sudo password (wrong, try again)"
             password = self.screen.prompt(
                 title,
                 secret=True,
-                hint=f"{args[0]} benötigt Administratorrechte",
+                hint=f"{args[0]} requires administrator rights",
             )
             if password is None:
-                return 1, "", "Abgebrochen"
+                return 1, "", "Cancelled"
             rc, out, err = run(["sudo", "-S", "--", *cmd], timeout=timeout,
                                input_text=password + "\n" + (input_text or ""))
             if rc == 0:
@@ -292,3 +291,14 @@ def read_release() -> dict[str, str]:
 def service_active(name: str) -> bool:
     rc, out, _ = run(["systemctl", "is-active", name], timeout=4)
     return rc == 0 and out.strip() == "active"
+
+
+def service_enabled(name: str) -> bool:
+    rc, out, _ = run(["systemctl", "is-enabled", name], timeout=4)
+    return rc == 0 and out.strip() in ("enabled", "enabled-runtime", "static")
+
+
+def last_error_line(out: str, err: str, fallback: str) -> str:
+    text = "\n".join(part for part in (err, out) if part and part.strip())
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else fallback

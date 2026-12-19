@@ -1,7 +1,6 @@
-# Installiertes AngelOS! – Pakete für das Zielsystem
-# (pacstrap; alle Pakete und Abhängigkeiten liegen im lokalen [angelos-local]-
-#  Repository auf der ISO. Der Installer benötigt kein bestehendes System und
-#  kein Netzwerk.)
+# AngelOS! 1.0 (Auriel) - package list for the installed target system
+# (pacstrap; all packages and dependencies are in the local [angelos-local]
+# repository on the ISO. The installer needs no existing system and no network.)
 
 base
 linux-angel
@@ -10,17 +9,21 @@ intel-ucode
 amd-ucode
 mkinitcpio
 
-# Werkzeuge und System
+# Tools and system
 sudo
 polkit
+arch-install-scripts
+gptfdisk
 networkmanager
 efibootmgr
 dosfstools
+exfatprogs
 e2fsprogs
 btrfs-progs
 cryptsetup
 libpwquality
 xdg-utils
+xdg-user-dirs
 curl
 procps-ng
 psmisc
@@ -28,11 +31,26 @@ pciutils
 usbutils
 lm_sensors
 iproute2
-jq
+# gpg: angel update signature checks and pacman-key; tzdata: time zone files
+gnupg
+tzdata
 git
 less
+man-db
 nano
 python
+tar
+zip
+unzip
+
+# Graphics stack: Mesa OpenGL/Vulkan, VA-API and Intel media runtime
+mesa
+vulkan-intel
+vulkan-radeon
+vulkan-nouveau
+libva-intel-driver
+intel-media-driver
+vpl-gpu-rt
 
 # AngelShell
 zsh
@@ -44,6 +62,25 @@ btop
 fastfetch
 eza
 
+# Yazi file manager (optional: the system works without it; angel-files
+# falls back to a plain bash listing) and preview/search helpers
+# fd and ripgrep are Yazi's file and content search helpers.
+yazi
+ffmpeg
+7zip
+poppler
+fd
+ripgrep
+wl-clipboard
+
+# Desktop capture and clipboard history (Hyprland/Wayland); libnotify
+# provides notify-send, the bar owns the org.freedesktop.Notifications daemon
+grim
+slurp
+wf-recorder
+cliphist
+libnotify
+
 # AngelTerminal UI
 hyprland
 hyprlock
@@ -51,28 +88,44 @@ xdg-desktop-portal-hyprland
 kitty
 hyprpaper
 mpv
+sound-theme-freedesktop
 
-# AngelVD – libVLC-Engine und Plugins
+# AngelVD - libVLC engine and plugins; AngelOS VLC (angel-vlc) uses the same
+# VLC packages together with the GTK 3 stack below.
+vlc
 libvlc
 vlc-plugins-base
 vlc-plugins-extra
 vlc-plugins-video-output
 vlc-plugin-pulse
 
-# Netzwerk, Bluetooth & Audio
+# AngelVD – glass UI (GTK 3 + PyGObject); python-vlc is not in the Arch repos
+# (the libVLC API is bound directly through ctypes).
+gtk3
+python-gobject
+python-cairo
+
+# AngelOS! Bar and Launcher (GTK 3 layer shell; brightness control for the bar)
+gtk-layer-shell
+brightnessctl
+
+# Network, Bluetooth and audio
 bluez
 bluez-utils
 pipewire
 pipewire-pulse
+pipewire-alsa
+pipewire-jack
 wireplumber
 alsa-utils
 alsa-ucm-conf
 sof-firmware
 
-# Portale für Desktop-Apps
+# Desktop portals
 xdg-desktop-portal
+xdg-desktop-portal-gtk
 
-# Schriften
+# Fonts
 ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji

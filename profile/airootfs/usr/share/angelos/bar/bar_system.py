@@ -1,0 +1,206 @@
+"""AngelOS! Bar - system probes and command execution.
+
+Every external call goes through a runner function and every file read through
+a reader function so tests can inject stubs (see tests/test_bar.py).
+"""
+
+from __future__ import annotations
+
+import glob
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import bar_model as model
+from bar_model import (
+    BatteryState, BluetoothState, BrightnessState, NetworkState, StatusState, VolumeState,
+)
+
+BASE_ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
+
+
+def default_runner(args: list[str], timeout: float = 3.0) -> tuple[int, str, str]:
+    """Run a command and return (returncode, stdout, stderr)."""
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=BASE_ENV)
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    except FileNotFoundError:
+        return 127, "", f"{args[0]}: not installed"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"{args[0]}: timeout"
+    except OSError as exc:
+        return 126, "", str(exc)
+
+
+def spawn_detached(args: list[str]) -> bool:
+    """Start a command in its own session without waiting for it."""
+    try:
+        subprocess.Popen(args, env=BASE_ENV, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         stdin=subprocess.DEVNULL)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def default_reader(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+class SystemProbe:
+    """Collects desktop status from NetworkManager, BlueZ, PipeWire and sysfs."""
+
+    def __init__(self, runner=default_runner, reader=default_reader,
+                 have=shutil.which, spawn=spawn_detached,
+                 lister=glob.glob,
+                 power_supply_glob: str = "/sys/class/power_supply/BAT*"):
+        self._run = runner
+        self._read = reader
+        self._have = have
+        self._spawn = spawn
+        self._glob = lister
+        self._power_supply_glob = power_supply_glob
+        self.last_error = ""
+
+    # --- commands ---------------------------------------------------------
+
+    def execute(self, args: list[str], timeout: float = 4.0) -> bool:
+        if not args:
+            return False
+        rc, _, err = self._run(args, timeout)
+        self.last_error = "" if rc == 0 else err.strip()
+        return rc == 0
+
+    def launch(self, args: list[str]) -> bool:
+        if not args:
+            return False
+        return bool(self._spawn(args))
+
+    # --- probes -----------------------------------------------------------
+
+    def probe_network(self) -> NetworkState:
+        if not self._have("nmcli"):
+            return NetworkState()
+        rc, out, _ = self._run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION",
+                                "device", "status"])
+        if rc != 0:
+            return NetworkState()
+        return model.parse_nmcli_devices(out)
+
+    def wifi_enabled(self) -> bool:
+        if not self._have("nmcli"):
+            return False
+        rc, out, _ = self._run(["nmcli", "radio", "wifi"])
+        return rc == 0 and model.parse_radio_state(out)
+
+    def bluetooth_enabled(self) -> bool:
+        rc, out, _ = self._run(["bluetoothctl", "show"])
+        return rc == 0 and model.parse_bluetooth_show(out)
+
+    def probe_bluetooth(self) -> BluetoothState:
+        if not self._have("bluetoothctl"):
+            return BluetoothState()
+        rc, out, _ = self._run(["bluetoothctl", "show"])
+        powered = rc == 0 and model.parse_bluetooth_show(out)
+        connected = ""
+        if powered:
+            rc2, out2, _ = self._run(["bluetoothctl", "devices", "Connected"])
+            if rc2 == 0:
+                connected = model.parse_bluetooth_connected(out2)
+        return BluetoothState(powered=powered, connected=connected)
+
+    def probe_volume(self) -> VolumeState:
+        if not self._have("wpctl"):
+            return VolumeState()
+        rc, out, _ = self._run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+        if rc != 0:
+            return VolumeState()
+        percent, muted = model.parse_wpctl_volume(out)
+        return VolumeState(percent=percent, muted=muted)
+
+    def battery_paths(self) -> list[str]:
+        return sorted(path for path in self._glob(self._power_supply_glob)
+                      if self._read(os.path.join(path, "type")).strip().lower() == "battery")
+
+    def probe_battery(self) -> BatteryState:
+        for base in self.battery_paths():
+            capacity = self._read(os.path.join(base, "capacity"))
+            status = self._read(os.path.join(base, "status"))
+            state = model.parse_battery(capacity, status)
+            if state.present:
+                return state
+        return BatteryState()
+
+    def probe_brightness(self) -> BrightnessState:
+        if not self._have("brightnessctl"):
+            return BrightnessState()
+        rc, out, _ = self._run(["brightnessctl", "-m"])
+        if rc != 0:
+            return BrightnessState()
+        return BrightnessState(percent=model.parse_brightnessctl(out))
+
+    def probe_status(self) -> StatusState:
+        return StatusState(
+            network=self.probe_network(),
+            bluetooth=self.probe_bluetooth(),
+            volume=self.probe_volume(),
+            battery=self.probe_battery(),
+            brightness=self.probe_brightness(),
+        )
+
+    def probe_info(self) -> dict[str, str]:
+        load1, load5, load15 = model.parse_loadavg(self._read("/proc/loadavg"))
+        _, total_kb, mem_pct = model.parse_meminfo(self._read("/proc/meminfo"))
+        uptime = model.parse_uptime(self._read("/proc/uptime"))
+        return {
+            "load": f"{load1:.2f}  {load5:.2f}  {load15:.2f}",
+            "memory": f"{mem_pct}% of {total_kb // 1024 // 1024} GiB" if total_kb else "--",
+            "uptime": model.format_uptime(uptime),
+        }
+
+    def workspaces(self) -> tuple[list[int], int]:
+        if not self._have("hyprctl"):
+            return [], 0
+        rc1, out1, _ = self._run(["hyprctl", "-j", "workspaces"])
+        rc2, out2, _ = self._run(["hyprctl", "-j", "activeworkspace"])
+        if rc1 != 0:
+            return [], 0
+        return model.parse_hypr_workspaces(out1, out2 if rc2 == 0 else "{}")
+
+
+def read_theme(env: dict[str, str] | None = None, themes_dir: str | Path = "/usr/share/angelos/themes"):
+    """Load settings and resolve the current bar palette."""
+    import bar_theme
+
+    settings = bar_theme.load_settings(env)
+    return bar_theme.resolve_theme(settings=settings, themes_dir=themes_dir, env=env)
+
+
+def set_color_mode(mode: str, env: dict[str, str] | None = None) -> bool:
+    """Persist COLOR_MODE in ~/.config/angelos/settings.conf."""
+    import bar_theme
+
+    path = bar_theme.settings_path(env)
+    value = bar_theme.normalize_mode(mode)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else [
+            "# AngelOS! user settings"]
+        out: list[str] = []
+        replaced = False
+        for line in lines:
+            if line.startswith("COLOR_MODE="):
+                out.append(f"COLOR_MODE={value}")
+                replaced = True
+            else:
+                out.append(line)
+        if not replaced:
+            out.append(f"COLOR_MODE={value}")
+        path.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+        return True
+    except OSError:
+        return False

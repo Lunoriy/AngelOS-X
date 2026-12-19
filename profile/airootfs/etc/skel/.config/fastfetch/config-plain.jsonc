@@ -1,31 +1,32 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-  // AngelOS – schwarz/weiß für transparenten Hintergrund/Video.
-  // Nur helle Graustufen (xterm 245–255), keine Hintergrundfarben.
+  // AngelOS – fastfetch preset: Color (Dawn), transparent background.
+  // Colors follow the terminal color mode; switch with `angel color set color|mono`.
+  // Icons need a Nerd Font in the terminal (see ../ICONS.md). Without: config-plain.jsonc.
   "logo": {
     "type": "file",
     "source": "~/.config/fastfetch/angelos.txt",
-    "color": { "1": "38;5;255" },
+    "color": { "1": "38;2;142;197;255" },
     "padding": { "top": 1, "left": 2, "right": 4 }
   },
   "display": {
     "separator": "  ",
     "color": {
-      "title": "1;38;5;255",
-      "keys": "1;38;5;255",
-      "separator": "38;5;248",
-      "output": "38;5;253"
+      "title": "1;38;2;142;197;255",
+      "keys": "1;38;2;142;197;255",
+      "separator": "38;2;138;147;168",
+      "output": "38;2;230;234;242"
     },
     "key": { "width": 9 }
   },
   "modules": [
     "title",
-    { "type": "custom", "format": "\u001b[38;5;248m────────────────────────────\u001b[0m" },
+    { "type": "custom", "format": "\u001b[38;2;42;48;64m────────────────────────────\u001b[0m" },
     { "type": "os", "key": "OS" },
     { "type": "host", "key": "Host" },
     { "type": "kernel", "key": "Kernel" },
     { "type": "uptime", "key": "Uptime" },
-    { "type": "packages", "key": "Pakete" },
+    { "type": "packages", "key": "Packages" },
     { "type": "shell", "key": "Shell" },
     { "type": "de", "key": "DE" },
     { "type": "wm", "key": "WM" },
@@ -38,12 +39,12 @@
     { "type": "disk", "key": "Disk", "folders": "/" },
     { "type": "display", "key": "Display" },
     { "type": "localip", "key": "IP" },
-    { "type": "battery", "key": "Akku" },
+    { "type": "battery", "key": "Battery" },
     { "type": "wallpaper", "key": "Wallpaper" },
     "break",
     {
       "type": "custom",
-      "format": "\u001b[38;5;244m███\u001b[38;5;246m███\u001b[38;5;248m███\u001b[38;5;250m███\u001b[38;5;252m███\u001b[38;5;254m███\u001b[38;5;255m███\u001b[0m"
+      "format": "\u001b[38;2;42;48;64m███\u001b[38;2;46;54;73m███\u001b[38;2;61;74;99m███\u001b[38;2;84;104;135m███\u001b[38;2;116;141;178m███\u001b[38;2;142;197;255m███\u001b[38;2;255;241;204m███\u001b[0m"
     }
   ]
 }

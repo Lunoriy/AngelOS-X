@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Erzeugt alle AngelOS!-Markenassets aus dem Boot-Banner.
+"""Create all AngelOS! brand assets from the boot banner.
 
-Das Banner liegt als `branding/boot-splash.png` im Repository. Daraus werden:
+The banner lives at `branding/boot-splash.png` in the repository. From it:
 
-  branding/angelos-logo.png        – ausgeschnittenes Emblem (RGBA, 1024²)
-  branding/angelos-wordmark.png    – ausgeschnittene Wortmarke (RGBA)
-  branding/boot-splash-preview.png – normalisiertes Banner (1200 px breit)
-  profile/.../splash/<theme>/banner.rgba  – Banner für angelbootd
-  profile/.../splash/<theme>/logo.rgba    – Emblem für angelbootd
+  branding/angelos-logo.png        - cut out emblem (RGBA, 1024^2)
+  branding/angelos-wordmark.png    - cut out wordmark (RGBA)
+  branding/boot-splash-preview.png - normalized banner (1200 px wide)
+  profile/.../splash/<theme>/banner.rgba  - banner for angelbootd
+  profile/.../splash/<theme>/logo.rgba    - emblem for angelbootd
 
-Es gibt keine separat gezeichneten Logos mehr: Banner, Emblem und Wortmarke
-kommen ausschließlich aus der vom Projekt vorgegebenen Bilddatei.
+There are no separately drawn logos: banner, emblem and wordmark come
+only from the image file provided by the project.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def load_splash_import():
     path = os.path.join(ROOT, "tools", "splash-import.py")
     spec = importlib.util.spec_from_file_location("splash_import", path)
     if spec is None or spec.loader is None:
-        raise SystemExit(f"Importmodul nicht ladbar: {path}")
+        raise SystemExit(f"Import module not loadable: {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -75,7 +75,7 @@ def crop(rgba: bytearray, width: int, box: tuple[int, int, int, int]) -> tuple[i
 
 def square_canvas(rgba: bytearray, width: int, height: int,
                   margin: float = 0.06) -> tuple[int, bytearray]:
-    """Setzt das Motiv mittig auf eine transparente quadratische Fläche."""
+    """Center the motif on a transparent square canvas."""
     side = int(round(max(width, height) * (1.0 + 2.0 * margin)))
     out = bytearray(side * side * 4)
     offset_x = (side - width) // 2
@@ -88,7 +88,7 @@ def square_canvas(rgba: bytearray, width: int, height: int,
 
 
 def content_runs(rgba: bytearray, width: int, height: int) -> list[tuple[int, int]]:
-    """Zusammenhängende x-Bereiche, in denen Pixel sichtbar sind."""
+    """Contiguous x ranges where pixels are visible."""
     occupied = []
     for x in range(width):
         column = 0
@@ -111,11 +111,11 @@ def content_runs(rgba: bytearray, width: int, height: int) -> list[tuple[int, in
 
 
 def split_banner(rgba: bytearray, width: int, height: int):
-    """Trennt Emblem und Wortmarke.
+    """Split emblem and wordmark.
 
-    Das Emblem ist der erste geschlossene Bereich. Dünne Trennstriche
-    (schmaler als 2 % der Bannerbreite) werden übersprungen, damit das Logo
-    keinen Strich am Rand enthält; die Wortmarke beginnt danach.
+    The emblem is the first contiguous area. Thin divider strokes
+    (narrower than 2 % of the banner width) are skipped so the logo
+    has no stroke at the edge; the wordmark starts after them.
     """
     runs = content_runs(rgba, width, height)
     if not runs:
@@ -134,7 +134,7 @@ def split_banner(rgba: bytearray, width: int, height: int):
 
 def write_assets(banner_rgba: bytearray, width: int, height: int,
                  splash_import) -> None:
-    import zlib  # noqa: F401 – wird für write_png in splash-import genutzt
+    import zlib  # noqa: F401 - used by write_png in splash-import
 
     target_width = min(BANNER_WIDTH, width)
     if width > target_width:
@@ -150,11 +150,11 @@ def write_assets(banner_rgba: bytearray, width: int, height: int,
         banner_w, banner_h, banner,
     )
 
-    # Emblem: linker Bereich, quadratisch mit Rand, 1024 × 1024.
+    # Emblem: left area, square with margin, 1024 x 1024.
     left_box, right_box = split_banner(banner_rgba, width, height)
     emblem_box = alpha_bbox(banner_rgba, width, height, 0, left_box[2])
     if emblem_box is None:
-        raise SystemExit("Im Banner wurde kein Emblem gefunden.")
+        raise SystemExit("No emblem found in the banner.")
 
     emblem_w, emblem_h, emblem = crop(banner_rgba, width, emblem_box)
     side, canvas = square_canvas(emblem, emblem_w, emblem_h)
@@ -165,7 +165,7 @@ def write_assets(banner_rgba: bytearray, width: int, height: int,
         LOGO_SIZE, LOGO_SIZE, logo,
     )
 
-    # Wortmarke: rechter Bereich ohne zusätzlichen Rand.
+    # Wordmark: right area without extra margin.
     word_box = alpha_bbox(banner_rgba, width, height, right_box[0], right_box[2])
     if word_box is not None:
         word_w, word_h, word = crop(banner_rgba, width, word_box)
@@ -183,22 +183,22 @@ def write_assets(banner_rgba: bytearray, width: int, height: int,
             os.path.join(SPLASH_ROOT, theme, "logo.rgba"),
             LOGO_SIZE, LOGO_SIZE, logo,
         )
-        print(f"  ✓ {theme}: banner.rgba {banner_w}×{banner_h}, logo.rgba {LOGO_SIZE}×{LOGO_SIZE}")
+        print(f"  ✓ {theme}: banner.rgba {banner_w}x{banner_h}, logo.rgba {LOGO_SIZE}x{LOGO_SIZE}")
 
-    # Alte, separat gezeichnete Logos entfernen (falls noch vorhanden).
+    # Remove old separately drawn logos (if still present).
     for theme in THEMES:
         for suffix in ("png", "svg"):
             stale = os.path.join(ROOT, "branding", f"angelos-logo-{theme}.{suffix}")
             if os.path.exists(stale):
                 os.unlink(stale)
-                print(f"  – entfernt: branding/angelos-logo-{theme}.{suffix}")
+                print(f"  - removed: branding/angelos-logo-{theme}.{suffix}")
 
 
 def main() -> int:
     if not os.path.isfile(BANNER):
         print(
-            "Banner fehlt: branding/boot-splash.png\n"
-            "Das Banner ist die einzige Quelle für Logo und Wortmarke.",
+            "Banner missing: branding/boot-splash.png\n"
+            "The banner is the only source for logo and wordmark.",
             file=sys.stderr,
         )
         return 1
@@ -207,17 +207,17 @@ def main() -> int:
     try:
         width, height, rgba = splash_import.read_image(BANNER)
     except splash_import.UnsupportedImage as exc:
-        print(f"Banner nicht lesbar: {exc}", file=sys.stderr)
+        print(f"Banner not readable: {exc}", file=sys.stderr)
         return 1
 
     if width < 2 or height < 2:
-        print("Banner ist leer.", file=sys.stderr)
+        print("Banner is empty.", file=sys.stderr)
         return 1
 
     write_assets(rgba, width, height, splash_import)
     print(
-        f"Branding aus branding/boot-splash.png erzeugt "
-        f"({width}×{height} Quelle, Emblem {LOGO_SIZE}²)."
+        f"Branding created from branding/boot-splash.png "
+        f"({width}x{height} source, emblem {LOGO_SIZE}^2)."
     )
     return 0
 

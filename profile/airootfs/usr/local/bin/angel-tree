@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""angel-tree – AngelOS directory tree.
+
+Flags: -a (hidden), -d (directories only), -L N (depth), -p mode, -u owner,
+-g group, -h size; flags combine (-pugh). Symlinks are not followed.
+Denied directories print "name/ [permission denied]" and are not descended.
+Totals count only displayed entries. ASCII branches if Unicode is unavailable.
+"""
+
+from __future__ import annotations
+
+import grp
+import os
+import pwd
+import stat
+import sys
+
+try:
+    from angel_colors import Style, supports_unicode
+except ImportError:  # pragma: no cover
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                    "..", "..", "share", "angelos", "shell"))
+    from angel_colors import Style, supports_unicode
+
+USAGE = """Usage: tree [OPTION]... [DIRECTORY]
+List directory contents as a tree.
+
+  -a        include hidden entries
+  -d        directories only
+  -L LEVEL  limit display depth to LEVEL
+  -p        show permissions (mode)
+  -u        show owner
+  -g        show group
+  -h        show human-readable size (where sizes are shown)
+  --        end of options
+"""
+
+
+def human_size(n: int) -> str:
+    if n < 1024:
+        return str(n)
+    units = ["K", "M", "G", "T", "P"]
+    v = float(n)
+    for u in units:
+        v /= 1024.0
+        if v < 1024.0 or u == units[-1]:
+            return f"{v:.1f}{u}"
+    return str(n)
+
+
+def owner_name(st: os.stat_result) -> str:
+    try:
+        return pwd.getpwuid(st.st_uid).pw_name
+    except (KeyError, OverflowError):
+        return str(st.st_uid)
+
+
+def group_name(st: os.stat_result) -> str:
+    try:
+        return grp.getgrgid(st.st_gid).gr_name
+    except (KeyError, OverflowError):
+        return str(st.st_gid)
+
+
+def can_read_dir(path: str, st: os.stat_result) -> bool:
+    """Directory read check with session credentials (r lists names, x enters)."""
+    if os.geteuid() == 0:
+        return True
+    if not (st.st_mode & stat.S_IROTH or st.st_mode & stat.S_IRGRP or st.st_mode & stat.S_IRUSR):
+        return False
+    return os.access(path, os.R_OK | os.X_OK)
+
+
+class Options:
+    def __init__(self):
+        self.show_hidden = False
+        self.dirs_only = False
+        self.max_depth = None
+        self.mode = False
+        self.owner = False
+        self.group = False
+        self.human = False
+
+
+def parse_args(argv: list[str]):
+    opts = Options()
+    operands: list[str] = []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            operands.extend(argv[i + 1:])
+            break
+        if arg == "--help":
+            print(USAGE, end="")
+            raise SystemExit(0)
+        if arg.startswith("--"):
+            sys.stderr.write(f"tree: unknown option '{arg}'\nTry 'tree --help' for more information.\n")
+            raise SystemExit(2)
+        if arg.startswith("-") and arg != "-":
+            j = 1
+            while j < len(arg):
+                ch = arg[j]
+                if ch == "a":
+                    opts.show_hidden = True
+                elif ch == "d":
+                    opts.dirs_only = True
+                elif ch == "p":
+                    opts.mode = True
+                elif ch == "u":
+                    opts.owner = True
+                elif ch == "g":
+                    opts.group = True
+                elif ch == "h":
+                    opts.human = True
+                elif ch == "L":
+                    rest = arg[j + 1:]
+                    if not rest:
+                        i += 1
+                        if i >= len(argv):
+                            sys.stderr.write("tree: option requires an argument -- 'L'\n")
+                            raise SystemExit(2)
+                        rest = argv[i]
+                    if not rest.isdigit() or int(rest) < 1:
+                        sys.stderr.write(f"tree: invalid depth '{rest}'\n")
+                        raise SystemExit(2)
+                    opts.max_depth = int(rest)
+                    j = len(arg)
+                    continue
+                else:
+                    sys.stderr.write(f"tree: unknown option -- '{ch}'\nTry 'tree --help' for more information.\n")
+                    raise SystemExit(2)
+                j += 1
+        else:
+            operands.append(arg)
+        i += 1
+    return opts, operands
+
+
+def info_prefix(st: os.stat_result, opts: Options) -> str:
+    parts = []
+    if opts.mode:
+        parts.append(stat.filemode(st.st_mode))
+    if opts.owner:
+        parts.append(owner_name(st))
+    if opts.group:
+        parts.append(group_name(st))
+    if opts.human:
+        parts.append("-" if stat.S_ISDIR(st.st_mode) else human_size(st.st_size))
+    if not parts:
+        return ""
+    return "[" + " ".join(parts) + "] "
+
+
+def main(argv: list[str]) -> int:
+    opts, operands = parse_args(argv)
+    target = operands[0] if operands else "."
+    if not os.path.lexists(target):
+        sys.stderr.write(f"tree: {target}: No such file or directory\n")
+        return 1
+    if not os.path.isdir(target):
+        sys.stderr.write(f"tree: {target}: Not a directory\n")
+        return 1
+
+    interactive = sys.stdout.isatty()
+    style = Style.create(tty=interactive)
+    uni = supports_unicode(stream=sys.stdout)
+    if uni:
+        branch, last_branch, pipe, blank = "├── ", "└── ", "│   ", "    "
+    else:
+        branch, last_branch, pipe, blank = "|-- ", "`-- ", "|   ", "    "
+
+    counts = {"dir": 0, "file": 0}
+    out = sys.stdout
+
+    def styled_name(name: str, st: os.stat_result, is_link: bool, is_dir: bool, denied: bool = False) -> str:
+        if not interactive:
+            return name
+        if denied:
+            role, bold = "err", True
+        elif is_dir:
+            role, bold = "sky", True
+        elif is_link:
+            role, bold = "halo", False
+        elif st.st_mode & 0o111:
+            role, bold = "ok", True
+        elif name.startswith("."):
+            role, bold = "dim", False
+        else:
+            role, bold = "fg", False
+        return style.paint(role, name, bold)
+
+    def walk(path: str, prefix: str, depth: int):
+        if opts.max_depth is not None and depth >= opts.max_depth:
+            return
+        try:
+            st_root = os.stat(path)
+        except OSError:
+            return
+        if not can_read_dir(path, st_root):
+            return
+        try:
+            with os.scandir(path) as it:
+                entries = list(it)
+        except PermissionError:
+            return
+        except OSError:
+            return
+        selected = []
+        for dent in entries:
+            if not opts.show_hidden and dent.name.startswith("."):
+                continue
+            try:
+                st = dent.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            is_link = stat.S_ISLNK(st.st_mode)
+            is_dir = stat.S_ISDIR(st.st_mode)
+            if opts.dirs_only and not is_dir:
+                continue
+            selected.append((dent, st, is_link, is_dir))
+        selected.sort(key=lambda t: (0 if t[3] else 1, t[0].name))
+
+        for idx, (dent, st, is_link, is_dir) in enumerate(selected):
+            is_last = idx == len(selected) - 1
+            connector = last_branch if is_last else branch
+            child_prefix = prefix + (blank if is_last else pipe)
+            suffix = "/" if is_dir else ""
+            label = dent.name + suffix
+            if is_dir:
+                counts["dir"] += 1
+            else:
+                counts["file"] += 1
+            denied = False
+            if is_dir and not can_read_dir(dent.path, st) and (
+                    opts.max_depth is None or depth + 1 < opts.max_depth):
+                denied = True
+            info = info_prefix(st, opts)
+            colored = styled_name(label, st, is_link, is_dir, denied)
+            if denied:
+                out.write(f"{prefix}{connector}{info}{colored} [permission denied]\n")
+                continue
+            out.write(f"{prefix}{connector}{info}{colored}\n")
+            if is_dir:
+                walk(dent.path, child_prefix, depth + 1)
+
+    out.write(".\n")
+    walk(target, "", 0)
+    out.write("\n")
+    d, f = counts["dir"], counts["file"]
+    out.write(f"{d} {'directory' if d == 1 else 'directories'}, {f} {'file' if f == 1 else 'files'}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        sys.exit(0)
+    except KeyboardInterrupt:
+        sys.exit(130)

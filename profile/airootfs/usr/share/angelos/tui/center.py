@@ -1,4 +1,4 @@
-"""Kontrollzentrum – Startpunkt für die fünf AngelOS-Terminal-Apps."""
+"""Control center - entry point for the five AngelOS terminal apps."""
 
 from __future__ import annotations
 
@@ -22,16 +22,16 @@ class AppEntry:
 
 
 APPS = [
-    AppEntry("Medienplayer", "media", "media",
-             "AngelPlayer · VLC-Umbau: Bibliothek, Playlist, Spulen, Lautstärke."),
+    AppEntry("Media Player", "media", "media",
+             "AngelPlayer · VLC rebuild: library, playlist, seeking, volume."),
     AppEntry("Bluetooth", "bt", "bt",
-             "BlueZ-Geräte suchen, koppeln, verbinden, vertrauen, Akkustand."),
-    AppEntry("Netzwerk", "net", "wifi",
-             "WLAN und LAN über NetworkManager; IP, Gateway und DNS."),
+             "Scan, pair, connect and trust BlueZ devices, battery level."),
+    AppEntry("Network", "net", "wifi",
+             "Wi-Fi and LAN through NetworkManager; IP, gateway and DNS."),
     AppEntry("Audio", "audio", "audio",
-             "PipeWire: Ausgabe, Eingabe und Streams regeln, Standard wählen."),
-    AppEntry("Einstellungen", "settings", "settings",
-             "Theme, Transparenz, Update-Kanal, Preset und System."),
+             "PipeWire: control outputs, inputs and streams, choose default."),
+    AppEntry("Settings", "settings", "settings",
+             "Theme, transparency, update channel, preset and system."),
 ]
 
 
@@ -51,10 +51,10 @@ class CenterApp:
         screen = self.screen
         screen.begin()
         screen.header(
-            "KONTROLLZENTRUM", "AngelOS! · Terminal-Apps",
+            "CONTROL CENTER", "AngelOS! · Terminal Apps",
             f"{self.release.get('ANGELOS_VERSION', '1.0')} {self.release.get('ANGELOS_CODENAME', 'Auriel')}",
         )
-        screen.put(2, 1, "Fünf Werkzeuge, ein Design: schwarz/weiß, transparent, ohne Maus.", "muted", screen.w - 2)
+        screen.put(2, 1, "Five tools, one design: black/white, transparent, no mouse.", "muted", screen.w - 2)
         body_y = 4
         body_height = max(6, screen.h - 7)
         if screen.w >= 86:
@@ -65,7 +65,7 @@ class CenterApp:
             list_height = max(6, body_height - 5)
             self.draw_list(body_y, 0, list_height, screen.w)
             self.draw_preview(body_y + list_height, 0, 5, screen.w)
-        hints = "↑↓ Auswahl · Enter Start · Tab Apps · ? · q"
+        hints = "↑↓ Select · Enter Launch · Tab Apps · ? · q"
         if self.status and time.time() < self.status_until:
             hints = self.status
         screen.footer(hints)
@@ -84,18 +84,18 @@ class CenterApp:
             selected = index == self.selected
             text = f"{'❯' if selected else ' '} {ui.icon(app.icon)}  {app.name}"
             screen.put(y + 1 + row, x + 2, ui.pad(text, width - 4), "reverse" if selected else "text", width - 4)
-        screen.put(y + height - 2, x + 2, "Tipp: angel <app> startet direkt", "dim", width - 4)
+        screen.put(y + height - 2, x + 2, "Tip: angel <app> starts the app directly", "dim", width - 4)
 
     def draw_preview(self, y: int, x: int, height: int, width: int):
         screen = self.screen
-        screen.panel(y, x, height, width, "Beschreibung")
+        screen.panel(y, x, height, width, "Description")
         app = APPS[self.selected]
         screen.put(y + 1, x + 2, f"{ui.icon(app.icon)} {app.name}", "strong", width - 4)
         desc_top = y + 2 if height < 7 else y + 3
         available = max(1, height - (desc_top - y) - 1)
         for index, line in enumerate(ui.wrap_text(app.description, width - 4)[:available]):
             screen.put(desc_top + index, x + 2, line, "text", width - 4)
-        screen.put(y + height - 2, x + 2, f"Befehl: angel {app.command}", "muted", width - 4)
+        screen.put(y + height - 2, x + 2, f"Command: angel {app.command}", "muted", width - 4)
 
     def launch(self):
         app = APPS[self.selected]
@@ -105,18 +105,18 @@ class CenterApp:
             subprocess.call(command)
         except OSError as exc:
             self.screen.resume()
-            self.screen.message("Start", f"{app.name} konnte nicht gestartet werden:\n{exc}", "error")
+            self.screen.message("Launch", f"Could not start {app.name}:\n{exc}", "error")
             return
         self.screen.resume()
-        self.notify(f"{app.name} beendet")
+        self.notify(f"{app.name} closed")
 
     def help(self):
         self.screen.message(
-            "Kontrollzentrum",
+            "Control Center",
             [
-                "↑↓ wählt eine App, Enter startet sie im aktuellen Terminal.",
-                "Nach dem Beenden kehrt das Kontrollzentrum zurück.",
-                "Direkt: angel media · angel bt · angel net · angel audio · angel settings.",
+                "↑↓ selects an app, Enter starts it in the current terminal.",
+                "When the app ends, the control center returns.",
+                "Direct: angel media · angel bt · angel net · angel audio · angel settings.",
             ],
         )
 
@@ -158,8 +158,8 @@ class CenterApp:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--help" in argv or "-h" in argv:
-        print("AngelOS! Kontrollzentrum")
-        print("Aufruf: angel center")
+        print("AngelOS! Control Center")
+        print("Usage: angel center")
         return 0
     try:
         curses.wrapper(lambda stdscr: CenterApp(ui.Screen(stdscr)).run())

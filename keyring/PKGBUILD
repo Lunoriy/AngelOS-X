@@ -1,13 +1,13 @@
-# Maintainer: AngelOS! Kernel Team <kernel@angelos.invalid>
-# Baut das Keyring-Paket aus dem öffentlichen Repository-Schlüssel.
-# Voraussetzung: ../tools/sign-repo.sh export
+# Maintainer: AngelOS! Kernel Team <kernel@angelos-os.org>
+# Builds the keyring package from the committed public repository key.
+# The key is copied from ../keys/angelos-repo.asc by `make keyring`.
 
 pkgname=angelos-keyring
-pkgver=2026.11.22
+pkgver=2026.12.19
 pkgrel=1
-pkgdesc='AngelOS! Repository-Signaturschlüssel'
+pkgdesc='AngelOS! repository signing key'
 arch=('any')
-url='https://angelos.invalid'
+url='https://github.com/Lunoriy/AngelOS-ArchISO'
 license=('MIT')
 depends=('gnupg')
 source=('angelos-repo.asc')

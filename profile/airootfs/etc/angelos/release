@@ -1,5 +1,5 @@
-# AngelOS! – Release-Identität des Live-Systems.
-# Wird von AngelShell, AngelBoot und `angel status` gelesen.
+# AngelOS! - release identity of the live system.
+# Read by AngelShell, AngelBoot and `angel status`.
 ANGELOS_NAME="AngelOS!"
 ANGELOS_VERSION="1.0"
 ANGELOS_CODENAME="Auriel"

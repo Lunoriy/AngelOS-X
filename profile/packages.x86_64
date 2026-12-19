@@ -1,5 +1,5 @@
-# AngelOS! 1.0 (Auriel) – Paketauswahl des Live-Systems
-# AngelOS! Kernel 1.0 (Fable), gebaut aus der Arch-Konfiguration
+# AngelOS! 1.0 (Auriel) - package list for the live system
+# AngelOS! Kernel 1.0 (Fable), built from the Arch configuration
 linux-angel
 linux-firmware
 intel-ucode
@@ -7,13 +7,11 @@ amd-ucode
 mkinitcpio
 mkinitcpio-archiso
 
-# Basis
+# Base system and recovery tools
 base
 systemd
 arch-install-scripts
 gptfdisk
-parted
-rsync
 gnupg
 archlinux-keyring
 libpwquality
@@ -23,7 +21,7 @@ sudo
 polkit
 e2fsprogs
 dosfstools
-squashfs-tools
+exfatprogs
 efibootmgr
 procps-ng
 psmisc
@@ -31,13 +29,27 @@ pciutils
 usbutils
 lm_sensors
 iproute2
-jq
+tzdata
 python
 git
 less
+man-db
 nano
 xdg-utils
+xdg-user-dirs
 curl
+tar
+zip
+unzip
+
+# Graphics stack: Mesa OpenGL/Vulkan, VA-API and Intel media runtime
+mesa
+vulkan-intel
+vulkan-radeon
+vulkan-nouveau
+libva-intel-driver
+intel-media-driver
+vpl-gpu-rt
 
 # AngelShell
 zsh
@@ -49,6 +61,25 @@ btop
 fastfetch
 eza
 
+# Yazi file manager (optional: the system works without it; angel-files
+# falls back to a plain bash listing) and preview/search helpers
+# fd and ripgrep are Yazi's file and content search helpers.
+yazi
+ffmpeg
+7zip
+poppler
+fd
+ripgrep
+wl-clipboard
+
+# Desktop capture and clipboard history (Hyprland/Wayland); libnotify
+# provides notify-send, the bar owns the org.freedesktop.Notifications daemon
+grim
+slurp
+wf-recorder
+cliphist
+libnotify
+
 # AngelTerminal UI
 hyprland
 hyprlock
@@ -56,29 +87,45 @@ xdg-desktop-portal-hyprland
 kitty
 hyprpaper
 mpv
+sound-theme-freedesktop
 
-# AngelVD – libVLC-Engine und Plugins
+# AngelVD - libVLC engine and plugins; AngelOS VLC (angel-vlc) uses the same
+# VLC packages together with the GTK 3 stack below.
+vlc
 libvlc
 vlc-plugins-base
 vlc-plugins-extra
 vlc-plugins-video-output
 vlc-plugin-pulse
 
-# Netzwerk, Bluetooth & Audio
+# AngelVD – glass UI (GTK 3 + PyGObject); python-vlc is not in the Arch repos
+# (the libVLC API is bound directly through ctypes).
+gtk3
+python-gobject
+python-cairo
+
+# AngelOS! Bar and Launcher (GTK 3 layer shell; brightness control for the bar)
+gtk-layer-shell
+brightnessctl
+
+# Network, Bluetooth and audio
 networkmanager
 bluez
 bluez-utils
 pipewire
 pipewire-pulse
+pipewire-alsa
+pipewire-jack
 wireplumber
 alsa-utils
 alsa-ucm-conf
 sof-firmware
 
-# Portale für Desktop-Apps
+# Desktop portals
 xdg-desktop-portal
+xdg-desktop-portal-gtk
 
-# Schriften
+# Fonts
 ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Angel Player
+GenericName=Media Player
+Comment=Transparent glass libVLC player (AngelVD GUI)
+Exec=angelvd %U
+Icon=media-playback-start
+Terminal=false
+Categories=AudioVideo;Audio;Video;Player;
+MimeType=video/mp4;video/webm;video/x-matroska;video/quicktime;video/x-msvideo;audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;
+Keywords=AngelVD;Angel Player;glass;video;audio;
+StartupNotify=true
+StartupWMClass=angelvd

@@ -1,0 +1,555 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# ============================================================================
+#  angelos-install – installer for AngelOS! on disk systems
+#
+#  UEFI, GPT, ESP + root (ext4/btrfs), optional LUKS2, systemd-boot.
+#  The installer runs only from the live system.
+# ============================================================================
+set -Eeuo pipefail
+
+readonly VERSION="1.0"
+# Live paths. The environment overrides exist for offline tests only; on the
+# live system the defaults apply.
+LOG="${ANGELOS_INSTALL_LOG:-/var/log/angelos-install.log}"
+TARGET="${ANGELOS_INSTALL_TARGET:-/mnt}"
+PACKAGE_LIST="${ANGELOS_INSTALL_PACKAGE_LIST:-/usr/share/angelos/install/packages}"
+EXTRA_CATALOG="${ANGELOS_INSTALL_EXTRA_CATALOG:-/usr/share/angelos/install/extra-packages.tsv}"
+EXTRA_PICKER="/usr/local/bin/angelos-extra-packages"
+MKINITCPIO_TEMPLATE="${ANGELOS_INSTALL_MKINITCPIO_TEMPLATE:-/usr/share/angelos/install/mkinitcpio.conf}"
+PACMAN_TEMPLATE="${ANGELOS_INSTALL_PACMAN_TEMPLATE:-/usr/share/angelos/install/pacman.conf}"
+PACMAN_LIVE="${ANGELOS_INSTALL_PACMAN_LIVE:-/usr/share/angelos/install/pacman-live.conf}"
+readonly LUKS_NAME="cryptangel"
+readonly -a DESIGN_PATHS=(
+  /etc/skel/.config/hypr/hyprland.lua
+  /etc/skel/.config/kitty/kitty.conf
+  /etc/skel/.config/fastfetch/config.jsonc
+  /usr/share/angelos/themes/preset/theme.conf
+  /usr/share/angelos/splash/dark-angel/banner.rgba
+)
+
+# Exit codes: 1 generic error, 2 usage/configuration, 3 prerequisite check,
+# 4 target disk rejected, 5 installation step failed.
+readonly E_USAGE=2 E_ENV=3 E_DISK=4 E_STEP=5
+
+DISK=""
+HOSTNAME="angelos"
+USERNAME="angel"
+USER_SET=0
+FILESYSTEM="ext4"
+TIMEZONE="Europe/Berlin"
+LOCALE="de_DE.UTF-8"
+KEYMAP="de"
+ENCRYPT=0
+DRY_RUN=0
+ASSUME_YES=0
+UNATTENDED=0
+BOOTLOADER="systemd-boot"
+CONFIG_FILE=""
+EXTRAS_MODE="auto"
+EXTRAS_RAW=""
+EXTRA_PACKAGES=()
+INTERACTIVE=0
+[[ -t 0 && -t 1 ]] && INTERACTIVE=1
+ANGEL_PASSWD_BIN="${ANGELOS_INSTALL_PASSWD_BIN:-/usr/local/bin/angel-passwd}"
+
+ESP=""
+ROOT_PART=""
+ROOT_DEV=""
+ROOT_UUID=""
+LUKS_UUID=""
+USER_PASS=""
+ROOT_PASS=""
+
+# Cleanup state: lets an error or signal unmount the target again.
+TARGET_MOUNTED=0
+ESP_MOUNTED=0
+LUKS_OPENED=0
+CLEANUP_DONE=0
+
+if [[ -t 1 ]]; then
+  C_ACCENT=$'\e[38;5;255m'
+  C_OK=$'\e[38;5;255m'
+  C_WARN=$'\e[38;5;250m'
+  C_ERR=$'\e[38;5;255m'
+  C_DIM=$'\e[38;5;245m'
+  C_RESET=$'\e[0m'
+else
+  C_ACCENT="" C_OK="" C_WARN="" C_ERR="" C_DIM="" C_RESET=""
+fi
+
+log() {
+  # Do not write before require_root (and in dry-run as a normal user).
+  [[ -w $LOG ]] || return 0
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"
+}
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n%s==>%s %s\n' "$C_ACCENT" "$C_RESET" "$*"; log "==> $*"; }
+warn() { printf '%s!%s %s\n' "$C_WARN" "$C_RESET" "$*" >&2; log "WARN: $*"; }
+
+cleanup_target() {
+  # Best effort: unmount the target again after a failed or interrupted run.
+  (( DRY_RUN )) && return 0
+  (( CLEANUP_DONE )) && return 0
+  CLEANUP_DONE=1
+  set +e
+  if (( ESP_MOUNTED )); then
+    umount "$TARGET/boot" 2>/dev/null || true
+    ESP_MOUNTED=0
+  fi
+  if (( TARGET_MOUNTED )); then
+    umount -R "$TARGET" 2>/dev/null || true
+    TARGET_MOUNTED=0
+  fi
+  if (( LUKS_OPENED )); then
+    cryptsetup close "$LUKS_NAME" 2>/dev/null || true
+    LUKS_OPENED=0
+  fi
+}
+
+_die() {
+  local code=$1
+  shift
+  printf '%s✗%s %s\n' "$C_ERR" "$C_RESET" "$*" >&2
+  log "ERROR: $*"
+  cleanup_target
+  exit "$code"
+}
+die() { _die "${DIE_CODE:-1}" "$@"; }
+die_usage() { _die "$E_USAGE" "$@"; }
+die_env() { _die "$E_ENV" "$@"; }
+die_disk() { _die "$E_DISK" "$@"; }
+die_step() { _die "$E_STEP" "$@"; }
+
+on_error() {
+  # Last safety net: report the failed command and exit status instead of a
+  # silent `set -e` abort, and release the target mounts.
+  local rc=$? line=${1:-?} cmd=${2:-?}
+  trap - ERR
+  printf '%s✗%s Unexpected failure at line %s (exit %s): %s\n' \
+    "$C_ERR" "$C_RESET" "$line" "$rc" "$cmd" >&2
+  log "ERROR: unexpected failure at line $line (exit $rc): $cmd"
+  cleanup_target
+  exit "$rc"
+}
+trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
+
+run() {
+  log "+ $*"
+  if (( DRY_RUN )); then
+    printf '%s  + %s%s\n' "$C_DIM" "$*" "$C_RESET"
+    return 0
+  fi
+  "$@"
+}
+
+bool_value() {
+  case ${1:-} in
+    1|yes|true|on) return 0 ;;
+    0|no|false|off) return 1 ;;
+    *) die_usage "Invalid boolean value: $1 (use 1/0, yes/no, true/false or on/off)." ;;
+  esac
+}
+
+load_config_file() {
+  local file=$1 line key value lineno=0
+  [[ -r $file ]] || die_usage "Configuration file is not readable: $file"
+  while IFS= read -r line || [[ -n $line ]]; do
+    lineno=$((lineno + 1))
+    line=${line%$'\r'}
+    [[ $line =~ ^[[:space:]]*($|#) ]] && continue
+    if [[ ! $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ ]]; then
+      die_usage "Invalid line $lineno in $file (expected KEY=VALUE)."
+    fi
+    key=${BASH_REMATCH[1]}
+    value=${BASH_REMATCH[2]}
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    if [[ ${#value} -ge 2 ]] &&
+      { [[ ${value:0:1} == '"' && ${value: -1} == '"' ]] ||
+        [[ ${value:0:1} == "'" && ${value: -1} == "'" ]]; }; then
+      value=${value:1:${#value}-2}
+    fi
+    case $key in
+      DISK) DISK=$value ;;
+      HOSTNAME) HOSTNAME=$value ;;
+      USER|USERNAME) USERNAME=$value; USER_SET=1 ;;
+      FILESYSTEM) FILESYSTEM=$value ;;
+      ENCRYPT)
+        bool_value "$value" && ENCRYPT=1 || ENCRYPT=0
+        ;;
+      TIMEZONE) TIMEZONE=$value ;;
+      LOCALE) LOCALE=$value ;;
+      KEYMAP) KEYMAP=$value ;;
+      EXTRAS)
+        if [[ -n $value ]]; then
+          EXTRAS_RAW+=" $value"
+          EXTRAS_MODE="explicit"
+        else
+          EXTRAS_MODE="off"
+          EXTRAS_RAW=""
+          EXTRA_PACKAGES=()
+        fi
+        ;;
+      NO_EXTRAS)
+        if bool_value "$value"; then
+          EXTRAS_MODE="off"
+          EXTRAS_RAW=""
+          EXTRA_PACKAGES=()
+        fi
+        ;;
+      PASSWORD|USER_PASSWORD) USER_PASS=$value ;;
+      ROOT_PASSWORD) ROOT_PASS=$value ;;
+      BOOTLOADER) BOOTLOADER=$value ;;
+      UNATTENDED)
+        bool_value "$value" && UNATTENDED=1 || UNATTENDED=0
+        ;;
+      *) die_usage "Unknown key '$key' in $file (line $lineno)." ;;
+    esac
+  done <"$file"
+}
+
+apply_environment() {
+  [[ -n ${ANGELOS_INSTALL_DISK:-} ]] && DISK=$ANGELOS_INSTALL_DISK
+  [[ -n ${ANGELOS_INSTALL_HOSTNAME:-} ]] && HOSTNAME=$ANGELOS_INSTALL_HOSTNAME
+  if [[ -n ${ANGELOS_INSTALL_USER:-} ]]; then
+    USERNAME=$ANGELOS_INSTALL_USER
+    USER_SET=1
+  fi
+  [[ -n ${ANGELOS_INSTALL_FILESYSTEM:-} ]] && FILESYSTEM=$ANGELOS_INSTALL_FILESYSTEM
+  if [[ -n ${ANGELOS_INSTALL_ENCRYPT:-} ]]; then
+    bool_value "$ANGELOS_INSTALL_ENCRYPT" && ENCRYPT=1 || ENCRYPT=0
+  fi
+  [[ -n ${ANGELOS_INSTALL_TIMEZONE:-} ]] && TIMEZONE=$ANGELOS_INSTALL_TIMEZONE
+  [[ -n ${ANGELOS_INSTALL_LOCALE:-} ]] && LOCALE=$ANGELOS_INSTALL_LOCALE
+  [[ -n ${ANGELOS_INSTALL_KEYMAP:-} ]] && KEYMAP=$ANGELOS_INSTALL_KEYMAP
+  if [[ -n ${ANGELOS_INSTALL_EXTRAS:-} ]]; then
+    EXTRAS_RAW+=" $ANGELOS_INSTALL_EXTRAS"
+    EXTRAS_MODE="explicit"
+  fi
+  [[ -n ${ANGELOS_INSTALL_PASSWORD:-} ]] && USER_PASS=$ANGELOS_INSTALL_PASSWORD
+  [[ -n ${ANGELOS_INSTALL_ROOT_PASSWORD:-} ]] && ROOT_PASS=$ANGELOS_INSTALL_ROOT_PASSWORD
+  [[ -n ${ANGELOS_INSTALL_BOOTLOADER:-} ]] && BOOTLOADER=$ANGELOS_INSTALL_BOOTLOADER
+  if [[ -n ${ANGELOS_INSTALL_UNATTENDED:-} ]]; then
+    bool_value "$ANGELOS_INSTALL_UNATTENDED" && UNATTENDED=1 || UNATTENDED=0
+  fi
+}
+
+find_config_file() {
+  local arg i
+  local -a args=("$@")
+  CONFIG_FILE=${ANGELOS_INSTALL_CONFIG:-}
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    arg=${args[i]}
+    case $arg in
+      --config)
+        CONFIG_FILE=${args[i + 1]:-}
+        i=$((i + 1))
+        ;;
+      --config=*) CONFIG_FILE=${arg#--config=} ;;
+    esac
+  done
+}
+
+parse_args() {
+  while (( $# > 0 )); do
+    case $1 in
+      --disk)
+        [[ $# -ge 2 ]] || die_usage "--disk requires a device path."
+        DISK=$2; shift 2
+        ;;
+      --hostname)
+        [[ $# -ge 2 ]] || die_usage "--hostname requires a name."
+        HOSTNAME=$2; shift 2
+        ;;
+      --user)
+        [[ $# -ge 2 ]] || die_usage "--user requires a user name."
+        USERNAME=$2; USER_SET=1; shift 2
+        ;;
+      --filesystem)
+        [[ $# -ge 2 ]] || die_usage "--filesystem requires a value."
+        FILESYSTEM=$2; shift 2
+        ;;
+      --encrypt) ENCRYPT=1; shift ;;
+      --timezone)
+        [[ $# -ge 2 ]] || die_usage "--timezone requires a value."
+        TIMEZONE=$2; shift 2
+        ;;
+      --locale)
+        [[ $# -ge 2 ]] || die_usage "--locale requires a value."
+        LOCALE=$2; shift 2
+        ;;
+      --keymap)
+        [[ $# -ge 2 ]] || die_usage "--keymap requires a value."
+        KEYMAP=$2; shift 2
+        ;;
+      --bootloader)
+        [[ $# -ge 2 ]] || die_usage "--bootloader requires a value."
+        BOOTLOADER=$2; shift 2
+        ;;
+      --extras)
+        [[ $# -ge 2 ]] || die_usage "--extras requires a package list (see --help)."
+        EXTRAS_RAW+=" ${2}"
+        EXTRAS_MODE="explicit"
+        shift 2
+        ;;
+      --no-extras) EXTRAS_MODE="off"; EXTRAS_RAW=""; EXTRA_PACKAGES=(); shift ;;
+      --unattended) UNATTENDED=1; ASSUME_YES=1; shift ;;
+      --config)
+        [[ $# -ge 2 ]] || die_usage "--config requires a file path."
+        CONFIG_FILE=$2; shift 2
+        ;;
+      --config=*) CONFIG_FILE=${1#--config=}; shift ;;
+      --yes) ASSUME_YES=1; shift ;;
+      --dry-run) DRY_RUN=1; shift ;;
+      --help|-h) usage; exit 0 ;;
+      *) die_usage "Unknown option: $1 (see --help)" ;;
+    esac
+  done
+}
+
+prepare_configuration() {
+  apply_environment
+  find_config_file "$@"
+  if [[ -n $CONFIG_FILE ]]; then
+    load_config_file "$CONFIG_FILE"
+  fi
+  parse_args "$@"
+  if (( UNATTENDED )); then
+    ASSUME_YES=1
+    INTERACTIVE=0
+  fi
+}
+
+validate_unattended() {
+  (( UNATTENDED )) || return 0
+  [[ -n $DISK ]] ||
+    die_usage "Unattended install requires a target disk (--disk, config DISK or ANGELOS_INSTALL_DISK)."
+  [[ $DISK == /dev/* ]] ||
+    die_usage "Target disk must be a device path under /dev (got '$DISK')."
+  [[ -n $USER_PASS ]] ||
+    die_usage "Unattended install requires a user password (config PASSWORD or ANGELOS_INSTALL_PASSWORD)."
+  [[ -n $ROOT_PASS ]] ||
+    die_usage "Unattended install requires a root password (config ROOT_PASSWORD or ANGELOS_INSTALL_ROOT_PASSWORD)."
+  (( ENCRYPT == 0 )) ||
+    die_usage "Unattended install does not support LUKS encryption (--encrypt needs an interactive passphrase)."
+}
+
+validate_password_policy() {
+  local user=$1 password=$2 label=$3
+  printf '%s\n' "$password" | "$ANGEL_PASSWD_BIN" --check --user "$user" ||
+    die_usage "${label} password does not meet the AngelOS! password policy."
+}
+
+require_root() {
+  (( EUID == 0 )) || die_env "The installer requires root rights (sudo angelos-install)."
+  mkdir -p "$(dirname "$LOG")" 2>/dev/null || die_env "Cannot create the log directory: $(dirname "$LOG")"
+  touch "$LOG" 2>/dev/null || die_env "Cannot write the installer log: $LOG"
+  [[ -w $LOG ]] || die_env "Cannot write the installer log: $LOG"
+}
+
+copy_live_assets() {
+  step "Copying AngelOS! configuration"
+  local path angelos_item live_pam target_pam pam_tmp
+  for path in \
+    /etc/angelos \
+    /etc/zsh \
+    /etc/skel \
+    /etc/security/pwquality.conf \
+    /etc/pacman.d/angelos-repo.conf \
+    /etc/vconsole.conf \
+    /etc/systemd/journald.conf.d/angelos.conf \
+    /etc/polkit-1/rules.d/50-angelos-network-bluetooth.rules \
+    /etc/systemd/system/angelos-boot-video.service \
+    /etc/systemd/system/angelbootd.service \
+    /etc/systemd/system/angelos-bootmode.service \
+    /etc/systemd/system/angelos-update-check.service \
+    /etc/systemd/system/angelos-update-check.timer \
+    /etc/systemd/system/angelos-phase-filesystem.service \
+    /etc/systemd/system/angelos-phase-hardware.service \
+    /etc/systemd/system/angelos-phase-services.service \
+    /usr/local/bin/angel \
+    /usr/local/bin/angelboot \
+    /usr/local/bin/angellog \
+    /usr/local/bin/angelbg \
+    /usr/local/bin/angel-session \
+    /usr/local/bin/angelbootd \
+    /usr/local/bin/angel-boot-video \
+    /usr/local/bin/angel-passwd \
+    /usr/local/bin/angelos-install \
+    /usr/local/bin/angelos-extra-packages \
+    /usr/local/bin/angel-vencord \
+    /usr/local/bin/angel-firefox-theme \
+    /usr/local/bin/angelVD \
+    /usr/local/bin/angelvd \
+    /usr/local/bin/angel-vlc \
+    /usr/local/bin/angel-media \
+    /usr/local/bin/angel-bt \
+    /usr/local/bin/angel-net \
+    /usr/local/bin/angel-audio \
+    /usr/local/bin/angel-settings \
+    /usr/local/bin/angel-center \
+    /usr/local/bin/angel-shot \
+    /usr/local/bin/angel-record \
+    /usr/local/bin/angel-clip \
+    /usr/local/bin/angel-ls \
+    /usr/local/bin/angel-tree \
+    /usr/local/bin/angel-wingline \
+    /usr/local/bin/angel-bar \
+    /usr/local/bin/angel-launcher \
+    /usr/local/bin/angel-files \
+    /usr/local/bin/mai \
+    /Wings/Mai \
+    /usr/share/applications/angel-vlc.desktop \
+    /usr/share/applications/angelvd.desktop \
+    /usr/share/applications/angelvd-tui.desktop \
+    /usr/share/doc/angelos; do
+    [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
+    run cp -a --parents "$path" "$TARGET" || die_step "Could not copy $path to the target (exit $?)."
+  done
+
+  # The offline repository is not copied to the target system; it is only
+  # read during installation by pacstrap.
+  for angelos_item in /usr/share/angelos/*; do
+    [[ -e $angelos_item ]] || continue
+    [[ ${angelos_item##*/} == repo ]] && continue
+    run cp -a --parents "$angelos_item" "$TARGET" ||
+      die_step "Could not copy $angelos_item to the target (exit $?)."
+  done
+  run rm -rf "$TARGET/usr/share/angelos/repo"
+
+  # Start the boot video before getty on tty1, like the live system. Copy only
+  # this drop-in; the live autologin.conf is removed further below and must
+  # not reach the target system.
+  if [[ -r /etc/systemd/system/getty@tty1.service.d/boot-video.conf ]]; then
+    run install -Dm644 /etc/systemd/system/getty@tty1.service.d/boot-video.conf \
+      "$TARGET/etc/systemd/system/getty@tty1.service.d/boot-video.conf" ||
+      die_step "Could not copy the boot-video getty drop-in (exit $?)."
+  fi
+  if [[ -e $TARGET/usr/local/bin/angel-boot-video ]]; then
+    run chmod 0755 "$TARGET/usr/local/bin/angel-boot-video" ||
+      die_step "Could not set the mode of angel-boot-video (exit $?)."
+  fi
+
+  # Keep the target's own PAM stack when it already configures pam_pwquality.
+  # Otherwise inject the quality check into the existing system-auth instead of
+  # replacing target-specific modules with the live system file.
+  live_pam=/etc/pam.d/system-auth
+  target_pam="$TARGET/etc/pam.d/system-auth"
+  if [[ -r $live_pam ]]; then
+    if [[ ! -e $target_pam ]]; then
+      run install -Dm644 "$live_pam" "$target_pam" ||
+        die_step "Could not install the PAM configuration (exit $?)."
+    elif cmp -s "$live_pam" "$target_pam"; then
+      say "  PAM system-auth: already matches the live system"
+    elif grep -q 'pam_pwquality\.so' "$target_pam"; then
+      say "  PAM system-auth: target already configures pam_pwquality, kept"
+    elif grep -qE '^[[:space:]]*password[[:space:]].*pam_unix\.so' "$target_pam"; then
+      pam_tmp=$(mktemp) || die_step "Could not create a temporary file for PAM."
+      awk '/^[[:space:]]*password[[:space:]].*pam_unix\.so/ && !done {
+             print "password   requisite                   pam_pwquality.so     retry=3"
+             done=1
+           }
+           { print }' "$target_pam" > "$pam_tmp" ||
+        die_step "Could not render the PAM configuration (exit $?)."
+      run install -m 644 "$pam_tmp" "$target_pam" ||
+        die_step "Could not update the PAM configuration (exit $?)."
+      rm -f "$pam_tmp"
+      say "  PAM system-auth: added pam_pwquality, target modules kept"
+    else
+      warn "Target PAM system-auth has no pam_unix password line; left unchanged"
+    fi
+  else
+    warn "Live PAM system-auth missing; password quality hook not installed"
+  fi
+
+  if (( DRY_RUN )); then
+    say "  + systemd-boot, user, passwords and entries will be configured"
+    return 0
+  fi
+
+  verify_copied_assets "$TARGET"
+
+  install -Dm440 /dev/stdin "$TARGET/etc/sudoers.d/90-angelos" <<'EOF' ||
+# Installed AngelOS!: members of the wheel group with password.
+%wheel ALL=(ALL:ALL) ALL
+# Network and Bluetooth helpers used by the TUI run without a password
+# prompt so the interface never blocks while managing connections.
+%wheel ALL=(root) NOPASSWD: /usr/bin/nmcli, /usr/bin/bluetoothctl
+%wheel ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now bluetooth.service, /usr/bin/systemctl start bluetooth.service, /usr/bin/systemctl enable bluetooth.service
+EOF
+  die_step "Could not write the sudoers drop-in (exit $?)."
+  verify_target_permissions "$TARGET"
+  printf '%s\n' "$USERNAME" >"$TARGET/etc/angelos/session-user" ||
+    die_step "Could not write /etc/angelos/session-user (exit $?)."
+  printf 'KEYMAP=%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf" ||
+    die_step "Could not write /etc/vconsole.conf (exit $?)."
+  install -Dm644 "$MKINITCPIO_TEMPLATE" "$TARGET/etc/mkinitcpio.conf" ||
+    die_step "Could not install the mkinitcpio configuration (exit $?)."
+  install -Dm644 "$PACMAN_TEMPLATE" "$TARGET/etc/pacman.conf" ||
+    die_step "Could not install the pacman configuration (exit $?)."
+  printf '%s\n' "$HOSTNAME" >"$TARGET/etc/hostname" ||
+    die_step "Could not write /etc/hostname (exit $?)."
+  cat >"$TARGET/etc/hosts" <<EOF || die_step "Could not write /etc/hosts (exit $?)."
+127.0.0.1   localhost
+::1         localhost
+127.0.1.1   ${HOSTNAME}.localdomain ${HOSTNAME}
+EOF
+  printf 'LANG=%s\n' "$LOCALE" >"$TARGET/etc/locale.conf" ||
+    die_step "Could not write /etc/locale.conf (exit $?)."
+  rm -f "$TARGET/etc/sudoers.d/angel"
+  if [[ -e "$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf" ]]; then
+    run rm -f "$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+    say "  Autologin removed from target; manual login on tty1 required."
+  else
+    say "  Autologin not enabled in target; manual login on tty1 required."
+  fi
+}
+
+# Functions for the interactive and system steps live next to this script and
+# are copied to the target system with /usr/share/angelos.
+INSTALL_LIB_DIR=${BASH_SOURCE[0]%/*}
+for _angelos_lib in angelos-install-helpers.sh angelos-install-steps.sh; do
+  if [[ ! -r $INSTALL_LIB_DIR/$_angelos_lib ]]; then
+    printf '✗ Installer library missing: %s/%s (ISO incomplete).\n' \
+      "$INSTALL_LIB_DIR" "$_angelos_lib" >&2
+    exit 3
+  fi
+  # shellcheck source=/dev/null
+  source "$INSTALL_LIB_DIR/$_angelos_lib"
+done
+unset _angelos_lib
+
+main() {
+  prepare_configuration "$@"
+  validate_unattended
+  parse_extras "$EXTRAS_RAW"
+  (( DRY_RUN )) || require_root
+  show_banner
+  step "AngelOS! $VERSION – installation to disk"
+  check_prerequisites
+  prompt_identity
+  prompt_passwords
+  choose_extras
+  choose_disk
+  partition_disk
+  prepare_crypto
+  make_filesystems
+  mount_target
+  refresh_package_databases
+  install_packages
+  copy_live_assets
+  verify_design
+  configure_system
+  configure_bootloader
+  create_user
+  create_layout
+  setup_vencord
+  enable_services
+  finish
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi

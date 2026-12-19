@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Zeigt alle AngelOS-Icons. Siehst du Kästchen/„?“ -> Nerd Font fehlt oder ist nicht aktiv.
+# Show all AngelOS icons. Boxes/"?" -> Nerd Font is missing or not active.
 echo
 echo "  Distros"
 printf '   \uf303  %s\n' 'nf-linux-archlinux'
@@ -21,7 +21,7 @@ printf '   \uf300  %s\n' 'nf-linux-alpine'
 printf '   \uf30d  %s\n' 'nf-linux-gentoo'
 printf '   \uf32e  %s\n' 'nf-linux-void'
 printf '   \uf31a  %s\n' 'nf-linux-tux'
-echo; echo "  Umgebung / UI"
+echo; echo "  Environment / UI"
 printf '   \uf07b  %-26s %s\n' 'nf-fa-folder' 'U+F07B'
 printf '   \uf015  %-26s %s\n' 'nf-fa-home' 'U+F015'
 printf '   \uf017  %-26s %s\n' 'nf-fa-clock_o' 'U+F017'
@@ -54,7 +54,7 @@ printf '   \uf240  %-26s %s\n' 'nf-fa-battery_full' 'U+F240'
 printf '   \uf03e  %-26s %s\n' 'nf-fa-picture_o' 'U+F03E'
 printf '   \uf085  %-26s %s\n' 'nf-fa-cogs' 'U+F085'
 printf '   \uf1b2  %-26s %s\n' 'nf-fa-cube' 'U+F1B2'
-echo; echo "  Sprachen / Projekt-Typen"
+echo; echo "  Languages / project types"
 printf '   \ue73c  %-26s %s\n' 'nf-dev-python' 'U+E73C'
 printf '   \ue718  %-26s %s\n' 'nf-dev-nodejs_small' 'U+E718'
 printf '   \ue74e  %-26s %s\n' 'nf-dev-javascript_badge' 'U+E74E'
@@ -78,7 +78,7 @@ printf '   \ue7ba  %-26s %s\n' 'nf-dev-react' 'U+E7BA'
 printf '   \ue73e  %-26s %s\n' 'nf-dev-markdown' 'U+E73E'
 printf '   \ue60b  %-26s %s\n' 'nf-seti-json' 'U+E60B'
 printf '   \ue7c5  %-26s %s\n' 'nf-dev-vim' 'U+E7C5'
-echo; echo "  Tools / DevOps / Datenbanken"
+echo; echo "  Tools / DevOps / databases"
 printf '   \ue702  %-26s %s\n' 'nf-dev-git' 'U+E702'
 printf '   \ue725  %-26s %s\n' 'nf-dev-git_branch' 'U+E725'
 printf '   \uf09b  %-26s %s\n' 'nf-fa-github' 'U+F09B'

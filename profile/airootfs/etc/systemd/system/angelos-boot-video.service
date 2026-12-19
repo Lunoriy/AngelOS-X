@@ -1,0 +1,20 @@
+[Unit]
+Description=AngelOS! Boot video (boot splash on DRM before tty1)
+DefaultDependencies=no
+After=systemd-udev-trigger.service angelbootd.service angelos-bootmode.service
+Before=sysinit.target getty@tty1.service
+Conflicts=angelbootd.service
+ConditionPathExists=/dev/dri
+ConditionPathExists=/etc/angelos/boot.conf
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/local/bin/angel-boot-video --selected
+ExecStart=/usr/local/bin/angel-boot-video play
+StandardInput=null
+StandardOutput=journal
+TimeoutStartSec=20
+SuccessExitStatus=0 3
+
+[Install]
+WantedBy=sysinit.target

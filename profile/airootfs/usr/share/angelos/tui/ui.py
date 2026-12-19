@@ -1,22 +1,72 @@
-"""Gemeinsame Terminal-Oberfläche für die AngelOS!-Apps.
+"""Shared terminal interface for the AngelOS! apps.
 
-Design: schwarz/weiß, helle Graustufen (xterm 245–255), keine eigenen
-Hintergrundfarben. Auf einem transparenten Terminal oder über dem Video
-bleibt der Hintergrund sichtbar. Nerd-Font-Icons sind optional und fallen
-automatisch auf Textkürzel zurück (ANGELOS_ICONS=0).
+Design: black/white, light grayscale (xterm 245-255), no custom background
+colors. The background stays visible in a transparent terminal or over video.
+Nerd Font icons are optional and fall back to text labels automatically
+(ANGELOS_ICONS=0).
 """
 
 from __future__ import annotations
 
 import curses
+import importlib.util
+import sys
 import locale
 import os
 import unicodedata
 
+
+# Mono fallback values (xterm 256-color indexes) when angel_colors.py is unavailable.
 GRAY_DIM = 245
 GRAY_MUTED = 248
 GRAY_TEXT = 252
 GRAY_STRONG = 255
+
+
+def _load_colors_module():
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.environ.get("ANGEL_COLORS_PY"),
+        "/usr/share/angelos/shell/angel_colors.py",
+        os.path.join(os.path.dirname(here), "shell", "angel_colors.py"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("angelos_colors", path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["angelos_colors"] = module
+            spec.loader.exec_module(module)
+            if hasattr(module, "Style") and hasattr(module, "ANSI256"):
+                return module
+        except Exception:
+            continue
+    return None
+
+
+def theme_roles():
+    """Return (mode, role -> 256-color index) for the active color mode."""
+    module = _load_colors_module()
+    if module is not None:
+        try:
+            style = module.Style.create(tty=True)
+            mode = style.mode
+            table = module.ANSI256[mode]
+            return mode, {
+                "strong": table["sky"],
+                "text": table["fg"],
+                "muted": table["dim"],
+                "dim": table["dim"],
+            }
+        except Exception:
+            pass
+    return "mono", {
+        "strong": GRAY_STRONG,
+        "text": GRAY_TEXT,
+        "muted": GRAY_MUTED,
+        "dim": GRAY_DIM,
+    }
 
 ICONS = {
     "logo": "\u2726",
@@ -70,7 +120,7 @@ ASCII = {
     "volume": "VOL",
     "mute": "MUTE",
     "bt": "BT",
-    "wifi": "WLAN",
+    "wifi": "WIFI",
     "lan": "LAN",
     "network": "NET",
     "audio": "AUDIO",
@@ -203,11 +253,12 @@ def bar(percent: float, width: int = 12) -> str:
 
 
 class Palette:
-    """Graustufen-Paare ohne Hintergrundfarbe (transparent)."""
+    """Mode-aware color pairs without a background colour (transparent)."""
 
     def __init__(self):
         self.enabled = curses.has_colors()
         self.use_256 = False
+        self.mode, self.roles = theme_roles()
         if self.enabled:
             try:
                 curses.use_default_colors()
@@ -216,7 +267,8 @@ class Palette:
                 self.use_256 = False
         self._pairs: dict[int, int] = {}
         if self.use_256:
-            for index, value in enumerate((GRAY_DIM, GRAY_MUTED, GRAY_TEXT, GRAY_STRONG), start=1):
+            indexes = list(dict.fromkeys(self.roles.values()))
+            for index, value in enumerate(indexes, start=1):
                 try:
                     curses.init_pair(index, value, -1)
                     self._pairs[value] = curses.color_pair(index)
@@ -224,14 +276,10 @@ class Palette:
                     pass
 
     def attr(self, name: str, extra: int = 0) -> int:
-        if name == "strong":
-            base = self._pairs.get(GRAY_STRONG, curses.A_BOLD)
-        elif name == "text":
-            base = self._pairs.get(GRAY_TEXT, 0)
-        elif name == "muted":
-            base = self._pairs.get(GRAY_MUTED, curses.A_DIM)
-        elif name == "dim":
-            base = self._pairs.get(GRAY_DIM, curses.A_DIM)
+        if name in self.roles:
+            base = self._pairs.get(self.roles[name], 0)
+            if name == "dim":
+                base |= curses.A_DIM
         elif name == "reverse":
             base = curses.A_REVERSE | curses.A_BOLD
         elif name == "bold":
@@ -257,7 +305,7 @@ class Screen:
         self.body_top = 2
         self.body_bottom = max(3, self.h - 2)
 
-    # -- Grundzeichen -----------------------------------------------------
+    # -- Basic drawing ----------------------------------------------------
     def resize(self):
         self.h, self.w = self.stdscr.getmaxyx()
         self.body_top = 2
@@ -305,7 +353,7 @@ class Screen:
             self.put(y + row, x, "\u2502", "dim")
             self.put(y + row, x + width - 1, "\u2502", "dim")
 
-    # -- Rahmen -----------------------------------------------------------
+    # -- Frame ------------------------------------------------------------
     def header(self, title: str, subtitle: str = "", status: str = ""):
         self.resize()
         left = f"{icon('logo')} {title}"
@@ -365,7 +413,7 @@ class Screen:
         except curses.error:
             pass
 
-    # -- Dialoge ----------------------------------------------------------
+    # -- Dialogs ----------------------------------------------------------
     def _modal_rect(self, want_h: int, want_w: int) -> tuple[int, int, int, int]:
         height = max(4, min(self.h - 2, want_h))
         width = max(30, min(self.w - 2, want_w))
@@ -386,7 +434,7 @@ class Screen:
         self.put(y + 1, x + 2, f"{glyph} {title}", "strong", width - 4)
         for index, line in enumerate(lines[: height - 4]):
             self.put(y + 2 + index, x + 2, line, "text", width - 4)
-        self.put(y + height - 2, x + 2, "Enter / Esc schließen", "dim", width - 4)
+        self.put(y + height - 2, x + 2, "Enter / Esc to close", "dim", width - 4)
         self.end()
         if wait:
             while True:
@@ -394,7 +442,7 @@ class Screen:
                 if ch in (10, 13, 27, curses.KEY_ENTER, ord("q"), ord(" ")):
                     break
 
-    def confirm(self, question: str, danger: bool = False, yes: str = "Ja", no: str = "Nein") -> bool:
+    def confirm(self, question: str, danger: bool = False, yes: str = "Yes", no: str = "No") -> bool:
         width = max(40, min(self.w - 6, 74))
         lines = wrap_text(question, width - 4)
         height = len(lines) + 6
@@ -402,7 +450,7 @@ class Screen:
         selected = 0 if not danger else 1
         while True:
             self.panel(y, x, height, width, "")
-            self.put(y + 1, x + 2, f"{icon('warn')} Bestätigung", "strong", width - 4)
+            self.put(y + 1, x + 2, f"{icon('warn')} Confirmation", "strong", width - 4)
             for index, line in enumerate(lines):
                 self.put(y + 2 + index, x + 2, line, "text", width - 4)
             buttons = [f"[ {yes} ]", f"[ {no} ]"]
@@ -412,7 +460,7 @@ class Screen:
                 attr = "reverse" if index == selected else "muted"
                 self.put(by, bx, button, attr)
                 bx += text_width(button) + 2
-            self.put(y + height - 2, x + 2, "\u2190\u2192 wählen · Enter bestätigen · Esc abbrechen", "dim", width - 4)
+            self.put(y + height - 2, x + 2, "\u2190\u2192 choose · Enter confirm · Esc cancel", "dim", width - 4)
             self.end()
             ch = self.getch()
             if ch in (curses.KEY_LEFT, curses.KEY_RIGHT, ord("h"), ord("l"), ord("\t")):
@@ -449,10 +497,10 @@ class Screen:
                 shown = "\u2022" * len(value) if secret else "".join(value)
                 shown = shown[-field_width:]
                 if not shown:
-                    self.put(y + 3, x + 3, hint or "Eingabe …", "dim", field_width)
+                    self.put(y + 3, x + 3, hint or "Input ...", "dim", field_width)
                 else:
                     self.put(y + 3, x + 3, shown, "text", field_width)
-                self.put(y + height - 2, x + 3, "Enter übernehmen · Esc abbrechen", "dim", width - 6)
+                self.put(y + height - 2, x + 3, "Enter apply · Esc cancel", "dim", width - 6)
                 cursor_x = x + 3 + min(text_width("".join(value[-field_width:]) if not secret else "\u2022" * len(value[-field_width:])), field_width - 1)
                 try:
                     self.stdscr.move(y + 3, cursor_x)
@@ -516,7 +564,7 @@ class Screen:
 
     def choose(self, title: str, items: list[str], current: int = 0, descriptions: list[str] | None = None) -> int | None:
         if not items:
-            self.message(title, "Keine Einträge vorhanden.", "warn")
+            self.message(title, "No entries available.", "warn")
             return None
         selected = max(0, min(current, len(items) - 1))
         offset = 0
@@ -542,7 +590,7 @@ class Screen:
                 if descriptions and index < len(descriptions) and descriptions[index]:
                     self.put(y + 2 + row, x + 2 + 2 + text_width(items[index]) + 2,
                             clip(descriptions[index], max(0, width - 8 - text_width(items[index]))), "dim")
-            self.put(y + height - 2, x + 2, "\u2191\u2193 wählen · Enter übernehmen · Esc abbrechen", "dim", width - 4)
+            self.put(y + height - 2, x + 2, "\u2191\u2193 choose · Enter apply · Esc cancel", "dim", width - 4)
             self.end()
             ch = self.getch()
             if ch == -1:

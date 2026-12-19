@@ -1,0 +1,50 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  // AngelOS – fastfetch preset: Mono (black-gray-white), transparent background.
+  // Colors follow the terminal color mode; switch with `angel color set color|mono`.
+  // Icons need a Nerd Font in the terminal (see ../ICONS.md). Without: config-plain.jsonc.
+  "logo": {
+    "type": "file",
+    "source": "~/.config/fastfetch/angelos.txt",
+    "color": { "1": "38;2;255;255;255" },
+    "padding": { "top": 1, "left": 2, "right": 4 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": {
+      "title": "1;38;2;255;255;255",
+      "keys": "1;38;2;255;255;255",
+      "separator": "38;2;140;140;140",
+      "output": "38;2;242;242;242"
+    },
+    "key": { "width": 9 }
+  },
+  "modules": [
+    "title",
+    { "type": "custom", "format": "\u001b[38;2;46;46;46m────────────────────────────\u001b[0m" },
+    { "type": "os", "key": "OS" },
+    { "type": "host", "key": "Host" },
+    { "type": "kernel", "key": "Kernel" },
+    { "type": "uptime", "key": "Uptime" },
+    { "type": "packages", "key": "Packages" },
+    { "type": "shell", "key": "Shell" },
+    { "type": "de", "key": "DE" },
+    { "type": "wm", "key": "WM" },
+    { "type": "terminal", "key": "Terminal" },
+    { "type": "terminalfont", "key": "Font" },
+    { "type": "cpu", "key": "CPU" },
+    { "type": "gpu", "key": "GPU" },
+    { "type": "memory", "key": "RAM" },
+    { "type": "swap", "key": "Swap" },
+    { "type": "disk", "key": "Disk", "folders": "/" },
+    { "type": "display", "key": "Display" },
+    { "type": "localip", "key": "IP" },
+    { "type": "battery", "key": "Battery" },
+    { "type": "wallpaper", "key": "Wallpaper" },
+    "break",
+    {
+      "type": "custom",
+      "format": "\u001b[38;2;46;46;46m███\u001b[38;2;74;74;74m███\u001b[38;2;100;100;100m███\u001b[38;2;130;130;130m███\u001b[38;2;170;170;170m███\u001b[38;2;210;210;210m███\u001b[38;2;255;255;255m███\u001b[0m"
+    }
+  ]
+}

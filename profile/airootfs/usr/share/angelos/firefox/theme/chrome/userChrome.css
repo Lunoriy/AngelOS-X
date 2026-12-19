@@ -1,0 +1,128 @@
+/* AngelOS Glass – frosted, monochrome Firefox chrome.
+ *
+ * Only the browser chrome (tabs, toolbar, sidebar) is transparent so the
+ * wallpaper and the Hyprland blur behind the window are visible. Websites,
+ * the content area, popups and fullscreen video stay opaque. The whole
+ * window is never made translucent here.
+ *
+ * Remove this file or run `angel-firefox-theme remove` to restore Firefox.
+ */
+
+:root {
+  --angelos-chrome-fg: #e6eaf2;
+  --angelos-chrome-dim: #9aa3b5;
+  --angelos-chrome-line: rgba(255, 255, 255, 0.14);
+  --angelos-chrome-hover: rgba(255, 255, 255, 0.10);
+  --angelos-chrome-active: rgba(255, 255, 255, 0.18);
+  --angelos-chrome-tab: rgba(255, 255, 255, 0.14);
+  --angelos-field: rgba(16, 20, 30, 0.62);
+  --angelos-content: #0b0e14;
+
+  /* Override the theme variables Firefox paints the toolbar with. */
+  --lwt-accent-color: transparent !important;
+  --lwt-text-color: var(--angelos-chrome-fg) !important;
+  --lwt-tab-text: var(--angelos-chrome-dim) !important;
+  --lwt-tab-line-color: transparent !important;
+  --lwt-selected-tab-background-color: var(--angelos-chrome-tab) !important;
+  --toolbar-bgcolor: transparent !important;
+  --toolbar-color: var(--angelos-chrome-fg) !important;
+  --toolbar-field-background-color: var(--angelos-field) !important;
+  --toolbar-field-focus-background-color: var(--angelos-field) !important;
+  --toolbar-field-border-color: var(--angelos-chrome-line) !important;
+  --toolbarbutton-hover-background: var(--angelos-chrome-hover) !important;
+  --toolbarbutton-active-background: var(--angelos-chrome-active) !important;
+  --tab-selected-bgcolor: var(--angelos-chrome-tab) !important;
+  --tab-selected-textcolor: #ffffff !important;
+  --urlbarView-background: rgba(16, 20, 30, 0.94) !important;
+  --urlbarView-separator-color: var(--angelos-chrome-line) !important;
+}
+
+/* Transparent chrome regions: tabs, toolbar, bookmarks bar, sidebar. */
+#main-window,
+#browser,
+#navigator-toolbox,
+#titlebar,
+#TabsToolbar,
+#tabbrowser-tabs,
+#nav-bar,
+#PersonalToolbar,
+#sidebar-box,
+#sidebar-header,
+#sidebar,
+#sidebar-splitter {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+#navigator-toolbox {
+  border-bottom: 1px solid var(--angelos-chrome-line) !important;
+}
+
+/* Monochrome tabs. */
+.tabbrowser-tab {
+  color: var(--angelos-chrome-dim) !important;
+  border-radius: 6px !important;
+}
+.tabbrowser-tab[selected] {
+  color: #ffffff !important;
+  background-color: var(--angelos-chrome-tab) !important;
+}
+.tabbrowser-tab:hover {
+  background-color: var(--angelos-chrome-hover) !important;
+}
+.tab-background {
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Address and search fields: darker glass, sharp text. */
+#urlbar-background,
+#searchbar {
+  background-color: var(--angelos-field) !important;
+  border: 1px solid var(--angelos-chrome-line) !important;
+  box-shadow: none !important;
+}
+#urlbar-background:focus-within {
+  background-color: rgba(16, 20, 30, 0.82) !important;
+}
+#urlbar,
+#searchbar {
+  color: #ffffff !important;
+}
+
+/* Sidebar text and header. */
+#sidebar-header {
+  color: var(--angelos-chrome-fg) !important;
+  border-bottom: 1px solid var(--angelos-chrome-line) !important;
+}
+#sidebar {
+  color: var(--angelos-chrome-fg) !important;
+}
+
+/* Bookmark and toolbar buttons. */
+toolbarbutton,
+#PersonalToolbar toolbarbutton {
+  color: var(--angelos-chrome-fg) !important;
+}
+
+/* Website content stays solid; videos and pages paint their own background. */
+#tabbrowser-tabpanels,
+.browserContainer,
+#browser browser,
+#browser iframe,
+#content,
+browser[type="content-primary"] {
+  background-color: var(--angelos-content) !important;
+}
+
+/* Fullscreen video and page stay opaque. */
+:root[inFullscreen] #navigator-toolbox,
+:root[inDOMFullscreen] #navigator-toolbox {
+  background-color: var(--angelos-content) !important;
+}
+:root[inDOMFullscreen] #browser,
+:root[inDOMFullscreen] #tabbrowser-tabpanels {
+  background-color: #000000 !important;
+}

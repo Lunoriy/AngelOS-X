@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AngelOS! – legt den Live-Benutzer `angel` an (idempotent).
+# AngelOS! - creates the live user `angel` (idempotent).
 set -euo pipefail
 
 if id angel >/dev/null 2>&1; then
@@ -9,9 +9,20 @@ fi
 useradd --create-home --groups wheel --shell /bin/zsh angel
 passwd --delete angel >/dev/null
 
+# Add the user to optional network/Bluetooth groups when the system provides them.
+for group in networkmanager bluetooth; do
+  if getent group "$group" >/dev/null 2>&1; then
+    usermod -aG "$group" angel
+  fi
+done
+
 if [[ -d /etc/skel ]]; then
   cp -aT /etc/skel /home/angel
 fi
 chown -R angel:angel /home/angel
 
-echo "AngelOS!: Benutzer 'angel' angelegt."
+if [[ -x /usr/local/bin/angel-firefox-theme ]]; then
+  /usr/local/bin/angel-firefox-theme install --user angel >/dev/null 2>&1 || true
+fi
+
+echo "AngelOS!: created user 'angel'."

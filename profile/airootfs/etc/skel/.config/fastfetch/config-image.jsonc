@@ -1,10 +1,10 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-  // AngelOS – schwarz/weiß für transparenten Hintergrund/Video.
-  // Nur helle Graustufen (xterm 245–255), keine Hintergrundfarben.
-  // Icons brauchen eine Nerd Font im Terminal (siehe ../ICONS.md). Ohne: config-plain.jsonc.
+  // AngelOS – fastfetch preset: Color (Dawn), transparent background.
+  // Colors follow the terminal color mode; switch with `angel color set color|mono`.
+  // Icons need a Nerd Font in the terminal (see ../ICONS.md). Without: config-plain.jsonc.
   "logo": {
-    // kitty-direct: Kitty/Ghostty/WezTerm · sixel: foot/xterm · chafa: Fallback
+    // kitty-direct: Kitty/Ghostty/WezTerm · sixel: foot/xterm · chafa: fallback
     "type": "kitty-direct",
     "source": "~/.config/fastfetch/angelos.png",
     "width": 28,
@@ -14,21 +14,21 @@
   "display": {
     "separator": "  ",
     "color": {
-      "title": "1;38;5;255",
-      "keys": "1;38;5;255",
-      "separator": "38;5;248",
-      "output": "38;5;253"
+      "title": "1;38;2;142;197;255",
+      "keys": "1;38;2;142;197;255",
+      "separator": "38;2;138;147;168",
+      "output": "38;2;230;234;242"
     },
     "key": { "width": 12 }
   },
   "modules": [
     "title",
-    { "type": "custom", "format": "\u001b[38;5;248m────────────────────────────\u001b[0m" },
+    { "type": "custom", "format": "\u001b[38;2;42;48;64m────────────────────────────\u001b[0m" },
     { "type": "os", "key": "\uf31a OS" },
     { "type": "host", "key": "\uf108 Host" },
     { "type": "kernel", "key": "\uf085 Kernel" },
     { "type": "uptime", "key": "\uf017 Uptime" },
-    { "type": "packages", "key": "\uf1b2 Pakete" },
+    { "type": "packages", "key": "\uf1b2 Packages" },
     { "type": "shell", "key": "\uf120 Shell" },
     { "type": "de", "key": "\uf009 DE" },
     { "type": "wm", "key": "\uf2d0 WM" },
@@ -41,12 +41,12 @@
     { "type": "disk", "key": "\uf0a0 Disk", "folders": "/" },
     { "type": "display", "key": "\uf26c Display" },
     { "type": "localip", "key": "\uf0ac IP" },
-    { "type": "battery", "key": "\uf240 Akku" },
+    { "type": "battery", "key": "\uf240 Battery" },
     { "type": "wallpaper", "key": "\uf03e Wallpaper" },
     "break",
     {
       "type": "custom",
-      "format": "\u001b[38;5;244m███\u001b[38;5;246m███\u001b[38;5;248m███\u001b[38;5;250m███\u001b[38;5;252m███\u001b[38;5;254m███\u001b[38;5;255m███\u001b[0m"
+      "format": "\u001b[38;2;42;48;64m███\u001b[38;2;46;54;73m███\u001b[38;2;61;74;99m███\u001b[38;2;84;104;135m███\u001b[38;2;116;141;178m███\u001b[38;2;142;197;255m███\u001b[38;2;255;241;204m███\u001b[0m"
     }
   ]
 }

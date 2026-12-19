@@ -1,8 +1,9 @@
-"""Netzwerk-Manager im AngelOS-Preset-Design.
+"""Network manager in the AngelOS preset design.
 
-NetworkManager über nmcli: WLAN suchen und verbinden, LAN-Schnittstellen
-steuern, gespeicherte Verbindungen verwalten und Adressen/Gateway/DNS anzeigen.
-Schreibende Aktionen eskalieren nur bei fehlender Berechtigung nach sudo.
+NetworkManager via nmcli: scan and join Wi-Fi networks, control Ethernet
+interfaces, manage saved connections and show addresses, gateway and DNS.
+Write actions escalate only when permissions are missing. Wi-Fi passwords are
+never passed on the command line: nmcli reads them from stdin via --ask.
 """
 
 from __future__ import annotations
@@ -76,8 +77,8 @@ def parse_wifi(text: str) -> list[Wifi]:
             strength = int(signal)
         except ValueError:
             strength = 0
-        if not ssid:
-            ssid = "(versteckt)"
+        if not ssid.strip():
+            ssid = "(hidden)"
         active = in_use.strip() == "*"
         current = found.get(ssid)
         if current is None or active or strength > current.signal:
@@ -107,6 +108,12 @@ def parse_detail(text: str) -> dict[str, list[str]]:
     return values
 
 
+def last_error(out: str, err: str, fallback: str) -> str:
+    text = "\n".join(part for part in (err, out) if part and part.strip())
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else fallback
+
+
 class NetworkApp:
     def __init__(self, screen: ui.Screen):
         self.screen = screen
@@ -115,8 +122,8 @@ class NetworkApp:
         self.devices: list[NetDevice] = []
         self.wifi: list[Wifi] = []
         self.saved: list[SavedConnection] = []
-        self.wifi_radio = "unbekannt"
-        self.connectivity = "unbekannt"
+        self.wifi_radio = "unknown"
+        self.connectivity = "unknown"
         self.selected = 0
         self.offset = 0
         self.error = ""
@@ -131,7 +138,7 @@ class NetworkApp:
         self.status = text
         self.status_until = time.time() + seconds
 
-    # -- Daten ------------------------------------------------------------
+    # -- Data -------------------------------------------------------------
     def wifi_device(self) -> NetDevice | None:
         return next((device for device in self.devices if device.is_wifi), None)
 
@@ -154,18 +161,19 @@ class NetworkApp:
 
     def refresh(self, keep_selection: bool = True):
         if not have("nmcli"):
-            self.error = "nmcli fehlt. Installiere networkmanager."
+            self.error = "nmcli is missing. Install networkmanager."
             return
         old = self.selected
         rc, radio, _ = run(["nmcli", "radio", "wifi"], timeout=4)
-        self.wifi_radio = radio.strip() or "unbekannt"
+        self.wifi_radio = radio.strip() or "unknown"
         rc, connectivity, _ = run(["nmcli", "networking", "connectivity"], timeout=4)
-        self.connectivity = connectivity.strip() or "unbekannt"
+        self.connectivity = connectivity.strip() or "unknown"
         rc, out, err = run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"], timeout=6)
         if rc == 0:
             self.devices = parse_device_status(out)
+            self.error = ""
         else:
-            self.error = (err or out).strip()
+            self.error = last_error(out, err, "Could not read network devices")
         rc, out, _ = run(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE", "connection", "show"], timeout=6)
         if rc == 0:
             self.saved = parse_connections(out)
@@ -197,95 +205,95 @@ class NetworkApp:
         self.detail = parse_detail(out) if rc == 0 else {}
         self.detail_device = device.name
 
-    # -- Aktionen ---------------------------------------------------------
+    # -- Actions ----------------------------------------------------------
     def connect_wifi(self, wifi: Wifi | None = None, hidden: bool = False, ssid: str | None = None, password: str | None = None):
         wifi = wifi or self.current_wifi()
         if ssid is None and wifi is not None:
             ssid = wifi.ssid
         if not ssid:
-            self.notify("Keine SSID gewählt")
+            self.notify("No SSID selected")
             return
         saved = self.saved_for(ssid)
         if saved and not hidden and password is None:
-            rc, out, err = self.priv.run(["nmcli", "connection", "up", saved.name], timeout=35)
-            self.notify(f"Verbunden mit {ssid}" if rc == 0 else (err or out or "Verbindung fehlgeschlagen"), 8)
+            rc, out, err = self.priv.run(["nmcli", "connection", "up", saved.uuid], timeout=35)
+            self.notify(f"Connected to {ssid}" if rc == 0 else last_error(out, err, "Connection failed"), 8)
             self.refresh()
             return
         if password is None and wifi is not None and wifi.security not in ("--", ""):
-            password = self.screen.prompt(f"WLAN-Passwort für {ssid}", secret=True)
+            password = self.screen.prompt(f"Wi-Fi password for {ssid}", secret=True)
             if password is None:
                 return
+        # --ask reads secrets from stdin. Never put the password in argv.
         args = ["nmcli", "--ask", "device", "wifi", "connect", ssid]
         if hidden:
             args += ["hidden", "yes"]
-        rc, out, err = self.priv.run(args, timeout=40,
-                                      input_text=(password + "\n") if password else None)
-        if rc != 0 and password is not None:
-            fallback = ["nmcli", "device", "wifi", "connect", ssid, "password", password]
-            if hidden:
-                fallback += ["hidden", "yes"]
-            rc2, out2, err2 = self.priv.run(fallback, timeout=40)
-            if rc2 == 0:
-                rc, out, err = rc2, out2, err2
-        self.notify(f"Verbunden mit {ssid}" if rc == 0 else (err or out or "Verbindung fehlgeschlagen").strip().splitlines()[-1], 8)
+        input_text = (password + "\n") if password is not None and password != "" else None
+        rc, out, err = self.priv.run(args, timeout=40, input_text=input_text)
+        if rc == 0:
+            self.notify(f"Connected to {ssid}", 8)
+        else:
+            self.notify(last_error(out, err, "Connection failed"), 8)
         self.refresh()
 
     def disconnect(self):
         device = self.current_device()
         if not device:
-            self.notify("Kein Gerät gewählt")
+            self.notify("No device selected")
             return
         rc, out, err = self.priv.run(["nmcli", "device", "disconnect", device.name], timeout=20)
-        self.notify("Getrennt" if rc == 0 else (err or out or "Trennen fehlgeschlagen"), 6)
+        self.notify("Disconnected" if rc == 0 else last_error(out, err, "Disconnect failed"), 6)
         self.refresh()
 
     def toggle_wifi(self):
         target = "off" if self.wifi_radio == "enabled" else "on"
         rc, out, err = self.priv.run(["nmcli", "radio", "wifi", target], timeout=15)
-        self.notify(f"WLAN {target}" if rc == 0 else (err or out or "Fehler"), 6)
+        self.notify(f"Wi-Fi {target}" if rc == 0 else last_error(out, err, "Could not change Wi-Fi radio"), 6)
         self.refresh()
 
     def rescan(self):
+        if self.wifi_radio != "enabled":
+            self.notify("Wi-Fi is off. Press w to turn it on.")
+            return
         rc, out, err = self.priv.run(["nmcli", "device", "wifi", "rescan"], timeout=20)
         if rc == 0:
-            self.notify("WLAN-Suche gestartet")
+            self.notify("Wi-Fi scan started")
         else:
-            self.notify((err or out or "Suche fehlgeschlagen"), 6)
+            self.notify(last_error(out, err, "Scan failed"), 6)
         self.refresh()
 
     def saved_menu(self):
         if not self.saved:
-            self.notify("Keine gespeicherten Verbindungen")
+            self.notify("No saved connections")
             return
         names = [f"{connection.name}  ({connection.kind})" for connection in self.saved]
-        index = self.screen.choose("Gespeicherte Verbindungen", names)
+        index = self.screen.choose("Saved connections", names)
         if index is None:
             return
         connection = self.saved[index]
-        rc, out, err = self.priv.run(["nmcli", "connection", "up", connection.name], timeout=35)
-        self.notify(f"{connection.name} aktiviert" if rc == 0 else (err or out or "Fehler"), 8)
+        rc, out, err = self.priv.run(["nmcli", "connection", "up", connection.uuid], timeout=35)
+        self.notify(f"{connection.name} activated" if rc == 0 else last_error(out, err, "Could not activate connection"), 8)
         self.refresh()
 
     def forget(self):
         wifi = self.current_wifi() if self.tab == "wlan" else None
         connection = self.saved_for(wifi.ssid) if wifi else None
         if not connection and self.tab == "wlan":
-            self.notify("Keine gespeicherte Verbindung für dieses Netz")
+            self.notify("No saved connection for this network")
             return
         if not connection:
-            self.notify("Nur im WLAN-Reiter verfügbar")
+            self.notify("Only available on the Wi-Fi tab")
             return
-        if not self.screen.confirm(f"Gespeicherte Verbindung „{connection.name}“ löschen?", danger=True):
+        if not self.screen.confirm(f"Delete saved connection `{connection.name}`?", danger=True):
             return
         rc, out, err = self.priv.run(["nmcli", "connection", "delete", connection.uuid], timeout=20)
-        self.notify("Verbindung gelöscht" if rc == 0 else (err or out or "Löschen fehlgeschlagen"), 6)
+        self.notify("Connection deleted" if rc == 0 else last_error(out, err, "Delete failed"), 6)
         self.refresh()
 
     def hidden_network(self):
-        ssid = self.screen.prompt("SSID des versteckten Netzes", hint="Name des WLANs")
+        ssid = self.screen.prompt("SSID of the hidden network", hint="Wi-Fi network name")
         if not ssid:
             return
-        password = self.screen.prompt(f"WLAN-Passwort für {ssid}", secret=True)
+        password = self.screen.prompt(f"Wi-Fi password for {ssid}", secret=True)
         if password is None:
             return
         self.connect_wifi(hidden=True, ssid=ssid, password=password)
@@ -293,14 +301,14 @@ class NetworkApp:
     def show_details(self):
         device = self.current_device()
         if not device:
-            self.screen.message("Details", "Kein Gerät gewählt.", "warn")
+            self.screen.message("Details", "No device selected.", "warn")
             return
         self.load_detail()
         values = self.detail
         lines = [
-            f"Gerät: {device.name} ({device.kind})",
-            f"Status: {device.state}",
-            f"Verbindung: {device.connection or '–'}",
+            f"Device: {device.name} ({device.kind})",
+            f"State: {device.state}",
+            f"Connection: {device.connection or '-'}",
         ]
         for key, title in (
             ("IP4.ADDRESS", "IPv4"),
@@ -312,27 +320,27 @@ class NetworkApp:
                 lines.append(f"{title}: {', '.join(values[key])}")
         if "GENERAL.HWADDR" in values:
             lines.append(f"MAC: {values['GENERAL.HWADDR'][0]}")
-        self.screen.message(f"Netzwerk · {device.name}", lines)
+        self.screen.message(f"Network · {device.name}", lines)
 
     def help(self):
         self.screen.message(
-            "Netzwerk – Hilfe",
+            "Network - Help",
             [
-                "1 WLAN, 2 LAN, 3 Details; Tab wechselt die Reiter.",
-                "Enter verbindet das gewählte Netz/Gerät, d trennt die Verbindung.",
-                "s zeigt gespeicherte Verbindungen, f löscht die gewählte.",
-                "w schaltet WLAN ein/aus, r startet eine neue WLAN-Suche.",
-                "h verbindet ein verstecktes WLAN (SSID und Passwort werden abgefragt).",
-                "R liest alles neu ein. Der Status oben zeigt Konnektivität und Funkstatus.",
+                "1 Wi-Fi, 2 LAN, 3 Details; Tab switches tabs.",
+                "Enter connects the selected network/device, d disconnects.",
+                "s shows saved connections, f deletes the selected one.",
+                "w turns Wi-Fi on/off, r starts a new Wi-Fi scan.",
+                "h connects a hidden Wi-Fi network (SSID and password are prompted).",
+                "R reloads everything. The header shows connectivity and radio state.",
             ],
         )
 
-    # -- Zeichnen ---------------------------------------------------------
+    # -- Drawing ----------------------------------------------------------
     def draw(self):
         screen = self.screen
         screen.begin()
-        radio = "AN" if self.wifi_radio == "enabled" else "AUS"
-        screen.header("NETZWERK", "NetworkManager · WLAN/LAN", f"{self.connectivity} · WLAN {radio}")
+        radio = "ON" if self.wifi_radio == "enabled" else "OFF"
+        screen.header("NETWORK", "NetworkManager · WLAN/LAN", f"{self.connectivity} · Wi-Fi {radio}")
         tabs = [("wlan", "WLAN"), ("lan", "LAN"), ("details", "Details")]
         x = 1
         for key, title in tabs:
@@ -351,7 +359,7 @@ class NetworkApp:
         else:
             self.draw_details(body_y, 0, body_height, screen.w)
         self.draw_status(screen.h - 5, 0, 3, screen.w)
-        hints = "1/2/3 · Enter Verbinden · d Trennen · s Gespeichert · w WLAN · r Suche · ? · q"
+        hints = "1/2/3 · Enter Connect · d Disconnect · s Saved · w Wi-Fi · r Scan · ? · q"
         if self.status and time.time() < self.status_until:
             hints = self.status
         screen.footer(hints)
@@ -359,14 +367,14 @@ class NetworkApp:
 
     def draw_wifi(self, y: int, x: int, height: int, width: int):
         screen = self.screen
-        screen.panel(y, x, height, width, f"WLAN · {len(self.wifi)} Netze")
+        screen.panel(y, x, height, width, f"Wi-Fi · {len(self.wifi)} networks")
         visible = max(1, height - 2)
         if self.selected < self.offset:
             self.offset = self.selected
         elif self.selected >= self.offset + visible:
             self.offset = self.selected - visible + 1
         if not self.wifi:
-            screen.put(y + 2, x + 2, "Keine Netze gefunden. r startet eine Suche.", "dim", width - 4)
+            screen.put(y + 2, x + 2, "No networks found. Press r to scan.", "dim", width - 4)
         for row in range(visible):
             index = self.offset + row
             if index >= len(self.wifi):
@@ -387,9 +395,9 @@ class NetworkApp:
     def draw_lan(self, y: int, x: int, height: int, width: int):
         screen = self.screen
         devices = self.ethernet_devices()
-        screen.panel(y, x, height, width, f"LAN · {len(devices)} Schnittstellen")
+        screen.panel(y, x, height, width, f"LAN · {len(devices)} interfaces")
         if not devices:
-            screen.put(y + 2, x + 2, "Keine Ethernet-Schnittstelle gefunden.", "dim", width - 4)
+            screen.put(y + 2, x + 2, "No Ethernet interface found.", "dim", width - 4)
         visible = max(1, height - 2)
         for row in range(visible):
             if row >= len(devices):
@@ -405,19 +413,19 @@ class NetworkApp:
 
     def draw_details(self, y: int, x: int, height: int, width: int):
         screen = self.screen
-        screen.panel(y, x, height, width, f"Details · {self.detail_device or 'kein Gerät'}")
+        screen.panel(y, x, height, width, f"Details · {self.detail_device or 'no device'}")
         device = self.current_device()
         lines: list[str] = []
         if device:
             lines.append(f"{ui.icon('lan')} {device.name}  ({device.kind})")
-            lines.append(f"Status: {device.state}   Verbindung: {device.connection or '–'}")
+            lines.append(f"State: {device.state}   Connection: {device.connection or '-'}")
             for key, title in (("IP4.ADDRESS", "IPv4"), ("IP4.GATEWAY", "Gateway"), ("IP4.DNS", "DNS"), ("IP6.ADDRESS", "IPv6")):
                 if key in self.detail:
                     lines.append(f"{title}: {', '.join(self.detail[key])}")
             if "GENERAL.HWADDR" in self.detail:
                 lines.append(f"MAC: {self.detail['GENERAL.HWADDR'][0]}")
         if not lines:
-            lines.append("Kein Gerät gewählt.")
+            lines.append("No device selected.")
         for row, line in enumerate(lines[: max(1, height - 2)]):
             screen.put(y + 1 + row, x + 2, ui.clip(line, width - 4), "text" if row else "strong", width - 4)
 
@@ -428,10 +436,10 @@ class NetworkApp:
         parts = []
         for device in active:
             parts.append(f"{device.name}: {device.connection or device.state}")
-        text = "  ·  ".join(parts) if parts else "Keine aktive Verbindung"
+        text = "  ·  ".join(parts) if parts else "No active connection"
         screen.put(y + 1, x + 2, ui.clip(text, width - 4), "muted", width - 4)
 
-    # -- Eingabe ----------------------------------------------------------
+    # -- Input ------------------------------------------------------------
     def handle(self, ch: int) -> bool:
         if ch == -1:
             return True
@@ -484,7 +492,7 @@ class NetworkApp:
                     self.show_details()
                 elif device:
                     rc, out, err = self.priv.run(["nmcli", "device", "connect", device.name], timeout=30)
-                    self.notify("Verbunden" if rc == 0 else (err or out or "Fehler"), 8)
+                    self.notify("Connected" if rc == 0 else last_error(out, err, "Connection failed"), 8)
                     self.refresh()
             else:
                 self.show_details()
@@ -509,7 +517,7 @@ class NetworkApp:
             return True
         if ch == ord("R"):
             self.refresh()
-            self.notify("Aktualisiert")
+            self.notify("Reloaded")
             return True
         return True
 
@@ -528,7 +536,7 @@ class NetworkApp:
 
     def run(self) -> int:
         if not have("nmcli"):
-            self.screen.message("Netzwerk", "nmcli fehlt. Installiere networkmanager.", "error")
+            self.screen.message("Network", "nmcli is missing. Install networkmanager.", "error")
             return 1
         while True:
             self.draw()
@@ -542,16 +550,16 @@ class NetworkApp:
 
 
 def selftest() -> int:
-    status = "wlan0:wifi:connected:MeinNetz\neth0:ethernet:disconnected:\n"
+    status = "wlan0:wifi:connected:MyNet\neth0:ethernet:disconnected:\n"
     devices = parse_device_status(status)
     assert len(devices) == 2
     assert devices[0].is_wifi and devices[0].connected
     assert devices[1].is_ethernet and not devices[1].connected
-    wifi = parse_wifi("*:MeinNetz:82:WPA2\n :Anderes:40:WPA3\n:MeinNetz:30:WPA2\n")
+    wifi = parse_wifi("*:MyNet:82:WPA2\n :Other:40:WPA3\n:MyNet:30:WPA2\n")
     assert len(wifi) == 2
-    assert wifi[0].ssid == "MeinNetz" and wifi[0].active and wifi[0].signal == 82
-    connections = parse_connections("MeinNetz:1234-5678:802-11-wireless:wlan0\n")
-    assert connections[0].name == "MeinNetz"
+    assert wifi[0].ssid == "MyNet" and wifi[0].active and wifi[0].signal == 82
+    connections = parse_connections("MyNet:1234-5678:802-11-wireless:wlan0\n")
+    assert connections[0].name == "MyNet"
     detail = parse_detail("IP4.ADDRESS[1]:192.168.1.20/24\nIP4.GATEWAY:192.168.1.1\n")
     assert detail["IP4.ADDRESS"] == ["192.168.1.20/24"]
     assert detail["IP4.GATEWAY"] == ["192.168.1.1"]
@@ -564,9 +572,9 @@ def main(argv: list[str] | None = None) -> int:
     if "--selftest" in argv:
         return selftest()
     if "--help" in argv or "-h" in argv:
-        print("AngelOS! Netzwerk-Manager")
-        print("Aufruf: angel net   (TUI; benötigt networkmanager/nmcli)")
-        print("Optionen: --selftest")
+        print("AngelOS! Network Manager")
+        print("Usage: angel net   (TUI; requires networkmanager/nmcli)")
+        print("Options: --selftest")
         return 0
     try:
         curses.wrapper(lambda stdscr: NetworkApp(ui.Screen(stdscr)).run())

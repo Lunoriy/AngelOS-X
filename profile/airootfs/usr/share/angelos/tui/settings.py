@@ -1,8 +1,8 @@
-"""Einstellungen im AngelOS-Preset-Design.
+"""Settings in the AngelOS preset design.
 
-Bündelt Darstellung, System, Preset und App-Start. Schreibt Benutzerwerte in
-~/.config/angelos/settings.conf und nutzt für Systemänderungen die vorhandene
-angel-CLI bzw. hostnamectl/timedatectl über sudo.
+Bundles appearance, system, preset and app launch. Writes user values to
+~/.config/angelos/settings.conf and uses the existing angel CLI or
+hostnamectl/timedatectl over sudo for system changes.
 """
 
 from __future__ import annotations
@@ -62,7 +62,20 @@ def current_timezone() -> str:
 
 
 def on_off(value: str) -> str:
-    return "an" if value == "1" or value == "on" else "aus"
+    return "on" if value == "1" or value == "on" else "off"
+
+
+def system_boot_setting(key: str, default: str) -> str:
+    """Read a system-level value from /etc/angelos/boot.conf."""
+    try:
+        lines = Path("/etc/angelos/boot.conf").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return default
+    for line in lines:
+        line = line.strip()
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1].strip().strip('"') or default
+    return default
 
 
 class SettingsApp:
@@ -71,7 +84,7 @@ class SettingsApp:
         self.priv = Privileged(screen)
         self.tab = "look"
         self.tabs = [
-            ("look", "Darstellung"),
+            ("look", "Appearance"),
             ("system", "System"),
             ("preset", "Preset"),
             ("apps", "Apps"),
@@ -95,15 +108,15 @@ class SettingsApp:
         if self.tab == "look":
             return [
                 Row("theme", "Theme", cfg.get("THEME", "preset"),
-                    "Farbpalette für Shell, Kitty und Hyprland. Preset ist schwarz/weiß."),
-                Row("transparency", "Transparenz", cfg.get("TRANSPARENCY", "0.82"),
-                    "Deckkraft der Terminalfenster. 1.0 ist deckend, 0.5 sehr transparent."),
-                Row("background", "Hintergrund", cfg.get("BACKGROUND_MODE", "jpeg"),
-                    "jpeg/PNG über hyprpaper, video über mpvpaper oder off."),
-                Row("startsound", "Startsound", on_off(cfg.get("STARTSOUND", "off")),
-                    "Spielt beim Sitzungsstart /usr/share/angelos/sounds/start.oga."),
-                Row("profile", "Shell-Profil", cfg.get("SHELL_PROFILE", "development"),
-                    "Aliase und Schutzregeln der AngelShell; gilt nach exec zsh."),
+                    "Color palette for shell, Kitty and Hyprland. Preset is black/white."),
+                Row("transparency", "Transparency", cfg.get("TRANSPARENCY", "0.82"),
+                    "Opacity of terminal windows. 1.0 is opaque, 0.5 is very transparent."),
+                Row("background", "Background", cfg.get("BACKGROUND_MODE", "jpeg"),
+                    "jpeg/PNG via hyprpaper, video via mpvpaper or off."),
+                Row("startsound", "Start sound", on_off(system_boot_setting("STARTSOUND", "off")),
+                    "Plays /usr/share/angelos/sounds/start.oga at session start."),
+                Row("profile", "Shell profile", cfg.get("SHELL_PROFILE", "development"),
+                    "Aliases and guard rules of AngelShell; apply after exec zsh."),
             ]
         if self.tab == "system":
             channel = "stable"
@@ -112,51 +125,51 @@ class SettingsApp:
             except OSError:
                 pass
             return [
-                Row("channel", "Update-Kanal", channel,
-                    "stable, preview oder nightly. Schreibt /etc/pacman.d/angelos-repo.conf."),
-                Row("boot_mode", "Boot-Modus", cfg.get("BOOT_MODE", "normal"),
-                    "normal, verbose, recovery oder debug; als Kernelparameter beim Start."),
-                Row("splash", "Splash-Theme", cfg.get("SPLASH_THEME", "dark-angel"),
-                    "Boot-Banner und Emblem aus /usr/share/angelos/splash wechseln."),
+                Row("channel", "Update channel", channel,
+                    "stable, preview or nightly. Writes /etc/pacman.d/angelos-repo.conf."),
+                Row("boot_mode", "Boot mode", system_boot_setting("BOOT_MODE", "normal"),
+                    "normal, verbose, recovery or debug; applies to the next boot."),
+                Row("splash", "Splash theme", system_boot_setting("SPLASH_THEME", "dark-angel"),
+                    "Change boot banner and emblem from /usr/share/angelos/splash."),
                 Row("hostname", "Hostname", socket.gethostname(),
-                    "Setzt den Systemnamen über hostnamectl; /etc/hosts bleibt unverändert."),
-                Row("timezone", "Zeitzone", current_timezone(),
-                    "Ändert die Systemzeitzone über timedatectl."),
-                Row("password", "Passwort ändern", "→",
-                    "Startet angel-passwd mit der strengen AngelOS-Passwortrichtlinie."),
-                Row("update", "System aktualisieren", "→",
-                    "Beendet die Oberfläche und startet sudo pacman -Syu im Terminal."),
+                    "Sets the system name via hostnamectl; /etc/hosts stays unchanged."),
+                Row("timezone", "Timezone", current_timezone(),
+                    "Changes the system timezone via timedatectl."),
+                Row("password", "Change password", "→",
+                    "Starts angel-passwd with the strict AngelOS password policy."),
+                Row("update", "Update system", "→",
+                    "Leaves the UI and starts sudo pacman -Syu in the terminal."),
             ]
         if self.tab == "preset":
             return [
-                Row("icons", "Nerd-Font-Icons", on_off(cfg.get("PRESET_ICONS", "1")),
-                    "Icons in Prompt und Apps. Aus für Terminals ohne Nerd Font."),
-                Row("fetch", "fastfetch beim Login", on_off(cfg.get("PRESET_FETCH", "on")),
-                    "Zeigt Logo und Systemdaten in der ersten interaktiven Shell."),
-                Row("reset", "Preset reparieren", "→",
-                    "Kopiert fastfetch-Konfiguration und btop-Theme neu nach ~/.config."),
-                Row("preview", "Icon-Test anzeigen", "→",
-                    "Zeigt alle Icons im Terminal; Kästchen bedeuten: Nerd Font fehlt."),
+                Row("icons", "Nerd Font icons", on_off(cfg.get("PRESET_ICONS", "1")),
+                    "Icons in prompt and apps. Off for terminals without Nerd Font."),
+                Row("fetch", "fastfetch at login", on_off(cfg.get("PRESET_FETCH", "on")),
+                    "Shows logo and system info in the first interactive shell."),
+                Row("reset", "Repair preset", "→",
+                    "Copies fastfetch configuration and btop theme back to ~/.config."),
+                Row("preview", "Show icon test", "→",
+                    "Shows all icons in the terminal; boxes mean: Nerd Font is missing."),
             ]
         if self.tab == "apps":
             return [
-                Row("media", "Medienplayer", "AngelPlayer",
-                    "VLC-Umbau mit Bibliothek, Playlist, Spulen und Lautstärke."),
+                Row("media", "Media player", "AngelPlayer",
+                    "VLC rebuild with library, playlist, seeking and volume."),
                 Row("bt", "Bluetooth", "BlueZ",
-                    "Geräte suchen, koppeln, verbinden, vertrauen und Akkustand."),
-                Row("net", "Netzwerk", "NetworkManager",
-                    "WLAN und LAN verbinden, IP, Gateway und DNS anzeigen."),
+                    "Search, pair, connect and trust devices, and show battery level."),
+                Row("net", "Network", "NetworkManager",
+                    "Connect WLAN and LAN, show IP, gateway and DNS."),
                 Row("audio", "Audio", "PipeWire",
-                    "Ausgabe, Eingabe und Streams regeln, Standardgerät wählen."),
-                Row("center", "Kontrollzentrum", "Übersicht",
-                    "Alle fünf Apps an einem Ort starten."),
+                    "Control output, input and streams, choose the default device."),
+                Row("center", "Control center", "Overview",
+                    "Launch all five apps in one place."),
             ]
         return []
 
     def draw(self):
         screen = self.screen
         screen.begin()
-        screen.header("EINSTELLUNGEN", "AngelOS! · Preset", self.release.get("ANGELOS_VERSION", "1.0"))
+        screen.header("SETTINGS", "AngelOS! · Preset", self.release.get("ANGELOS_VERSION", "1.0"))
         x = 1
         for key, title in self.tabs:
             text = f" {title} "
@@ -176,7 +189,7 @@ class SettingsApp:
                 list_height = max(5, body_height - 5)
                 self.draw_rows(body_y, 0, list_height, screen.w, rows)
                 self.draw_description(body_y + list_height, 0, 5, screen.w, rows)
-        hints = "1-5 Reiter · ↑↓ Auswahl · Enter ändern · Tab Reiter · q Ende"
+        hints = "1-5 Tabs · ↑↓ Select · Enter change · Tab tab · q Quit"
         if self.status and time.time() < self.status_until:
             hints = self.status
         screen.footer(hints)
@@ -184,7 +197,7 @@ class SettingsApp:
 
     def draw_rows(self, y: int, x: int, height: int, width: int, rows: list[Row]):
         screen = self.screen
-        screen.panel(y, x, height, width, "Optionen")
+        screen.panel(y, x, height, width, "Options")
         visible = max(1, height - 2)
         self.selected = max(0, min(len(rows) - 1, self.selected)) if rows else 0
         if self.selected < self.offset:
@@ -205,7 +218,7 @@ class SettingsApp:
 
     def draw_description(self, y: int, x: int, height: int, width: int, rows: list[Row]):
         screen = self.screen
-        screen.panel(y, x, height, width, "Beschreibung")
+        screen.panel(y, x, height, width, "Description")
         if not rows:
             return
         index = max(0, min(len(rows) - 1, self.selected))
@@ -213,35 +226,35 @@ class SettingsApp:
         screen.put(y + 1, x + 2, row.label, "strong", width - 4)
         for line_index, line in enumerate(ui.wrap_text(row.description, width - 4)[: max(1, height - 4)]):
             screen.put(y + 2 + line_index, x + 2, line, "text", width - 4)
-        screen.put(y + height - 2, x + 2, f"Aktuell: {ui.clip(row.value, width - 14)}", "muted", width - 4)
+        screen.put(y + height - 2, x + 2, f"Current: {ui.clip(row.value, width - 14)}", "muted", width - 4)
 
     def draw_info(self, y: int, x: int, height: int, width: int):
         screen = self.screen
-        screen.panel(y, x, height, width, "Systeminformationen")
+        screen.panel(y, x, height, width, "System information")
         cfg = self.cfg()
         lines = [
             f"{self.release.get('ANGELOS_NAME', 'AngelOS!')} {self.release.get('ANGELOS_VERSION', '1.0')} "
             f"({self.release.get('ANGELOS_CODENAME', 'Auriel')})",
-            f"Kernel: {os.uname().release}   Architektur: {os.uname().machine}",
-            f"Hostname: {socket.gethostname()}   Sitzung: {os.environ.get('XDG_SESSION_TYPE', 'tty')}",
-            f"Theme: {cfg.get('THEME', 'preset')}   Shell-Profil: {cfg.get('SHELL_PROFILE', 'development')}",
-            f"Transparenz: {cfg.get('TRANSPARENCY', '0.82')}   Hintergrund: {cfg.get('BACKGROUND_MODE', 'jpeg')}",
+            f"Kernel: {os.uname().release}   Architecture: {os.uname().machine}",
+            f"Hostname: {socket.gethostname()}   Session: {os.environ.get('XDG_SESSION_TYPE', 'tty')}",
+            f"Theme: {cfg.get('THEME', 'preset')}   Shell profile: {cfg.get('SHELL_PROFILE', 'development')}",
+            f"Transparency: {cfg.get('TRANSPARENCY', '0.82')}   Background: {cfg.get('BACKGROUND_MODE', 'jpeg')}",
             "",
-            f"Preset-Icons: {'an' if cfg.get('PRESET_ICONS', '1') == '1' else 'aus'}   "
-            f"fastfetch: {'an' if cfg.get('PRESET_FETCH', 'on') != 'off' else 'aus'}",
-            f"Benutzerkonfiguration: {USER_CONF}",
+            f"Preset icons: {'on' if cfg.get('PRESET_ICONS', '1') == '1' else 'off'}   "
+            f"fastfetch: {'on' if cfg.get('PRESET_FETCH', 'on') != 'off' else 'off'}",
+            f"User configuration: {USER_CONF}",
             "",
-            "Werkzeuge: " + ", ".join(
+            "Tools: " + ", ".join(
                 f"{name} {'✓' if have(name) else '✗'}"
                 for name in ("mpv", "bluetoothctl", "nmcli", "wpctl", "fastfetch", "btop")
             ),
             "",
-            "Alle Apps: angel center · angel media · angel bt · angel net · angel audio",
+            "All apps: angel center · angel media · angel bt · angel net · angel audio",
         ]
         for index, line in enumerate(lines[: max(1, height - 2)]):
             screen.put(y + 1 + index, x + 2, ui.clip(line, width - 4), "strong" if index == 0 else "text", width - 4)
 
-    # -- Aktionen ---------------------------------------------------------
+    # -- Actions ----------------------------------------------------------
     def angel(self, *args: str, timeout: float = 20) -> tuple[int, str]:
         rc, out, err = run([angel_command(), *args], timeout=timeout)
         return rc, (err or out).strip()
@@ -249,7 +262,7 @@ class SettingsApp:
     def choose_theme(self):
         current = self.cfg().get("THEME", "preset")
         options = themes()
-        index = self.screen.choose("Theme wählen", options, options.index(current) if current in options else 0)
+        index = self.screen.choose("Choose theme", options, options.index(current) if current in options else 0)
         if index is None:
             return
         name = options[index]
@@ -257,41 +270,42 @@ class SettingsApp:
         if rc == 0:
             self.notify(f"Theme: {name}")
         else:
-            self.notify(message or "Theme konnte nicht gesetzt werden", 7)
+            self.notify(message or "Could not set theme", 7)
 
     def change_transparency(self):
         current = self.cfg().get("TRANSPARENCY", "0.82")
-        value = self.screen.prompt("Transparenz (0.5 – 1.0)", initial=current, hint="z. B. 0.82")
+        value = self.screen.prompt("Transparency (0.5 – 1.0)", initial=current, hint="e.g. 0.82")
         if value is None:
             return
         try:
             number = float(value)
         except ValueError:
-            self.notify("Bitte eine Zahl zwischen 0.5 und 1.0 eingeben", 6)
+            self.notify("Please enter a number between 0.5 and 1.0", 6)
             return
         if not 0.5 <= number <= 1.0:
-            self.notify("Wert muss zwischen 0.5 und 1.0 liegen", 6)
+            self.notify("Value must be between 0.5 and 1.0", 6)
             return
         rc, message = self.angel("transparency", f"{number:.2f}")
-        self.notify(f"Transparenz: {number:.2f}" if rc == 0 else message, 6)
+        self.notify(f"Transparency: {number:.2f}" if rc == 0 else message, 6)
 
     def cycle_background(self):
         current = self.cfg().get("BACKGROUND_MODE", "jpeg")
         value = BACKGROUNDS[(BACKGROUNDS.index(current) + 1) % len(BACKGROUNDS)] if current in BACKGROUNDS else "jpeg"
         rc, message = self.angel("config", "set", "BACKGROUND_MODE", value)
-        self.notify(f"Hintergrund: {value}" if rc == 0 else message, 6)
+        self.notify(f"Background: {value}" if rc == 0 else message, 6)
 
     def toggle_startsound(self):
-        current = self.cfg().get("STARTSOUND", "off")
+        current = system_boot_setting("STARTSOUND", "off")
         target = "off" if current == "on" else "on"
-        rc, message = self.angel("boot", "sound", target)
-        self.notify(f"Startsound: {target}" if rc == 0 else message, 6)
+        rc, out, err = self.priv.root([angel_command(), "boot", "sound", target], timeout=20)
+        message = (err or out or "Error").strip()
+        self.notify(f"Start sound: {target} (next session)" if rc == 0 else message, 6)
 
     def cycle_profile(self):
         current = self.cfg().get("SHELL_PROFILE", "development")
         value = PROFILES[(PROFILES.index(current) + 1) % len(PROFILES)] if current in PROFILES else PROFILES[0]
         rc, message = self.angel("config", "set", "SHELL_PROFILE", value)
-        self.notify(f"Shell-Profil: {value} (exec zsh)" if rc == 0 else message, 7)
+        self.notify(f"Shell profile: {value} (exec zsh)" if rc == 0 else message, 7)
 
     def toggle_icons(self):
         current = self.cfg().get("PRESET_ICONS", "1")
@@ -306,27 +320,27 @@ class SettingsApp:
                 shutil.copy2(source, target_file)
             except OSError:
                 pass
-        self.notify(f"Icons: {'an' if target == '1' else 'aus'} (neue Shell)", 6)
+        self.notify(f"Icons: {'on' if target == '1' else 'off'} (new shell)", 6)
 
     def toggle_fetch(self):
         current = self.cfg().get("PRESET_FETCH", "on")
         target = "off" if current != "off" else "on"
         write_setting("PRESET_FETCH", target)
-        self.notify(f"fastfetch: {'an' if target == 'on' else 'aus'} (neue Shell)", 6)
+        self.notify(f"fastfetch: {'on' if target == 'on' else 'off'} (new shell)", 6)
 
     def reset_preset(self):
         messages = install_preset_configs()
-        self.screen.message("Preset reparieren", messages or ["Nichts zu tun."], "ok")
+        self.screen.message("Repair preset", messages or ["Nothing to do."], "ok")
 
     def show_icons(self):
         script = PRESET_DIR / "test-icons.sh"
         if not script.is_file():
-            self.notify("Icon-Test fehlt", 5)
+            self.notify("Icon test is missing", 5)
             return
         self.screen.suspend()
         try:
             subprocess.call(["bash", str(script)])
-            input("\nEnter zum Zurückkehren …")
+            input("\nPress Enter to return …")
         except (OSError, EOFError):
             pass
         finally:
@@ -339,51 +353,52 @@ class SettingsApp:
             current = Path("/etc/angelos/channel").read_text(encoding="utf-8").strip() or "stable"
         except OSError:
             pass
-        index = self.screen.choose("Update-Kanal", options, options.index(current) if current in options else 0)
+        index = self.screen.choose("Update channel", options, options.index(current) if current in options else 0)
         if index is None:
             return
         name = options[index]
         rc, out, err = self.priv.root([angel_command(), "channel", "set", name], timeout=25)
-        self.notify(f"Update-Kanal: {name}" if rc == 0 else (err or out or "Fehler"), 7)
+        self.notify(f"Update channel: {name}" if rc == 0 else (err or out or "Error"), 7)
 
     def cycle_boot_mode(self):
-        current = self.cfg().get("BOOT_MODE", "normal")
+        current = system_boot_setting("BOOT_MODE", "normal")
         value = BOOT_MODES[(BOOT_MODES.index(current) + 1) % len(BOOT_MODES)] if current in BOOT_MODES else "normal"
-        rc, message = self.angel("config", "set", "BOOT_MODE", value)
-        self.notify(f"Boot-Modus: {value} (Kernelparameter beim Start)" if rc == 0 else message, 7)
+        rc, out, err = self.priv.root([angel_command(), "boot", "mode", value], timeout=25)
+        message = (err or out or "Error").strip()
+        self.notify(f"Boot mode: {value} (next boot)" if rc == 0 else message, 7)
 
     def choose_splash(self):
         options = splash_themes()
         if not options:
-            self.notify("Keine Splash-Themes installiert", 6)
+            self.notify("No splash themes installed", 6)
             return
-        current = self.cfg().get("SPLASH_THEME", "dark-angel")
-        index = self.screen.choose("Splash-Theme", options, options.index(current) if current in options else 0)
+        current = system_boot_setting("SPLASH_THEME", "dark-angel")
+        index = self.screen.choose("Splash theme", options, options.index(current) if current in options else 0)
         if index is None:
             return
         name = options[index]
         rc, out, err = self.priv.root([angel_command(), "boot", "splash", name], timeout=20)
-        self.notify(f"Splash: {name}" if rc == 0 else (err or out or "Fehler"), 7)
+        self.notify(f"Splash: {name}" if rc == 0 else (err or out or "Error"), 7)
 
     def change_hostname(self):
-        value = self.screen.prompt("Hostname", initial=socket.gethostname(), hint="z. B. angelos")
+        value = self.screen.prompt("Hostname", initial=socket.gethostname(), hint="e.g. angelos")
         if not value:
             return
         if not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$", value):
-            self.notify("Ungültiger Hostname", 6)
+            self.notify("Invalid hostname", 6)
             return
         rc, out, err = self.priv.root(["hostnamectl", "set-hostname", value], timeout=20)
-        self.notify(f"Hostname: {value}" if rc == 0 else (err or out or "Fehler"), 7)
+        self.notify(f"Hostname: {value}" if rc == 0 else (err or out or "Error"), 7)
 
     def change_timezone(self):
-        value = self.screen.prompt("Zeitzone", initial=current_timezone(), hint="z. B. Europe/Berlin")
+        value = self.screen.prompt("Timezone", initial=current_timezone(), hint="e.g. Europe/Berlin")
         if not value:
             return
         if not (Path("/usr/share/zoneinfo") / value).exists():
-            self.notify("Unbekannte Zeitzone", 6)
+            self.notify("Unknown timezone", 6)
             return
         rc, out, err = self.priv.root(["timedatectl", "set-timezone", value], timeout=20)
-        self.notify(f"Zeitzone: {value}" if rc == 0 else (err or out or "Fehler"), 7)
+        self.notify(f"Timezone: {value}" if rc == 0 else (err or out or "Error"), 7)
 
     def change_password(self):
         self.screen.suspend()
@@ -393,10 +408,10 @@ class SettingsApp:
             pass
         finally:
             self.screen.resume()
-        self.notify("Passwortvorgang beendet")
+        self.notify("Password process finished")
 
     def update_system(self):
-        if not self.screen.confirm("Terminal für sudo pacman -Syu öffnen? Die Oberfläche pausiert."):
+        if not self.screen.confirm("Open terminal for sudo pacman -Syu? The UI pauses."):
             return
         self.screen.suspend()
         try:
@@ -405,7 +420,7 @@ class SettingsApp:
             pass
         finally:
             self.screen.resume()
-        self.notify("Aktualisierung beendet – R im System-Reiter zeigt den Kanal")
+        self.notify("Update finished – R in the System tab shows the channel")
 
     def open_app(self, name: str):
         command = [angel_command(), name]
@@ -453,12 +468,12 @@ class SettingsApp:
 
     def help(self):
         self.screen.message(
-            "Einstellungen – Hilfe",
+            "Settings – Help",
             [
-                "1 Darstellung, 2 System, 3 Preset, 4 Apps, 5 Info; Tab wechselt.",
-                "↑↓ wählt eine Zeile, Enter öffnet die Änderung.",
-                "Theme, Transparenz und Preset gelten für neue Shells/Fenster sofort",
-                "oder nach exec zsh. Systemänderungen fragen nach dem sudo-Passwort.",
+                "1 Appearance, 2 System, 3 Preset, 4 Apps, 5 Info; Tab switches.",
+                "↑↓ selects a row, Enter opens the change.",
+                "Theme, transparency and preset apply to new shells/windows immediately",
+                "or after exec zsh. System changes ask for the sudo password.",
             ],
         )
 
@@ -544,9 +559,9 @@ def main(argv: list[str] | None = None) -> int:
     if "--selftest" in argv:
         return selftest()
     if "--help" in argv or "-h" in argv:
-        print("AngelOS! Einstellungen")
-        print("Aufruf: angel settings   (TUI)")
-        print("Optionen: --selftest")
+        print("AngelOS! Settings")
+        print("Usage: angel settings   (TUI)")
+        print("Options: --selftest")
         return 0
     try:
         curses.wrapper(lambda stdscr: SettingsApp(ui.Screen(stdscr)).run())

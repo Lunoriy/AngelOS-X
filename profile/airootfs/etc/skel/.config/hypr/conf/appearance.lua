@@ -1,4 +1,4 @@
--- AngelOS! – Erscheinungsbild
+-- AngelOS! - appearance
 
 local theme = require("conf/theme")
 
@@ -25,7 +25,7 @@ hl.config({
     rounding       = 8,
     rounding_power = 2,
     active_opacity   = 1.0,
-    inactive_opacity = 0.96,
+    inactive_opacity = 1.0,
 
     shadow = {
       enabled      = true,
@@ -36,8 +36,8 @@ hl.config({
 
     blur = {
       enabled  = true,
-      size     = 6,
-      passes   = 2,
+      size     = 8,
+      passes   = 3,
       vibrancy = 0.20,
     },
   },
@@ -67,3 +67,27 @@ hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.6, bezier = "angel
 hl.animation({ leaf = "fade", enabled = true, speed = 2.8, bezier = "angelQuick" })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 2.4, bezier = "angelEase", style = "fade" })
 hl.animation({ leaf = "border", enabled = true, speed = 5, bezier = "angelEase" })
+
+hl.config({
+  group = {
+    col = {
+      border_active   = theme.rgba(theme.accent, "aa"),
+      border_inactive = theme.rgba(theme.dim, "66"),
+    },
+
+    groupbar = {
+      enabled               = true,
+      height                = 22,
+      font_size             = 10,
+      gradients             = true,
+      render_titles         = true,
+      scrolling             = true,
+      text_color            = theme.rgba(theme.fg, "ff"),
+      text_color_inactive   = theme.rgba(theme.dim, "ff"),
+      col = {
+        active   = theme.rgba(theme.accent, "33"),
+        inactive = theme.rgba(theme.dim, "22"),
+      },
+    },
+  },
+})

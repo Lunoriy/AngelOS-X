@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  make-iso-repo.sh – vollständiges Offline-Repository für das Installer-ISO
+#  make-iso-repo.sh - complete offline repository for the installer ISO
 #
-#  Baut den AngelOS! Kernel 1.0 (Fable) aus dem Paket linux-angel und lädt
-#  anschließend alle Zielpakete, Abhängigkeiten und optionalen Installer-Pakete
-#  nach profile/repo. build.sh kopiert dieses Repository in das Live-System;
-#  der Installer verwendet ausschließlich diese lokale Quelle.
+#  Builds the AngelOS! Kernel 1.0 (Fable) from the linux-angel package and then
+#  downloads all target packages, dependencies and optional installer packages
+#  to profile/repo. build.sh copies this repository into the live system;
+#  the installer uses only this local source.
 #
-#  Voraussetzungen: Arch Linux, pacman, repo-add, Internet nur beim ISO-Build.
+#  Requirements: Arch Linux, pacman, repo-add, internet only for the ISO build.
 # ============================================================================
 set -Eeuo pipefail
 
@@ -20,55 +20,60 @@ EXTRA_CATALOG="$ROOT/profile/airootfs/usr/share/angelos/install/extra-packages.t
 PACMAN_CONF=${PACMAN_CONF:-/etc/pacman.conf}
 
 fail() {
-  printf 'FEHLER: %s\n' "$*" >&2
+  printf 'ERROR: %s\n' "$*" >&2
   exit 1
 }
 
 if [[ ${EUID} -ne 0 ]]; then
-  printf '>>> Root-Rechte für das lokale Paket-Repository erforderlich, starte mit sudo neu ...\n'
+  printf '>>> Root rights required for the local package repository, restarting with sudo ...\n'
   exec sudo -E bash "$0" "$@"
 fi
 
-command -v pacman >/dev/null 2>&1 || fail "pacman fehlt."
-command -v repo-add >/dev/null 2>&1 || fail "repo-add fehlt (pacman-contrib)."
-[[ -r $PACKAGE_LIST ]] || fail "Paketliste fehlt: $PACKAGE_LIST"
-[[ -r $EXTRA_CATALOG ]] || fail "Zusatzpaket-Katalog fehlt: $EXTRA_CATALOG"
-[[ -r $PACMAN_CONF ]] || fail "pacman.conf fehlt: $PACMAN_CONF"
+command -v pacman >/dev/null 2>&1 || fail "pacman missing."
+command -v repo-add >/dev/null 2>&1 || fail "repo-add missing (pacman-contrib)."
+[[ -r $PACKAGE_LIST ]] || fail "Package list missing: $PACKAGE_LIST"
+[[ -r $EXTRA_CATALOG ]] || fail "Extra package catalog missing: $EXTRA_CATALOG"
+[[ -r $PACMAN_CONF ]] || fail "pacman.conf missing: $PACMAN_CONF"
 grep -qx 'linux-angel' "$PACKAGE_LIST" ||
-  fail "linux-angel fehlt in $PACKAGE_LIST."
+  fail "linux-angel missing from $PACKAGE_LIST."
 
 mapfile -t packages < <(
   sed -e 's/#.*//' -e 's/[[:space:]]//g' "$PACKAGE_LIST" | grep -v '^$'
 )
-# Auch alle optionalen Installer-Pakete offline verfügbar machen. `vencord`
-# ist kein pacman-Paket und wird über den Upstream-Installer eingerichtet.
+# Also make all optional installer packages available offline. `vencord`
+# is not a pacman package and is set up via the upstream installer.
 mapfile -t extras < <(
   awk -F '\t' '!/^[[:space:]]*#/ && NF && $1 != "" && $1 != "vencord" { print $1 }' \
     "$EXTRA_CATALOG"
 )
 packages+=("${extras[@]}")
-((${#packages[@]} > 0)) || fail "Paketliste ist leer."
+# The headers package is built with the kernel. Its dependencies are downloaded
+# too so the installer can offer NVIDIA Open (DKMS) offline.
+if compgen -G "$ROOT/kernel/linux-angel-headers-*.pkg.tar.zst" >/dev/null; then
+  packages+=(linux-angel-headers)
+fi
+((${#packages[@]} > 0)) || fail "Package list is empty."
 
 mapfile -t kernel_packages < <(
   find "$ROOT/kernel" -maxdepth 1 -type f -name 'linux-angel-*.pkg.tar.zst' -print | sort
 )
 ((${#kernel_packages[@]} > 0)) ||
-  fail "Kernel-Paket fehlt – bitte zuerst 'make kernel' ausführen."
+  fail "Kernel package missing - run 'make kernel' first."
 
-printf '>>> Bereite Offline-Repository vor\n'
+printf '>>> Preparing offline repository\n'
 printf '    Kernel: %s\n' "$(basename "${kernel_packages[0]}")"
-printf '    Pakete: %d Einträge aus Basis- und Zusatzliste\n' "${#packages[@]}"
+printf '    Packages: %d entries from base and extra list\n' "${#packages[@]}"
 
-# Das Repository wird bei jedem Lauf vollständig neu aufgebaut, damit keine
-# veralteten oder nicht mehr benötigten Pakete im ISO landen.
+# The repository is rebuilt from scratch on every run so no stale or
+# unneeded packages end up in the ISO.
 shopt -s nullglob
 rm -f "$REPO"/*.pkg.tar.* "$REPO"/angelos-local.db* "$REPO"/angelos-local.files*
 rm -rf "${TMP:?}"
 mkdir -p "$REPO" "$TMP/var/lib/pacman"
 cp "${kernel_packages[@]}" "$REPO"/
 
-# Für die Abhängigkeitsauflösung von linux-angel wird vorübergehend ein
-# lokales Repository mit dem Kernelpaket in die pacman-Konfiguration gehängt.
+# For dependency resolution of linux-angel, a local repository with the
+# kernel package is temporarily added to the pacman config.
 CUSTOM_CONF="$TMP/pacman-custom.conf"
 cp "$PACMAN_CONF" "$CUSTOM_CONF"
 cat >>"$CUSTOM_CONF" <<EOF
@@ -79,39 +84,39 @@ Server = file://$REPO
 EOF
 repo-add "$REPO/angelos-custom.db.tar.zst" "${kernel_packages[@]}" >/dev/null
 
-printf '>>> Synchronisiere Paketdatenbank (Build-Rechner)\n'
-# Ein leeres, temporäres DBPath simuliert ein noch nicht installiertes
-# Zielsystem. Deshalb löst pacman alle Abhängigkeiten erneut auf, statt
-# bereits auf dem Build-Rechner installierte Pakete als erledigt zu betrachten.
+printf '>>> Syncing package database (build machine)\n'
+# An empty temporary DBPath simulates a target system not installed yet.
+# So pacman resolves all dependencies again instead of treating packages
+# already installed on the build machine as done.
 pacman -Sy --noconfirm --dbpath "$TMP/var/lib/pacman" \
   --config "$CUSTOM_CONF"
 
-printf '>>> Lade Zielsystem und alle Abhängigkeiten nach %s\n' "${REPO#"$ROOT"/}"
+printf '>>> Downloading target system and all dependencies to %s\n' "${REPO#"$ROOT"/}"
 pacman -S --downloadonly --noconfirm \
   --dbpath "$TMP/var/lib/pacman" --cachedir "$REPO" \
   --config "$CUSTOM_CONF" "${packages[@]}"
 
-# Der Stock-Kernel darf nicht in das Offline-Repository gelangen: Er würde
-# linux-angel ersetzen bzw. pacstrap zu einer falschen Kernelwahl verleiten.
+# The stock kernel must not end up in the offline repository: it would
+# replace linux-angel or lead pacstrap to pick the wrong kernel.
 mapfile -t stock_kernels < <(
   find "$REPO" -maxdepth 1 -type f -name 'linux-[0-9]*.pkg.tar.*' -print
 )
 ((${#stock_kernels[@]} == 0)) ||
-  fail "Arch-Paket linux wurde geladen – linux-angel muss alleiniger Kernel bleiben."
+  fail "Arch package linux was downloaded - linux-angel must stay the only kernel."
 
-# Die temporäre Datenbank wird nicht in die ISO übernommen.
+# The temporary database is not copied into the ISO.
 rm -f "$REPO"/angelos-custom.db* "$REPO"/angelos-custom.files*
 
 mapfile -t archives < <(
   find "$REPO" -maxdepth 1 -type f \
     \( -name '*.pkg.tar.zst' -o -name '*.pkg.tar.xz' \) -print | sort
 )
-((${#archives[@]} > 0)) || fail "Keine Pakete heruntergeladen."
+((${#archives[@]} > 0)) || fail "No packages downloaded."
 
-printf '>>> Erzeuge lokale Paketdatenbank (%d Pakete)\n' "${#archives[@]}"
+printf '>>> Creating local package database (%d packages)\n' "${#archives[@]}"
 repo-add "$REPO/angelos-local.db.tar.zst" "${archives[@]}" >/dev/null
 
-printf '\n>>> Offline-Repository fertig:\n'
-printf '    %s Pakete, %s\n' "${#archives[@]}" "$(du -sh "$REPO" | cut -f1)"
+printf '\n>>> Offline repository ready:\n'
+printf '    %s packages, %s\n' "${#archives[@]}" "$(du -sh "$REPO" | cut -f1)"
 printf '    Kernel: %s\n' "$(basename "${kernel_packages[0]}")"
-printf '    Der Installer liest ausschließlich file:///usr/share/angelos/repo.\n'
+printf '    The installer reads only file:///usr/share/angelos/repo.\n'
