@@ -33,8 +33,8 @@ OTHER_PASSWORD = "Wm8@nB3$xC6&pJ5r"
 def _bash(body: str, args: list[str] | None = None,
           env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     full_env = dict(os.environ)
-    wrapper = Path(tempfile.mkstemp(prefix="angel-passwd-")[1])
-    try:
+    with tempfile.TemporaryDirectory(prefix="angel-passwd-") as tmp:
+        wrapper = Path(tmp) / "angel-passwd"
         _write_exec(wrapper,
                     "#!/usr/bin/env bash\nexec bash "
                     f"{shlex.quote(str(ANGEL_PASSWD))} \"$@\"\n")
@@ -45,8 +45,6 @@ def _bash(body: str, args: list[str] | None = None,
                str(CORE), *(args or [])]
         return subprocess.run(cmd, capture_output=True, text=True, env=full_env,
                               timeout=60)
-    finally:
-        wrapper.unlink(missing_ok=True)
 
 
 def _write_exec(path: Path, content: str) -> None:
