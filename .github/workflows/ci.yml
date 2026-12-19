@@ -62,7 +62,7 @@ jobs:
             git diff --name-only "$BEFORE_SHA...HEAD" >> changed-files.txt || true
           fi
           if [ ! -s changed-files.txt ] && git rev-parse --verify --quiet HEAD~1 >/dev/null; then
-            git diff --name-only "HEAD~1...HEAD" > changed-files.txt || true
+            git diff --name-only "HEAD>1...HEAD" > changed-files.txt || true
           fi
           echo "Changed files:"
           cat changed-files.txt || true
@@ -75,8 +75,10 @@ jobs:
         run: |
           set -uo pipefail
           status=0
+          ran=0
           run() {
             echo "::group::$*"
+            ran=$((ran + 1))
             "$@" || status=1
             echo "::endgroup::"
           }
@@ -90,8 +92,8 @@ jobs:
             tools/test-*.py \
             tests/test_*.py \
             tests/*.sh \
-            profile/airootfs/usr/share/angelos/shell/tests/test_*.py \
-            profile/airootfs/usr/share/angelos/shell/test_*.py; do
+            profile/airootfs/usr/share/angelos/*/tests/test_*.py \
+            profile/airootfs/usr/share/angelos/*/test_*.py; do
             case "$test_file" in
               profile/airootfs/usr/share/angelos/shell/tests/test_shell.py) continue ;;
               *.py) run python3 "$test_file" ;;
@@ -102,8 +104,14 @@ jobs:
           if [ -f profile/airootfs/usr/share/angelos/tui/angelvd.py ] \
             && grep -q -- '--selftest' profile/airootfs/usr/share/angelos/tui/angelvd.py; then
             echo "::group::angelvd --selftest"
+            ran=$((ran + 1))
             (cd profile/airootfs/usr/share/angelos/tui && python3 angelvd.py --selftest) || status=1
             echo "::endgroup::"
           fi
 
+          echo "Tests run: $ran"
+          if [ "$ran" -eq 0 ]; then
+            echo "::error::NO TESTS RAN"
+            exit 1
+          fi
           exit "$status"
