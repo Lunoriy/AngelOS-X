@@ -11,8 +11,9 @@ release is 1.0 "Auriel" with the AngelOS! Kernel 1.0 "Fable" (`linux-angel`,
 Linux 7.3.5). It boots as a UEFI live ISO with an offline installer: the
 kernel, target packages and optional extras sit in a local pacman repository on
 the image, so installing to disk needs no network. The installed system starts
-Hyprland with kitty and Zsh, a small set of terminal apps, Yazi and VLC,
-AngelBoot boot reporting, and AngelLog.
+Hyprland with kitty and Zsh, the AngelOS! bar and launcher, desktop tools
+(screenshots, recording, clipboard), a small set of terminal apps, AngelVD,
+Yazi and VLC, AngelBoot boot reporting, and AngelLog.
 
 ## Architecture
 
@@ -23,9 +24,11 @@ flowchart TD
     K --> S[systemd + AngelBoot phases<br/>angelbootd DRM overlay]
     S --> SES[angel-session on tty1]
     SES --> H[Hyprland + kitty + Zsh<br/>AngelShell, angelbg]
+    H --> BAR[angel-bar top bar + angel-launcher]
     H --> CLI[angel CLI]
     H --> TUI[angel center: media, Bluetooth, network, audio, settings]
-    H --> VD[angelVD libVLC]
+    H --> VD[AngelVD player<br/>angelvd glass + angelVD TUI, libVLC]
+    H --> DT[Desktop tools<br/>angel-shot, angel-record, angel-clip]
     H --> FM[Yazi + VLC]
     H --> LOG[angellog journalctl frontend]
 
@@ -34,6 +37,7 @@ flowchart TD
     REPO --> ISO[make iso: mkarchiso]
     ISO --> INST[angelos-install on the live ISO]
     INST --> T[target: GPT, ESP, ext4/btrfs, optional LUKS2, systemd-boot]
+    T --> UPD[Update channel<br/>angel channel/update, signed repo]
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the components, boot flow
