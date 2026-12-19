@@ -84,7 +84,7 @@ brand-related words.
 | `angel boot timeline\|status\|mode\|splash\|sound` | AngelBoot state and options |
 | `angel history [query]` | searchable shell history |
 | `angel glass [file]` | Angel Player: transparent glass player (`angelvd`) |
-| `angel vd <URL>` | AngelVD TUI: terminal libvlc player |
+| `angel vd <URL>` | AngelVD TUI: terminal libVLC player |
 | `angel vlc [file\|URL]` | VLC with the AngelOS glass interface (`angel-vlc`) |
 | `angel files [dir]` | start Yazi file manager (aliases `files`, `y`) |
 | `angel firefox-theme [status\|install\|remove]` | Firefox theme integration |
@@ -213,8 +213,7 @@ visible. `angel preset install` copies the fastfetch configs and the btop theme
 `.bak-<timestamp>`) and sets `color_theme = "angelos"` and
 `theme_background = False` in btop. The shell prompt and icons come from
 `/usr/share/angelos/shell/` and are controlled by `ANGELOS_ICONS`,
-`PRESET_FETCH`, `PRESET_FETCH` and `PRESET_FETCH` and
-`ANGELOS_NO_FETCH`. A Nerd Font is required
+`PRESET_ICONS`, `PRESET_FETCH` and `ANGELOS_NO_FETCH`. A Nerd Font is required
 for icons; for example `ttf-jetbrains-mono-nerd` is part of the image.
 
 ## Update channels and signing
