@@ -1,6 +1,6 @@
--- AngelOS! – Fensterregeln
+-- AngelOS! – window rules
 
--- Maximieren-Anfragen von Anwendungen ignorieren
+-- Ignore maximize requests from applications
 hl.window_rule({
   name  = "angelos-suppress-maximize",
   match = { class = ".*" },
@@ -8,17 +8,17 @@ hl.window_rule({
   suppress_event = "maximize",
 })
 
--- Dashboard schwebt mittig
+-- Dashboard floats centered
 hl.window_rule({
   name  = "angelos-dashboard",
   match = { class = "angel-dashboard" },
 
   float  = true,
-  size   = { "monitor_w * 0.7", "monitor_h * 0.7" },
+  size   = "70% 70%",
   center = true,
 })
 
--- XWayland-Korrekturen
+-- XWayland corrections
 hl.window_rule({
   name  = "angelos-xwayland-fix",
   match = {
@@ -33,37 +33,21 @@ hl.window_rule({
   no_focus = true,
 })
 
--- Terminalfenster: kein erzwungenes Schweben, keine Maximierung, Glas-Ecken.
--- Die Transparenz kommt aus kitty selbst (background_opacity), damit Text scharf
--- bleibt; Hyprland blurrt das Wallpaper dahinter.
+-- Terminal windows: no forced floating, no maximizing
 hl.window_rule({
   name  = "angelos-terminals",
   match = { class = "^(kitty|Kitten)$" },
 
-  float    = false,
-  rounding = 12,
+  float = false,
 })
 
--- Desktop-Apps im Preset: transparent, im Vollbild deckend.
--- Vencord läuft im gepatchten Discord und teilt dessen Fensterklasse.
+-- Desktop apps in the preset: transparent, opaque in fullscreen.
+-- Vencord runs in patched Discord and shares its window class.
 hl.window_rule({
   name  = "angelos-desktop-transparency",
   match = {
-    class = "^(discord|Discord|Vencord|com\\.discordapp\\.Discord|vesktop|Vesktop|dev\\.vencord\\.Vesktop|webcord|WebCord|telegram-desktop|TelegramDesktop|org\\.telegram\\.desktop|thunderbird|Thunderbird|org\\.mozilla\\.Thunderbird)$",
+    class = "^(firefox|firefox-esr|firefox-developer-edition|org\\.mozilla\\.firefox|discord|Discord|Vencord|com\\.discordapp\\.Discord|vesktop|Vesktop|dev\\.vencord\\.Vesktop|webcord|WebCord|telegram-desktop|TelegramDesktop|org\\.telegram\\.desktop|thunderbird|Thunderbird|org\\.mozilla\\.Thunderbird)$",
   },
 
   opacity = "0.92 override 0.88 override 1.0 override",
-})
-
--- Firefox (AngelOS Glass): blur only, the window itself stays fully opaque.
--- Transparent tabs/toolbar/sidebar come from the profile theme (userChrome.css);
--- websites and fullscreen video remain solid.
-hl.window_rule({
-  name  = "angelos-firefox-glass",
-  match = {
-    class = "^(firefox|firefox-esr|firefox-developer-edition|org\\.mozilla\\.firefox)$",
-  },
-
-  blur    = true,
-  opacity = "1.0 override 1.0 override",
 })

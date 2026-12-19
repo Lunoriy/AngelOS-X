@@ -1,8 +1,8 @@
-# AngelOS – btop Theme (schwarz/weiß, für transparenten Hintergrund / Video)
-# Kein Hintergrund gesetzt -> btop bleibt transparent, das Video scheint durch.
-# Alle Farben sind hell (mind. #808080), damit sie auch auf dunklem Video lesbar bleiben.
-# Aktivieren: in ~/.config/btop/btop.conf   color_theme = "angelos"
-#                                           theme_background = False
+# AngelOS - btop theme (black/white, for a transparent background / video)
+# No background set -> btop stays transparent, the video shows through.
+# All colors are light (at least #808080) so they stay readable on dark video.
+# Enable: in ~/.config/btop/btop.conf   color_theme = "angelos"
+#                                      theme_background = False
 
 theme[main_bg]=""
 theme[main_fg]="#f0f0f0"

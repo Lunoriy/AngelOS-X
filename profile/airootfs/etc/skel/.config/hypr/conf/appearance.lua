@@ -1,4 +1,4 @@
--- AngelOS! – Erscheinungsbild
+-- AngelOS! - appearance
 
 local theme = require("conf/theme")
 
