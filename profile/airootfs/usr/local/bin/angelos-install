@@ -583,14 +583,14 @@ configure_system() {
 
   if (( ! DRY_RUN )) && [[ -r /usr/share/angelos/keys/angelos-repo.asc ]]; then
     install -Dm644 /usr/share/angelos/keys/angelos-repo.asc \
-      "$TARGET/usr/share/pacman/keyrings/angelos-repo.asc"
+      "$TARGET/usr/share/pacman/keyrings/angelos-repo.gpg"
     local key
     key=$(gpg --with-colons --import-options show-only \
       --import /usr/share/angelos/keys/angelos-repo.asc 2>/dev/null |
       awk -F: '/^fpr:/ { print $10; exit }')
     if [[ -n $key ]]; then
       run arch-chroot "$TARGET" pacman-key --init
-      run arch-chroot "$TARGET" pacman-key --add /usr/share/pacman/keyrings/angelos-repo.asc
+      run arch-chroot "$TARGET" pacman-key --add /usr/share/pacman/keyrings/angelos-repo.gpg
       run arch-chroot "$TARGET" pacman-key --lsign-key "$key"
     fi
   fi
