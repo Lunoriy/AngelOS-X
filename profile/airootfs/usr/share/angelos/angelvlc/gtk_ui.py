@@ -480,6 +480,8 @@ class AngelVlcWindow(Gtk.ApplicationWindow):
         self._playlist_list.show_all()
 
     def _state_text(self, state: PlayerState) -> str:
+        if state.error and not state.connected:
+            return state.error
         if not state.running and not state.connected:
             return "VLC is not running. Open a file or URL to start it."
         if not state.connected and state.running:
