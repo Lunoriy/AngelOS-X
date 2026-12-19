@@ -143,6 +143,7 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         "angelos-boot-video.service", "angelos-bootmode.service",
         "angelos-phase-filesystem.service", "angelos-phase-hardware.service",
         "angelos-phase-services.service", "fstrim.timer",
+        "angelos-update-check.timer",
     )
     unit_script = "; ".join(
         f"printf '%s=%s\\n' {unit} \"$(systemctl is-enabled {unit} 2>&1)\""
@@ -196,6 +197,16 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         "/etc/angelos/session-user",
         "/etc/skel/.config/hypr/hyprland.lua",
         "/etc/zsh/zprofile",
+        "/etc/skel/.config/yazi/yazi.toml",
+        "/etc/skel/.config/yazi/keymap.toml",
+        "/etc/skel/.config/yazi/theme.toml",
+        "/usr/share/pacman/keyrings/angelos-repo.asc",
+        "/etc/pacman.d/angelos-repo.conf",
+        "/usr/local/bin/angel-files",
+        "/usr/local/bin/angelos-install",
+        "/usr/share/angelos/tools/angelos-install-core",
+        "/etc/systemd/system/timers.target.wants/angelos-update-check.timer",
+        "/etc/pacman.d/gnupg/trustdb.gpg",
     )
     file_script = "; ".join(
         f"if [ -e {path} ]; then echo 'PRESENT {path}'; else echo 'MISSING {path}'; fi"
@@ -205,6 +216,10 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         "; [ ! -e /etc/systemd/system/getty@tty1.service.d/autologin.conf ] "
         "&& echo AUTOLOGIN_ABSENT || echo AUTOLOGIN_PRESENT"
         "; [ -x /usr/local/bin/angelvd ] && echo ANGELVD_EXEC || echo ANGELVD_NOEXEC"
+        "; for p in /usr/local/bin/angel-files /usr/local/bin/angelos-install "
+        "/usr/share/angelos/tools/angelos-install-core; do "
+        "[ -x \"$p\" ] && echo \"EXEC $p\" || echo \"NOEXEC $p\"; done"
+        "; echo '---USER-YAZI---'; ls -l \"$HOME/.config/yazi/yazi.toml\" 2>&1"
         "; echo '---BOOTVIDEO---'; cat /etc/angelos/boot-video.conf"
         "; echo '---SESSIONUSER---'; cat /etc/angelos/session-user"
     )
@@ -233,6 +248,56 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         result.add("PASS", "target/angelvd", "/usr/local/bin/angelvd executable")
     else:
         result.fail("target/angelvd", "/usr/local/bin/angelvd is missing or not executable")
+    noexec = [line for line in _lines(files_out) if line.startswith("NOEXEC ")]
+    if noexec:
+        result.fail("target/wrapper-exec",
+                    "not executable: " + ", ".join(x.split(" ", 1)[1] for x in noexec))
+    else:
+        result.add("PASS", "target/wrapper-exec",
+                   "angel-files, angelos-install and installer core are executable")
+    user_yazi = files_out.partition("---USER-YAZI---")[2].partition("---BOOTVIDEO---")[0]
+    if ".config/yazi/yazi.toml" in user_yazi and "No such file" not in user_yazi:
+        result.add("PASS", "target/user-yazi", f"~/.config/yazi/yazi.toml present for {user}")
+    else:
+        result.fail("target/user-yazi", f"~/.config/yazi/yazi.toml missing: {user_yazi.strip()[:160]}")
+
+    _status, modes_out = guest.run(
+        "stat -c '%a %n' /etc/sudoers.d/90-angelos "
+        "/etc/skel/.config/yazi/yazi.toml /etc/skel/.config/yazi/keymap.toml "
+        "/etc/skel/.config/yazi/theme.toml /etc/angelos/boot.conf "
+        "/etc/angelos/boot-video.conf /etc/angelos/session-user "
+        "/usr/local/bin/angel-files /usr/local/bin/angelos-install "
+        "/usr/share/angelos/tools/angelos-install-core 2>&1", 60)
+    result.findings["Target file modes"] = _lines(modes_out)
+    modes: dict[str, str] = {}
+    mode_errors: list[str] = []
+    for line in _lines(modes_out):
+        parts = line.split(None, 1)
+        if len(parts) == 2 and re.fullmatch(r"[0-7]{3,4}", parts[0]):
+            modes[parts[1]] = parts[0]
+        else:
+            mode_errors.append(line)
+    expected_modes = {
+        "/etc/sudoers.d/90-angelos": "440",
+        "/etc/skel/.config/yazi/yazi.toml": "644",
+        "/etc/skel/.config/yazi/keymap.toml": "644",
+        "/etc/skel/.config/yazi/theme.toml": "644",
+        "/etc/angelos/boot.conf": "644",
+        "/etc/angelos/boot-video.conf": "644",
+        "/etc/angelos/session-user": "644",
+        "/usr/local/bin/angel-files": "755",
+        "/usr/local/bin/angelos-install": "755",
+        "/usr/share/angelos/tools/angelos-install-core": "755",
+    }
+    for path, want in expected_modes.items():
+        got = modes.get(path)
+        if got != want:
+            mode_errors.append(f"{path}: expected {want}, got {got or 'missing'}")
+    if mode_errors:
+        result.fail("target/permissions", "; ".join(mode_errors[:6]))
+    else:
+        result.add("PASS", "target/permissions",
+                   "sudoers 440, configs/skel 644, wrapper and installer core 755")
 
     _status, cfg = guest.run(
         "printf 'HOSTNAME=%s\\n' \"$(cat /etc/hostname 2>/dev/null)\"; "
@@ -261,6 +326,34 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         result.add("PASS", "target/fstab", "/etc/fstab written")
     else:
         result.fail("target/fstab", "/etc/fstab is missing or empty")
+
+    _status, fstab_out = guest.run(
+        "echo '---UUID---'; echo \"ROOT=$(blkid -s UUID -o value \"$(findmnt -no SOURCE /)\" 2>/dev/null)\"; "
+        "echo \"BOOT=$(blkid -s UUID -o value \"$(findmnt -no SOURCE /boot 2>/dev/null)\" 2>/dev/null)\"; "
+        "echo '---FSTAB---'; cat /etc/fstab 2>&1", 60)
+    result.findings["Target /etc/fstab"] = fstab_out.splitlines()[-40:]
+    uuid_part = fstab_out.partition("---UUID---")[2].partition("---FSTAB---")[0]
+    fstab_text = fstab_out.partition("---FSTAB---")[2]
+    blkid_root = re.search(r"^ROOT=(\S+)", uuid_part, re.M)
+    blkid_boot = re.search(r"^BOOT=(\S+)", uuid_part, re.M)
+    fstab_entries: dict[str, str] = {}
+    for line in fstab_text.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and not line.lstrip().startswith("#") and fields[1] in ("/", "/boot"):
+            fstab_entries[fields[1]] = fields[0]
+    uuid_errors: list[str] = []
+    for mount, value in (("/", blkid_root), ("/boot", blkid_boot)):
+        source = fstab_entries.get(mount, "")
+        uuid = value.group(1) if value else ""
+        if not uuid:
+            uuid_errors.append(f"no blkid UUID for {mount}")
+        elif source != f"UUID={uuid}":
+            uuid_errors.append(f"{mount}: fstab has {source or 'no entry'}, expected UUID={uuid}")
+    if uuid_errors:
+        result.fail("target/fstab-uuids", "; ".join(uuid_errors))
+    else:
+        result.add("PASS", "target/fstab-uuids",
+                   "fstab mounts / and /boot by the block device UUIDs")
 
     # ---------------- dmesg and journal --------------------------------------
     status, dmesg_out = guest.run("dmesg --level=err,warn --no-pager 2>&1 | tail -n 80", 60)
