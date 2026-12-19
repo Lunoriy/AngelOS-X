@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angel – zentrale System-CLI von AngelOS!
-#  Status, Monitoring, Boot, Konfiguration, Themes und Diagnose.
+#  angel - central system CLI of AngelOS!
+#  Status, monitoring, boot, config, themes and diagnostics.
 # ============================================================================
 set -uo pipefail
 
@@ -10,11 +10,11 @@ readonly ANGEL_CLI_VERSION="1.0"
 readonly ANGEL_ETC="/etc/angelos"
 readonly ANGEL_SHARE="/usr/share/angelos"
 
-# Release-Identität (Name, Version, Codename, Edition)
+# Release identity (name, version, codename, edition)
 # shellcheck source=/dev/null
 [[ -r /etc/angelos/release ]] && source /etc/angelos/release
 
-# --- Pfade -----------------------------------------------------------------
+# --- Paths -----------------------------------------------------------------
 angel_home() {
   if [[ ${EUID} -eq 0 && -n ${SUDO_USER:-} ]]; then
     getent passwd "$SUDO_USER" | cut -d: -f6
@@ -27,7 +27,7 @@ angel_user_conf() {
   printf '%s' "${XDG_CONFIG_HOME:-$(angel_home)/.config}/angelos/settings.conf"
 }
 
-# --- Konfiguration ---------------------------------------------------------
+# --- Config ----------------------------------------------------------------
 get_setting() {
   local key=$1 default=${2:-} file line value
   for file in "$(angel_user_conf)" "$ANGEL_ETC/terminal.conf" "$ANGEL_ETC/boot.conf"; do
@@ -75,8 +75,8 @@ load_theme() {
   done < "$file"
 }
 
-# --- Farben / Farbmodi -----------------------------------------------------
-# color = Dawn-Palette, mono = Black-Grayscale-White (nur Schwarz/Grau/Weiß).
+# --- Colors / color modes --------------------------------------------------
+# color = Dawn palette, mono = Black-Grayscale-White (black/gray/white only).
 color_mode() {
   local raw=${ANGELOS_COLOR_MODE:-$(get_setting COLOR_MODE color)}
   case ${raw,,} in
@@ -90,7 +90,7 @@ setup_colors() {
   mode=$(color_mode)
   if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
     if [[ $mode == mono ]]; then
-      # Schwarz/Grau/Weiß: ok/warn/err sind Helligkeitsstufen, kein Farbton.
+      # Black/gray/white: ok/warn/err are brightness levels, not hues.
       C_ACCENT=$'\e[38;2;242;242;242m'
       C_ACCENT2=$'\e[38;2;140;140;140m'
       C_DIM=$'\e[38;2;140;140;140m'
@@ -98,7 +98,7 @@ setup_colors() {
       C_WARN=$'\e[38;2;196;196;196m'
       C_ERR=$'\e[1;38;2;255;255;255m'
     else
-      # Dawn-Palette (dunkel, einheitlich mit Prompt, ls, tree, Wingline).
+      # Dawn palette (dark, same as prompt, ls, tree, Wingline).
       C_ACCENT=$'\e[38;2;230;234;242m'
       C_ACCENT2=$'\e[38;2;138;147;168m'
       C_DIM=$'\e[38;2;138;147;168m'
@@ -114,7 +114,7 @@ setup_colors() {
   fi
 }
 
-# --- Systemdaten -----------------------------------------------------------
+# --- System data -----------------------------------------------------------
 uptime_human() {
   local seconds=${1:-0} days hours minutes
   days=$(( seconds / 86400 ))
@@ -151,7 +151,7 @@ gpu_driver() {
     name=$(basename "$(readlink -f "$link")")
     break
   done
-  printf '%s' "${name:-unbekannt}"
+  printf '%s' "${name:-unknown}"
 }
 
 net_summary() {
@@ -220,24 +220,24 @@ angel_status() {
   printf '  %s╰──────────╯%s   %s%s Edition · %s%s\n' "$C_ACCENT" "$C_RESET" "$C_DIM" "$edition" "$(uname -m)" "$C_RESET"
   printf '\n'
   printf '  %s%-10s%s %s\n' "$C_DIM" "Host" "$C_RESET" "$host"
-  printf '  %s%-10s%s %s (%s-Profil)\n' "$C_DIM" "Benutzer" "$C_RESET" "${USER:-angel}" "$profile"
-  printf '  %s%-10s%s %s\n' "$C_DIM" "Sitzung" "$C_RESET" "$session"
+  printf '  %s%-10s%s %s (%s profile)\n' "$C_DIM" "User" "$C_RESET" "${USER:-angel}" "$profile"
+  printf '  %s%-10s%s %s\n' "$C_DIM" "Session" "$C_RESET" "$session"
   printf '  %s%-10s%s %s\n' "$C_DIM" "Uptime" "$C_RESET" "$(uptime_human "$uptime_s")"
-  printf '  %s%-10s%s %s  %s(%s Kerne)%s\n' "$C_DIM" "Load" "$C_RESET" "$load" "$C_DIM" "$cores" "$C_RESET"
-  printf '  %s%-10s%s %s\n' "$C_DIM" "CPU" "$C_RESET" "${cpu:-unbekannt}"
+  printf '  %s%-10s%s %s  %s(%s cores)%s\n' "$C_DIM" "Load" "$C_RESET" "$load" "$C_DIM" "$cores" "$C_RESET"
+  printf '  %s%-10s%s %s\n' "$C_DIM" "CPU" "$C_RESET" "${cpu:-unknown}"
   printf '  %s%-10s%s %s / %s MiB  %s%s%s %s%%%s\n' \
     "$C_DIM" "RAM" "$C_RESET" "$mem_used" "$mem_total" \
     "$C_ACCENT" "$(bar "$mem_pct")" "$C_RESET" "$mem_pct" "$C_RESET"
-  printf '  %s%-10s%s %s\n' "$C_DIM" "Disk /" "$C_RESET" "${disk:-unbekannt}"
+  printf '  %s%-10s%s %s\n' "$C_DIM" "Disk /" "$C_RESET" "${disk:-unknown}"
   printf '  %s%-10s%s %s\n' "$C_DIM" "GPU" "$C_RESET" "$gpu"
-  printf '  %s%-10s%s %s\n' "$C_DIM" "Netzwerk" "$C_RESET" "$net"
+  printf '  %s%-10s%s %s\n' "$C_DIM" "Network" "$C_RESET" "$net"
   printf '  %s%-10s%s %s%s\n' "$C_DIM" "Theme" "$C_RESET" "$theme" "$([[ -n $temperature ]] && printf '  ·  %s°C' "$temperature")"
   printf '\n'
-  printf '  %sangel monitor%s für Live-Daten · %sangel logs%s für Systemmeldungen\n' "$C_ACCENT2" "$C_RESET" "$C_ACCENT2" "$C_RESET"
+  printf '  %sangel monitor%s for live data · %sangel logs%s for system messages\n' "$C_ACCENT2" "$C_RESET" "$C_ACCENT2" "$C_RESET"
   printf '\n'
 }
 
-# --- Kitty-Theme schreiben -------------------------------------------------
+# --- Write kitty theme -----------------------------------------------------
 kitty_dir() {
   printf '%s' "$(angel_home)/.config/kitty"
 }
@@ -258,8 +258,8 @@ write_kitty_theme() {
   fi
 
   cat > "$conf" <<EOF
-# Erzeugt von \`angel theme\`/\`angel color\` – nicht manuell bearbeiten.
-# $mode_name
+# Generated by \`angel theme\`/\`angel color\` - do not edit manually.
+# Color Mode: $mode_name
 foreground            $fg
 background            $bg
 cursor                $cursor
@@ -289,7 +289,7 @@ reload_session() {
   fi
 }
 
-# --- Unterkommandos --------------------------------------------------------
+# --- Subcommands -----------------------------------------------------------
 cmd_status() {
   angel_status "${1:-}"
 }
@@ -309,7 +309,7 @@ cmd_theme() {
   local action=${1:-list} name=${2:-} dir
   case $action in
     list)
-      printf 'Verfügbare Themes:\n'
+      printf 'Available themes:\n'
       for dir in "$ANGEL_SHARE"/themes/*/; do
         [[ -d $dir ]] || continue
         name=$(basename "$dir")
@@ -319,25 +319,25 @@ cmd_theme() {
           printf '    %s\n' "$name"
         fi
       done
-      printf '\nWechseln mit: angel theme set <name>\n'
+      printf '\nSwitch with: angel theme set <name>\n'
       ;;
     current)
       get_setting THEME preset
       ;;
     set)
       if [[ -z $name || ! -d $ANGEL_SHARE/themes/$name ]]; then
-        printf 'Unbekanntes Theme: %s\n' "${name:-}" >&2
+        printf 'Unknown theme: %s\n' "${name:-}" >&2
         return 1
       fi
       set_setting THEME "$name"
       load_theme
       write_kitty_theme
       reload_session
-      printf 'Theme aktiv: %s%s%s\n' "$C_ACCENT" "$name" "$C_RESET"
-      printf 'Bestehende Shells übernehmen es nach `exec zsh`, neue Fenster sofort.\n'
+      printf 'Theme active: %s%s%s\n' "$C_ACCENT" "$name" "$C_RESET"
+      printf 'Existing shells apply it after `exec zsh`, new windows at once.\n'
       ;;
     *)
-      printf 'Verwendung: angel theme [list|current|set <name>]\n' >&2
+      printf 'Usage: angel theme [list|current|set <name>]\n' >&2
       return 1
       ;;
   esac
@@ -350,27 +350,27 @@ cmd_color() {
       color_mode
       ;;
     list)
-      printf 'Farbmodi:\n'
-      printf '  * color  Color Mode (Dawn-Palette, einheitlich)\n'
-      printf '    mono   Black-Grayscale-White (Schwarz/Grau/Weiß)\n'
-      printf '\nWechseln mit: angel color set color|mono\n'
+      printf 'Color modes:\n'
+      printf '  * color  Color Mode (Dawn palette, uniform)\n'
+      printf '    mono   Black-Grayscale-White (black/gray/white)\n'
+      printf '\nSwitch with: angel color set color|mono\n'
       ;;
     set)
       case ${value,,} in
         color|dawn|colour) value=color ;;
         mono|bw|gray|grayscale|black-grayscale-white|black_grayscale_white) value=mono ;;
-        *) printf 'Unbekannter Farbmodus: %s (color|mono)\n' "${value:-}" >&2; return 1 ;;
+        *) printf 'Unknown color mode: %s (color|mono)\n' "${value:-}" >&2; return 1 ;;
       esac
       set_setting COLOR_MODE "$value"
       export ANGELOS_COLOR_MODE="$value"
       setup_colors
       write_kitty_theme
       reload_session
-      printf 'Farbmodus aktiv: %s%s%s\n' "$C_ACCENT" "$value" "$C_RESET"
-      printf 'Bestehende Shells übernehmen es nach `exec zsh`, neue Fenster sofort.\n'
+      printf 'Color mode active: %s%s%s\n' "$C_ACCENT" "$value" "$C_RESET"
+      printf 'Existing shells apply it after `exec zsh`, new windows at once.\n'
       ;;
     *)
-      printf 'Verwendung: angel color [show|list|set color|mono]\n' >&2
+      printf 'Usage: angel color [show|list|set color|mono]\n' >&2
       return 1
       ;;
   esac
@@ -383,7 +383,7 @@ cmd_transparency() {
     return 0
   fi
   if [[ ! $value =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]]; then
-    printf 'Wert zwischen 0.0 und 1.0 erwartet.\n' >&2
+    printf 'Value between 0.0 and 1.0 expected.\n' >&2
     return 1
   fi
   set_setting TRANSPARENCY "$value"
@@ -391,34 +391,34 @@ cmd_transparency() {
   mkdir -p "$(dirname "$file")"
   printf 'background_opacity %s\n' "$value" > "$file"
   reload_session
-  printf 'Transparenz gesetzt: %s\n' "$value"
+  printf 'Transparency set: %s\n' "$value"
 }
 
 cmd_profile() {
   local action=${1:-list} name=${2:-}
   case $action in
     list)
-      printf 'Verfügbare Profile:\n'
-      printf '  development  – Git, Editoren, Build-Werkzeuge\n'
-      printf '  admin        – systemctl, pacman, Ports\n'
-      printf '  monitoring   – Logs, Sensoren, btop\n'
-      printf '  recovery     – strikter Befehlsschutz, Mount/fsck\n'
-      printf '\nAktiv: %s%s%s\n' "$C_ACCENT" "$(get_setting SHELL_PROFILE development)" "$C_RESET"
-      printf 'Wechseln mit: angel profile set <name>  (danach `exec zsh`)\n'
+      printf 'Available profiles:\n'
+      printf '  development  - Git, editors, build tools\n'
+      printf '  admin        - systemctl, pacman, ports\n'
+      printf '  monitoring   - logs, sensors, btop\n'
+      printf '  recovery     - strict command guard, mount/fsck\n'
+      printf '\nActive: %s%s%s\n' "$C_ACCENT" "$(get_setting SHELL_PROFILE development)" "$C_RESET"
+      printf 'Switch with: angel profile set <name>  (then `exec zsh`)\n'
       ;;
     set)
       case $name in
         development | admin | monitoring | recovery) ;;
         *)
-          printf 'Unbekanntes Profil: %s\n' "${name:-}" >&2
+          printf 'Unknown profile: %s\n' "${name:-}" >&2
           return 1
           ;;
       esac
       set_setting SHELL_PROFILE "$name"
-      printf 'Profil gesetzt: %s%s%s – `exec zsh` lädt es.\n' "$C_ACCENT" "$name" "$C_RESET"
+      printf 'Profile set: %s%s%s - `exec zsh` loads it.\n' "$C_ACCENT" "$name" "$C_RESET"
       ;;
     *)
-      printf 'Verwendung: angel profile [list|set <name>]\n' >&2
+      printf 'Usage: angel profile [list|set <name>]\n' >&2
       return 1
       ;;
   esac
@@ -429,7 +429,7 @@ cmd_channel() {
   current=$(cat "$ANGEL_ETC/channel" 2>/dev/null || printf 'stable')
   case $action in
     list)
-      printf 'Update-Kanäle:\n'
+      printf 'Update channels:\n'
       for file in "$ANGEL_ETC"/channels/*.conf; do
         [[ -r $file ]] || continue
         name=$(basename "$file" .conf)
@@ -440,31 +440,31 @@ cmd_channel() {
           printf '    %-9s %s\n' "$name" "$description"
         fi
       done
-      printf '\nWechseln mit: sudo angel channel set <name>\n'
+      printf '\nSwitch with: sudo angel channel set <name>\n'
       ;;
     show | current)
       printf '%s\n' "$current"
       ;;
     set)
-      [[ -n $name ]] || { printf 'Verwendung: angel channel set <stable|preview|nightly>\n' >&2; return 1; }
+      [[ -n $name ]] || { printf 'Usage: angel channel set <stable|preview|nightly>\n' >&2; return 1; }
       file="$ANGEL_ETC/channels/$name.conf"
-      [[ -r $file ]] || { printf 'Unbekannter Kanal: %s\n' "$name" >&2; return 1; }
-      [[ $EUID -eq 0 ]] || { printf 'Root-Rechte erforderlich (sudo angel channel set %s).\n' "$name" >&2; return 1; }
+      [[ -r $file ]] || { printf 'Unknown channel: %s\n' "$name" >&2; return 1; }
+      [[ $EUID -eq 0 ]] || { printf 'Root rights required (sudo angel channel set %s).\n' "$name" >&2; return 1; }
       # shellcheck source=/dev/null
       source "$file"
       printf '%s\n' "$name" >"$ANGEL_ETC/channel"
       {
-        printf '# AngelOS!-Repository – erzeugt von `angel channel set %s`.\n' "$name"
+        printf '# AngelOS! repository - generated by `angel channel set %s`.\n' "$name"
         printf 'SigLevel = %s\n' "$CHANNEL_SIGLEVEL"
         printf 'Server = %s\n' "$CHANNEL_SERVER"
       } >/etc/pacman.d/angelos-repo.conf
       chmod 644 /etc/pacman.d/angelos-repo.conf
-      printf 'Update-Kanal: %s%s%s (%s)\n' "$C_ACCENT" "$name" "$C_RESET" "$CHANNEL_DESCRIPTION"
-      printf 'Repository geschrieben: /etc/pacman.d/angelos-repo.conf\n'
-      printf 'Jetzt aktualisieren mit: sudo pacman -Syu\n'
+      printf 'Update channel: %s%s%s (%s)\n' "$C_ACCENT" "$name" "$C_RESET" "$CHANNEL_DESCRIPTION"
+      printf 'Repository written: /etc/pacman.d/angelos-repo.conf\n'
+      printf 'Now update with: sudo pacman -Syu\n'
       ;;
     *)
-      printf 'Verwendung: angel channel [list|show|set <name>]\n' >&2
+      printf 'Usage: angel channel [list|show|set <name>]\n' >&2
       return 1
       ;;
   esac
@@ -473,7 +473,7 @@ cmd_channel() {
 cmd_update() {
   local current
   current=$(cat "$ANGEL_ETC/channel" 2>/dev/null || printf 'stable')
-  printf 'Update-Kanal: %s%s%s\n' "$C_ACCENT" "$current" "$C_RESET"
+  printf 'Update channel: %s%s%s\n' "$C_ACCENT" "$current" "$C_RESET"
   local -a pac
   if [[ $EUID -eq 0 ]]; then
     pac=(pacman -Syu "$@")
@@ -492,7 +492,7 @@ cmd_config() {
     path)
       printf 'System:  %s/terminal.conf\n' "$ANGEL_ETC"
       printf 'Boot:    %s/boot.conf\n' "$ANGEL_ETC"
-      printf 'Benutzer: %s\n' "$(angel_user_conf)"
+      printf 'User:     %s\n' "$(angel_user_conf)"
       ;;
     show)
       printf '%-16s %s\n' "THEME" "$(get_setting THEME preset)"
@@ -516,9 +516,9 @@ cmd_config() {
       get_setting "$key"
       ;;
     set)
-      [[ -z $key || -z $value ]] && { printf 'angel config set <KEY> <WERT>\n' >&2; return 1; }
+      [[ -z $key || -z $value ]] && { printf 'angel config set <KEY> <VALUE>\n' >&2; return 1; }
       set_setting "$key" "$value"
-      printf '%s=%s gespeichert.\n' "$key" "$value"
+      printf '%s=%s saved.\n' "$key" "$value"
       [[ $key == THEME ]] && cmd_theme set "$value"
       [[ $key == TRANSPARENCY ]] && cmd_transparency "$value"
       [[ $key == COLOR_MODE ]] && cmd_color set "$value"
@@ -530,7 +530,7 @@ cmd_config() {
           mkdir -p "$(dirname "$dest")"
           [[ -e $dest ]] && cp -a "$dest" "$dest.bak-$(date +%Y%m%d-%H%M%S)"
           cp -a "$src" "$dest"
-          printf 'fastfetch-Konfiguration angepasst: %s\n' "$dest"
+          printf 'fastfetch config adjusted: %s\n' "$dest"
         fi
       fi
       ;;
@@ -545,7 +545,7 @@ cmd_config() {
       exec "${EDITOR:-nano}" "$file"
       ;;
     *)
-      printf 'Verwendung: angel config [show|path|get|set|edit]\n' >&2
+      printf 'Usage: angel config [show|path|get|set|edit]\n' >&2
       return 1
       ;;
   esac
@@ -559,9 +559,9 @@ cmd_boot() {
     mode)
       if [[ -n ${2:-} ]]; then
         set_setting BOOT_MODE "$2"
-        printf 'Standard-Bootmodus für den nächsten Start: %s\n' "$2"
-        printf 'Aktuell aktiv ist der Kernel-Parameter: %s\n' "$(angelboot mode)"
-        printf 'Beim Booten im systemd-boot-Menü mit "e" bearbeiten: angelos.boot=%s\n' "$2"
+        printf 'Default boot mode for the next start: %s\n' "$2"
+        printf 'Currently active is the kernel parameter: %s\n' "$(angelboot mode)"
+        printf 'At boot edit it in the systemd-boot menu with "e": angelos.boot=%s\n' "$2"
       else
         angelboot mode
       fi
@@ -573,15 +573,15 @@ cmd_boot() {
       case ${2:-toggle} in
         on | off)
           set_setting STARTSOUND "$2"
-          printf 'Startsound: %s\n' "$2"
+          printf 'Startup sound: %s\n' "$2"
           ;;
         *)
-          printf 'Startsound: %s\n' "$(get_setting STARTSOUND off)"
+          printf 'Startup sound: %s\n' "$(get_setting STARTSOUND off)"
           ;;
       esac
       ;;
     *)
-      printf 'Verwendung: angel boot [timeline|status|mode [name]|splash <theme>|sound on|off]\n' >&2
+      printf 'Usage: angel boot [timeline|status|mode [name]|splash <theme>|sound on|off]\n' >&2
       return 1
       ;;
   esac
@@ -589,7 +589,7 @@ cmd_boot() {
 
 cmd_history() {
   local histfile="${HISTFILE:-$(angel_home)/.zsh_history}" query=${1:-}
-  [[ -r $histfile ]] || { printf 'Keine History gefunden: %s\n' "$histfile" >&2; return 1; }
+  [[ -r $histfile ]] || { printf 'No history found: %s\n' "$histfile" >&2; return 1; }
   awk -F';' '/^: [0-9]+:[0-9]+;/ {
       ts = $1; sub(/^: /, "", ts)
       cmd = $0; sub(/^[^;]*;/, "", cmd)
@@ -618,51 +618,51 @@ cmd_doctor() {
   check "AngelOS! Kernel" ok "$(uname -r)"
 
   if [[ -d /dev/dri ]]; then
-    check "DRM-Geräte" ok "$(ls /dev/dri/card* 2>/dev/null | paste -sd' ' -)"
+    check "DRM devices" ok "$(ls /dev/dri/card* 2>/dev/null | paste -sd' ' -)"
   else
-    check "DRM-Geräte" fail "/dev/dri fehlt"
+    check "DRM devices" fail "/dev/dri missing"
   fi
 
   if command -v angelbootd >/dev/null 2>&1; then
     if angelbootd --check --quiet; then
-      check "AngelBoot-Overlay" ok "Overlay-Ebene verfügbar"
+      check "AngelBoot overlay" ok "overlay plane available"
     else
-      check "AngelBoot-Overlay" warn "keine Overlay-Ebene (Splash wird übersprungen)"
+      check "AngelBoot overlay" warn "no overlay plane (splash is skipped)"
     fi
   else
-    check "AngelBoot-Overlay" warn "angelbootd nicht installiert"
+    check "AngelBoot overlay" warn "angelbootd not installed"
   fi
 
-  [[ -x /usr/bin/zsh ]] && check "Zsh" ok "$(zsh --version)" || check "Zsh" fail "fehlt"
+  [[ -x /usr/bin/zsh ]] && check "Zsh" ok "$(zsh --version)" || check "Zsh" fail "missing"
   [[ -r /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]] &&
-    check "Autosuggestions" ok "geladen" || check "Autosuggestions" fail "fehlt"
+    check "Autosuggestions" ok "loaded" || check "Autosuggestions" fail "missing"
   [[ -r /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] &&
-    check "Syntax-Highlighting" ok "geladen" || check "Syntax-Highlighting" fail "fehlt"
+    check "Syntax highlighting" ok "loaded" || check "Syntax highlighting" fail "missing"
 
   command -v Hyprland >/dev/null 2>&1 &&
     check "Hyprland" ok "$(Hyprland --version 2>/dev/null | head -1)" ||
-    check "Hyprland" fail "fehlt"
+    check "Hyprland" fail "missing"
   command -v kitty >/dev/null 2>&1 &&
-    check "kitty" ok "$(kitty --version 2>/dev/null)" || check "kitty" fail "fehlt"
+    check "kitty" ok "$(kitty --version 2>/dev/null)" || check "kitty" fail "missing"
 
   if [[ -r $(angel_user_conf) ]] || [[ -r $ANGEL_ETC/terminal.conf ]]; then
-    check "Konfiguration" ok "$(angel_user_conf)"
+    check "Config" ok "$(angel_user_conf)"
   else
-    check "Konfiguration" warn "keine Konfigurationsdatei"
+    check "Config" warn "no config file"
   fi
 
   if journalctl -n 0 >/dev/null 2>&1; then
     check "Journal" ok "$(journalctl --disk-usage 2>/dev/null | sed 's/^.*take up //')"
   else
-    check "Journal" warn "nicht lesbar"
+    check "Journal" warn "not readable"
   fi
 
   printf '\n'
   if (( failures == 0 )); then
-    printf '%sAlle Prüfungen bestanden.%s\n\n' "$C_OK" "$C_RESET"
+    printf '%sAll checks passed.%s\n\n' "$C_OK" "$C_RESET"
     return 0
   fi
-  printf '%s%d Prüfung(en) fehlgeschlagen.%s\n\n' "$C_ERR" "$failures" "$C_RESET"
+  printf '%s%d check(s) failed.%s\n\n' "$C_ERR" "$failures" "$C_RESET"
   return 1
 }
 
@@ -672,15 +672,15 @@ cmd_preset() {
   stamp=$(date +%Y%m%d-%H%M%S)
   case $action in
     status | list)
-      printf 'Preset-Quelle: %s\n' "$src"
+      printf 'Preset source: %s\n' "$src"
       printf 'fastfetch:     %s\n' "$dst/fastfetch/config.jsonc"
-      printf 'btop-Theme:    %s\n' "$dst/btop/themes/angelos.theme"
+      printf 'btop theme:    %s\n' "$dst/btop/themes/angelos.theme"
       printf 'Icons:         %s\n' "$(get_setting PRESET_ICONS 1)"
-      printf 'Login-Fetch:   %s\n' "$(get_setting PRESET_FETCH on)"
-      printf '\nInstallieren/reparieren: angel preset install\n'
+      printf 'Login fetch:   %s\n' "$(get_setting PRESET_FETCH on)"
+      printf '\nInstall/repair: angel preset install\n'
       ;;
     install | reset | repair)
-      [[ -d $src ]] || { printf 'Preset-Verzeichnis fehlt: %s\n' "$src" >&2; return 1; }
+      [[ -d $src ]] || { printf 'Preset directory missing: %s\n' "$src" >&2; return 1; }
       mkdir -p "$dst/fastfetch" "$dst/btop/themes"
       for file in config.jsonc config-plain.jsonc config-image.jsonc config-system.jsonc \
         angelos.txt angelos-ascii.txt angelos.png; do
@@ -711,14 +711,14 @@ cmd_preset() {
         printf 'color_theme = "angelos"\ntheme_background = False\ntruecolor = True\n' \
           > "$dst/btop/btop.conf"
       fi
-      printf 'Preset installiert: %s\n' "$dst"
-      printf 'Neue Shell starten: exec zsh\n'
+      printf 'Preset installed: %s\n' "$dst"
+      printf 'Start a new shell: exec zsh\n'
       ;;
     path)
       printf '%s\n' "$src"
       ;;
     *)
-      printf 'Verwendung: angel preset [status|install|path]\n' >&2
+      printf 'Usage: angel preset [status|install|path]\n' >&2
       return 1
       ;;
   esac
@@ -726,50 +726,50 @@ cmd_preset() {
 
 cmd_help() {
   cat <<'EOF'
-AngelOS! – System-CLI
+AngelOS! - system CLI
 
-  angel center              Kontrollzentrum für alle Terminal-Apps
-  angel vd <URL>            AngelVD: Video/Audio über libVLC
-  angel vencord             Vencord für Discord einrichten
-  angel firefox-theme [status|install|remove]  AngelOS Glass für Firefox
-  angel media               Medienplayer (VLC-Umbau, mpv)
-  angel vlc [datei]         VLC Media Player starten
-  angel files [ordner]      Dateimanager (Yazi) starten
-  angel bt                  Bluetooth-Manager
-  angel net                 WLAN-/LAN-Manager
-  angel audio               Audio-Eingabe/-Ausgabe und Streams
-  angel settings            Einstellungen
-  angel preset [status|install]  Preset (fastfetch/btop) prüfen oder reparieren
-  angel status [--brief]     Systemübersicht
-  angel monitor             Live-Monitoring (btop)
-  angel dashboard           Alias für monitor
-  angel boot [timeline]     Boot-Phasen und Zeitmessung
-  angel boot status         Boot-Modus, Theme, Overlay
-  angel boot mode [name]    Boot-Modus anzeigen/setzen
-  angel boot splash <name>  Splash-Theme wählen
-  angel boot sound on|off   Startsound
-  angel channel [list|set]  Update-Kanal (stable/preview/nightly)
-  angel update              System über den Kanal aktualisieren
-  angel install             Installer für Festplattensysteme starten
-  angel config show|path    Effektive Einstellungen
-  angel config get <KEY>    Einstellung lesen
-  angel config set <K> <V>  Einstellung schreiben
-  angel config edit [ziel]  Konfiguration bearbeiten
-  angel theme [list|set]    Shell-/Terminal-Theme
-  angel color [show|list]   Farbmodus anzeigen
-  angel color set <mode>    color (Dawn) oder mono (Schwarz/Grau/Weiß)
-  angel transparency <0-1>  Deckkraft der Terminals
-  angel profile [list|set]  Shell-Profil
-  angel history [suche]     Durchsuchbare History
-  angel doctor              Systemdiagnose
-  angel logs [optionen]     AngelLog (journalctl-Frontend)
-  angel version             Version
+  angel center              control center for all terminal apps
+  angel vd <URL>            AngelVD: video/audio via libVLC
+  angel vencord             set up Vencord for Discord
+  angel firefox-theme [status|install|remove]  AngelOS Glass for Firefox
+  angel media               media player (VLC refactor, mpv)
+  angel vlc [file]          start VLC Media Player
+  angel files [folder]      start file manager (Yazi)
+  angel bt                  Bluetooth manager
+  angel net                 Wi-Fi/LAN manager
+  angel audio               audio input/output and streams
+  angel settings            settings
+  angel preset [status|install]  check or repair preset (fastfetch/btop)
+  angel status [--brief]    system overview
+  angel monitor             live monitoring (btop)
+  angel dashboard           alias for monitor
+  angel boot [timeline]     boot phases and timing
+  angel boot status         boot mode, theme, overlay
+  angel boot mode [name]    show/set boot mode
+  angel boot splash <name>  choose splash theme
+  angel boot sound on|off   startup sound
+  angel channel [list|set]  update channel (stable/preview/nightly)
+  angel update              update system via the channel
+  angel install             start installer for disk systems
+  angel config show|path    effective settings
+  angel config get <KEY>    read setting
+  angel config set <K> <V>  write setting
+  angel config edit [target] edit config
+  angel theme [list|set]    shell/terminal theme
+  angel color [show|list]   show color mode
+  angel color set <mode>    color (Dawn) or mono (black/gray/white)
+  angel transparency <0-1>  terminal opacity
+  angel profile [list|set]  shell profile
+  angel history [search]    searchable history
+  angel doctor              system diagnostics
+  angel logs [options]      AngelLog (journalctl frontend)
+  angel version             version
 
-Dokumentation: /usr/share/doc/angelos/README.md
+Documentation: /usr/share/doc/angelos/README.md
 EOF
 }
 
-# --- Einstieg --------------------------------------------------------------
+# --- Entry -----------------------------------------------------------------
 load_theme
 setup_colors
 
@@ -811,7 +811,7 @@ case ${1:-help} in
     ;;
   help | --help | -h) cmd_help ;;
   *)
-    printf 'Unbekanntes Kommando: %s\n\n' "$1" >&2
+    printf 'Unknown command: %s\n\n' "$1" >&2
     cmd_help >&2
     exit 1
     ;;
