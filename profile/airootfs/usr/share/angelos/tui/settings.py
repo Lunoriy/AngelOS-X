@@ -65,6 +65,19 @@ def on_off(value: str) -> str:
     return "an" if value == "1" or value == "on" else "aus"
 
 
+def system_boot_setting(key: str, default: str) -> str:
+    """Read a system-level value from /etc/angelos/boot.conf."""
+    try:
+        lines = Path("/etc/angelos/boot.conf").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return default
+    for line in lines:
+        line = line.strip()
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1].strip().strip('"') or default
+    return default
+
+
 class SettingsApp:
     def __init__(self, screen: ui.Screen):
         self.screen = screen
@@ -100,7 +113,7 @@ class SettingsApp:
                     "Deckkraft der Terminalfenster. 1.0 ist deckend, 0.5 sehr transparent."),
                 Row("background", "Hintergrund", cfg.get("BACKGROUND_MODE", "jpeg"),
                     "jpeg/PNG über hyprpaper, video über mpvpaper oder off."),
-                Row("startsound", "Startsound", on_off(cfg.get("STARTSOUND", "off")),
+                Row("startsound", "Startsound", on_off(system_boot_setting("STARTSOUND", "off")),
                     "Spielt beim Sitzungsstart /usr/share/angelos/sounds/start.oga."),
                 Row("profile", "Shell-Profil", cfg.get("SHELL_PROFILE", "development"),
                     "Aliase und Schutzregeln der AngelShell; gilt nach exec zsh."),
@@ -114,9 +127,9 @@ class SettingsApp:
             return [
                 Row("channel", "Update-Kanal", channel,
                     "stable, preview oder nightly. Schreibt /etc/pacman.d/angelos-repo.conf."),
-                Row("boot_mode", "Boot-Modus", cfg.get("BOOT_MODE", "normal"),
-                    "normal, verbose, recovery oder debug; als Kernelparameter beim Start."),
-                Row("splash", "Splash-Theme", cfg.get("SPLASH_THEME", "dark-angel"),
+                Row("boot_mode", "Boot-Modus", system_boot_setting("BOOT_MODE", "normal"),
+                    "normal, verbose, recovery or debug; applies to the next boot."),
+                Row("splash", "Splash-Theme", system_boot_setting("SPLASH_THEME", "dark-angel"),
                     "Boot-Banner und Emblem aus /usr/share/angelos/splash wechseln."),
                 Row("hostname", "Hostname", socket.gethostname(),
                     "Setzt den Systemnamen über hostnamectl; /etc/hosts bleibt unverändert."),
@@ -282,10 +295,11 @@ class SettingsApp:
         self.notify(f"Hintergrund: {value}" if rc == 0 else message, 6)
 
     def toggle_startsound(self):
-        current = self.cfg().get("STARTSOUND", "off")
+        current = system_boot_setting("STARTSOUND", "off")
         target = "off" if current == "on" else "on"
-        rc, message = self.angel("boot", "sound", target)
-        self.notify(f"Startsound: {target}" if rc == 0 else message, 6)
+        rc, out, err = self.priv.root([angel_command(), "boot", "sound", target], timeout=20)
+        message = (err or out or "Error").strip()
+        self.notify(f"Start sound: {target} (next session)" if rc == 0 else message, 6)
 
     def cycle_profile(self):
         current = self.cfg().get("SHELL_PROFILE", "development")
@@ -347,17 +361,18 @@ class SettingsApp:
         self.notify(f"Update-Kanal: {name}" if rc == 0 else (err or out or "Fehler"), 7)
 
     def cycle_boot_mode(self):
-        current = self.cfg().get("BOOT_MODE", "normal")
+        current = system_boot_setting("BOOT_MODE", "normal")
         value = BOOT_MODES[(BOOT_MODES.index(current) + 1) % len(BOOT_MODES)] if current in BOOT_MODES else "normal"
-        rc, message = self.angel("config", "set", "BOOT_MODE", value)
-        self.notify(f"Boot-Modus: {value} (Kernelparameter beim Start)" if rc == 0 else message, 7)
+        rc, out, err = self.priv.root([angel_command(), "boot", "mode", value], timeout=25)
+        message = (err or out or "Error").strip()
+        self.notify(f"Boot mode: {value} (next boot)" if rc == 0 else message, 7)
 
     def choose_splash(self):
         options = splash_themes()
         if not options:
             self.notify("Keine Splash-Themes installiert", 6)
             return
-        current = self.cfg().get("SPLASH_THEME", "dark-angel")
+        current = system_boot_setting("SPLASH_THEME", "dark-angel")
         index = self.screen.choose("Splash-Theme", options, options.index(current) if current in options else 0)
         if index is None:
             return
