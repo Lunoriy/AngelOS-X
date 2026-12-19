@@ -14,6 +14,14 @@ case ${1:-} in
   screenshot | shot) shift; exec /usr/local/bin/angel-shot "$@" ;;
   record | rec) shift; exec /usr/local/bin/angel-record "$@" ;;
   clip | clipboard) shift; exec /usr/local/bin/angel-clip "$@" ;;
+  vlc) shift; exec angel-vlc "$@" ;;
+  help | --help | -h)
+    # Keep the vlc entry in the angel-core help in sync with the routing above.
+    if [[ -r $ANGEL_CORE ]]; then
+      bash "$ANGEL_CORE" "$@" | sed 's|^  angel vlc .*|  angel vlc [file\|URL]      VLC with the AngelOS glass interface|'
+      exit "${PIPESTATUS[0]}"
+    fi
+    ;;
 esac
 
 if [[ ! -r $ANGEL_CORE ]]; then

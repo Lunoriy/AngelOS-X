@@ -85,7 +85,7 @@ brand-related words.
 | `angel history [query]` | searchable shell history |
 | `angel glass [file]` | Angel Player: transparent glass player (`angelvd`) |
 | `angel vd <URL>` | AngelVD TUI: terminal libVLC player |
-| `angel vlc [file]` | start VLC Media Player |
+| `angel vlc [file\|URL]` | VLC with the AngelOS glass interface (`angel-vlc`) |
 | `angel files [dir]` | start Yazi file manager (aliases `files`, `y`) |
 | `angel firefox-theme [status\|install\|remove]` | Firefox theme integration |
 | `angel vencord` | set up Vencord for Discord |
@@ -196,6 +196,14 @@ running instance. The graphical glass player is `angelvd` or `angel glass`
 terminal player). `angel vd`, `angelVD` and `angel video` always start the
 terminal player; `angel media` / `angel player` start the separate mpv-based
 AngelPlayer.
+
+`angel vlc [FILE|URL ...]` starts `angel-vlc`, VLC with the AngelOS glass
+interface. VLC runs without its Qt interface and is controlled over its RC
+interface; the video window is transparent, blurred and rounded through the
+`angelos-vlc-glass` Hyprland rule, and the controller window (`angelos-angel-vlc-glass`)
+shows playback, seek, volume and playlist. The app launcher lists `AngelOS VLC`
+(`angel-vlc.desktop`); see
+[angelvlc/README.md](../profile/airootfs/usr/share/angelos/angelvlc/README.md).
 
 ## Preset and shell look
 

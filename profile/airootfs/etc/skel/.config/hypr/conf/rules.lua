@@ -68,6 +68,32 @@ hl.window_rule({
   opacity = "1.0 override 1.0 override",
 })
 
+-- AngelOS VLC: the dedicated VLC process runs without its own Qt interface,
+-- so only the video output window (class vlc) appears. It gets liquid glass:
+-- translucent, blurred, rounded; fullscreen video stays opaque.
+hl.window_rule({
+  name  = "angelos-vlc-glass",
+  match = { class = "^(vlc|VLC|vlc-media-player)$" },
+
+  blur     = true,
+  rounding = 12,
+  opacity  = "0.88 override 0.84 override 1.0 override",
+})
+
+-- AngelOS VLC controller window: floating, centered, translucent glass
+-- surfaces with blur and rounded corners (text stays opaque via RGBA UI).
+hl.window_rule({
+  name  = "angelos-angel-vlc-glass",
+  match = { class = "^(angel-vlc|AngelVLC|AngelOS VLC)$" },
+
+  float    = true,
+  size     = "70% 70%",
+  center   = true,
+  blur     = true,
+  rounding = 12,
+  opacity  = "0.96 override 0.94 override 1.0 override",
+})
+
 -- AngelVD glass player: floating window, translucent surfaces (blur from the
 -- global decoration.blur setting); fullscreen is solid black without UI.
 -- No window opacity here: the glass comes from RGBA surfaces in the UI.
