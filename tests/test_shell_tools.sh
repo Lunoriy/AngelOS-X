@@ -654,6 +654,16 @@ EOF
   check_contains "angel update unknown action message" "Unknown update action" "$(cat "$tmp/err")"
 }
 
+test_angel_vlc_offline() {
+  local out rc
+  out=$(python3 "$ROOT/tools/test-angel-vlc.py" 2>&1); rc=$?
+  check_rc "angel-vlc offline suite exit" 0 "$rc"
+  check_contains "angel-vlc offline suite summary" "0 failures" "$out"
+  if ((rc != 0)); then
+    printf '%s\n' "$out" >&2
+  fi
+}
+
 test_file_modes
 test_angel_frontend
 test_installer_frontend
@@ -665,6 +675,7 @@ test_starters
 test_installer_copy_list
 test_angel_files_wrapper
 test_update_command
+test_angel_vlc_offline
 
 printf '\n%d passed, %d failed, %d skipped\n' "$passed" "$failed" "$skipped"
 if ((passed == 0)); then
