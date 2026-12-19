@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AngelOS! launcher - loads the shared desktop tools from /usr/share/angelos/tools."""
+"""AngelOS! clipboard history tool - loads the shared desktop tools from /usr/share/angelos/tools."""
 import os
 import sys
 
