@@ -43,6 +43,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Free runner disk space
+        shell: bash
+        run: bash tools/ci-iso-build.sh free-disk
+
       - name: Install build dependencies
         shell: bash
         run: bash tools/ci-iso-build.sh deps
