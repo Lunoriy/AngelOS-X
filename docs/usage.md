@@ -84,8 +84,8 @@ brand-related words.
 | `angel boot timeline\|status\|mode\|splash\|sound` | AngelBoot state and options |
 | `angel history [query]` | searchable shell history |
 | `angel glass [file]` | Angel Player: transparent glass player (`angelvd`) |
-| `angel vd <URL>` | AngelVD TUI: terminal libVLC player |
-| `angel vlc [file]` | start VLC Media Player |
+| `angel vd <URL>` | AngelVD TUI: terminal libvlc player |
+| `angel vlc [file\|URL]` | VLC with the AngelOS glass interface (`angel-vlc`) |
 | `angel files [dir]` | start Yazi file manager (aliases `files`, `y`) |
 | `angel firefox-theme [status\|install\|remove]` | Firefox theme integration |
 | `angel vencord` | set up Vencord for Discord |
@@ -197,6 +197,14 @@ terminal player). `angel vd`, `angelVD` and `angel video` always start the
 terminal player; `angel media` / `angel player` start the separate mpv-based
 AngelPlayer.
 
+`angel vlc [FILE|URL ...]` starts `angel-vlc`, VLC with the AngelOS glass
+interface. VLC runs without its Qt interface and is controlled over its RC
+interface; the video window is transparent, blurred and rounded through the
+`angelos-vlc-glass` Hyprland rule, and the controller window (`angelos-angel-vlc-glass`)
+shows playback, seek, volume and playlist. The app launcher lists `AngelOS VLC`
+(`angel-vlc.desktop`); see
+[angelvlc/README.md](../profile/airootfs/usr/share/angelos/angelvlc/README.md).
+
 ## Preset and shell look
 
 The preset uses grayscale colors only, so the terminal background stays
@@ -205,7 +213,8 @@ visible. `angel preset install` copies the fastfetch configs and the btop theme
 `.bak-<timestamp>`) and sets `color_theme = "angelos"` and
 `theme_background = False` in btop. The shell prompt and icons come from
 `/usr/share/angelos/shell/` and are controlled by `ANGELOS_ICONS`,
-`PRESET_ICONS`, `PRESET_FETCH` and `ANGELOS_NO_FETCH`. A Nerd Font is required
+`PRESET_FETCH`, `PRESET_FETCH` and `PRESET_FETCH` and
+`ANGELOS_NO_FETCH`. A Nerd Font is required
 for icons; for example `ttf-jetbrains-mono-nerd` is part of the image.
 
 ## Update channels and signing

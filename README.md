@@ -13,8 +13,8 @@ kernel, target packages and optional extras sit in a local pacman repository on
 the image, so installing to disk needs no network. The installed system starts
 Hyprland with kitty and Zsh, the AngelOS! bar and launcher, desktop tools
 (screenshots, recording, clipboard), a small set of terminal apps, Angel Player
-(transparent glass player) and AngelVD TUI, Yazi and VLC, AngelBoot boot
-reporting, and AngelLog.
+(transparent glass player), AngelOS VLC (VLC with the AngelOS glass
+interface), AngelVD TUI, Yazi, AngelBoot boot reporting, and AngelLog.
 
 ## Architecture
 
@@ -77,7 +77,7 @@ angel center                # control center for the terminal apps
 angel glass                 # Angel Player: transparent glass libVLC player
 angel vd <URL>              # AngelVD TUI: terminal libVLC player
 angel files                 # Yazi file manager (aliases: files, y)
-angel vlc                   # VLC Media Player
+angel vlc                   # VLC with the AngelOS glass interface
 angel status                # system overview
 angel update                # update through the active channel
 ```
