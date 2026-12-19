@@ -1,12 +1,12 @@
 # ─────────────────────────────────────────────────────────────
-#  AngelOS · zsh preset · schwarz/weiß
-#  Einbinden:  echo 'source ~/.config/angelos/angelos.zsh' >> ~/.zshrc
-#  Für transparenten Hintergrund/Video: nur helle Graustufen (xterm 245–255),
-#  keine dunklen Töne und keine Hintergrund-Abhängigkeit. Fehler = schwarz auf weiß.
-#  Icons: Nerd Font nötig (ICONS.md). Ohne: export ANGELOS_ICONS=0 vor dem source.
+#  AngelOS · zsh preset · black/white
+#  Include:  echo 'source ~/.config/angelos/angelos.zsh' >> ~/.zshrc
+#  For transparent background/video: light grays only (xterm 245-255),
+#  no dark tones and no background dependency. Errors = black on white.
+#  Icons: Nerd Font required (ICONS.md). Without it: export ANGELOS_ICONS=0 before sourcing.
 # ─────────────────────────────────────────────────────────────
 
-# ── Optionen ────────────────────────────────────────────────
+# ── Options ─────────────────────────────────────────────────
 setopt prompt_subst auto_cd interactive_comments
 setopt hist_ignore_all_dups hist_ignore_space share_history inc_append_history
 HISTFILE=${HISTFILE:-$HOME/.zsh_history}
@@ -14,7 +14,7 @@ HISTSIZE=50000
 SAVEHIST=50000
 
 # ── Icons (Nerd Font) ───────────────────────────────────────
-#  ANGELOS_ICONS=0 (vor dem source in der .zshrc) schaltet auf Text-Kürzel um.
+#  ANGELOS_ICONS=0 (before sourcing in .zshrc) switches to text short names.
 : ${ANGELOS_ICONS:=1}
 source "${${(%):-%x}:A:h}/icons.zsh"
 ANGELOS_DISTRO_ICON=${ANGELOS_DISTRO_ICON-$(_angelos_distro)}
@@ -23,14 +23,14 @@ _angelos_head=''
 _angelos_ssh=''
 [[ -n $SSH_CONNECTION ]] && _angelos_ssh=" %F{250}${AI[ssh]}%f"
 
-# ── Git-Info im Prompt ──────────────────────────────────────
+# ── Git info in the prompt ──────────────────────────────────
 autoload -Uz vcs_info
 zstyle ':vcs_info:*' enable git
 zstyle ':vcs_info:git:*' formats       " %F{250}${AI[branch]} %b%f"
 zstyle ':vcs_info:git:*' actionformats " %F{250}${AI[branch]} %b|%a%f"
 
-# ── Kontext-Icons: Umgebung, Projekt-Typ, Befehlsdauer ──────
-#  Erkennung nur über Dateien im aktuellen Ordner (kein Aufruf von node/python -> schnell).
+# ── Context icons: environment, project type, command duration ──
+#  Detection only via files in the current folder (no node/python call -> fast).
 autoload -Uz add-zsh-hook
 zmodload zsh/datetime
 _angelos_preexec() { _angelos_t0=$EPOCHSECONDS }
@@ -63,8 +63,8 @@ add-zsh-hook preexec _angelos_preexec
 add-zsh-hook precmd  _angelos_precmd
 
 # ── Prompt ──────────────────────────────────────────────────
-#  ┌ <distro> user@host [ssh] [root]  <ordner> ~/pfad  <branch> main │ <python> <node> <docker> …  <uhr> 3s
-#  └ ❯            (bei Fehler: weißer Block mit Icon + Exit-Code)
+#  ┌ <distro> user@host [ssh] [root]  <folder> ~/path  <branch> main │ <python> <node> <docker> ...  <clock> 3s
+#  └ ❯            (on error: white block with icon + exit code)
 PROMPT='%F{250}┌%f ${_angelos_head}%B%F{255}%n%b%F{250}@%F{253}%m%f${_angelos_ssh}%(!. %F{255}${AI[root]}%f.)  %F{255}${AI[folder]} %~%f${vcs_info_msg_0_}${ANGELOS_CTX}${ANGELOS_DUR}%(1j. %F{250}${AI[jobs]} %j%f.)
 %F{250}└%f %(?.%F{255}❯%f.%K{255}%F{16} ${AI[err]} %? %k%f %F{255}❯%f) '
 RPROMPT='%F{248}${AI[clock]} %*%f'
@@ -74,17 +74,17 @@ autoload -Uz compinit && compinit -d "${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump"
 zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 zstyle ':completion:*:descriptions' format '%F{250}── %d ──%f'
-zstyle ':completion:*:warnings' format '%F{250}── keine Treffer ──%f'
+zstyle ':completion:*:warnings' format '%F{250}── no matches ──%f'
 
-# ── Dateifarben (ls, eza, Completion) in Graustufen ─────────
+# ── File colors (ls, eza, completion) in grayscale ─────────
 export LS_COLORS='rs=0:no=38;5;252:fi=38;5;252:di=1;38;5;255:ln=4;38;5;254:mh=38;5;252:pi=38;5;248:so=38;5;248:do=38;5;248:bd=38;5;248:cd=38;5;248:or=9;38;5;246:mi=9;38;5;246:su=1;7;38;5;255:sg=1;7;38;5;255:ca=38;5;252:tw=1;38;5;255:ow=1;38;5;255:st=1;38;5;255:ex=1;38;5;255:*.tar=38;5;249:*.gz=38;5;249:*.zip=38;5;249:*.xz=38;5;249:*.zst=38;5;249:*.png=38;5;250:*.jpg=38;5;250:*.jpeg=38;5;250:*.svg=38;5;250:*.mp4=38;5;250:*.md=38;5;254:*.txt=38;5;252'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 export EZA_COLORS='uu=38;5;255:gu=38;5;255:un=38;5;250:gn=38;5;250:da=38;5;249:sn=38;5;252:sb=38;5;250:ur=38;5;252:uw=38;5;255:ux=38;5;255:ue=38;5;255:gr=38;5;252:gw=38;5;255:gx=38;5;255:tr=38;5;252:tw=38;5;255:tx=38;5;255'
-# grep / less / man ebenfalls ohne Farbe
+# grep / less / man also without color
 export GREP_COLORS='mt=1;38;5;255:fn=38;5;250:ln=38;5;248:se=38;5;246'
 export LESS_TERMCAP_md=$'\e[1;38;5;255m' LESS_TERMCAP_us=$'\e[4;38;5;250m' LESS_TERMCAP_ue=$'\e[0m' LESS_TERMCAP_me=$'\e[0m'
 
-# ── Aliase ──────────────────────────────────────────────────
+# ── Aliases ─────────────────────────────────────────────────
 if (( $+commands[eza] )); then
   _angelos_ez='--icons=never'; [[ $ANGELOS_ICONS == 1 ]] && _angelos_ez='--icons=always'
   alias ls="eza --group-directories-first $_angelos_ez"
@@ -101,7 +101,7 @@ alias ff='fastfetch'
 alias top='btop'
 alias icons='bash ~/.config/angelos/test-icons.sh'
 
-# ── Plugins (falls installiert) ─────────────────────────────
+# ── Plugins (if installed) ─────────────────────────────────
 for p in /usr/share/zsh/plugins/zsh-autosuggestions \
          /usr/share/zsh-autosuggestions \
          ${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh-autosuggestions; do
@@ -132,7 +132,7 @@ if (( ${+ZSH_HIGHLIGHT_STYLES} )); then
   ZSH_HIGHLIGHT_STYLES[arg0]='fg=255,bold'
 fi
 
-# ── fastfetch beim Start (nur oberste interaktive Shell) ────
+# ── fastfetch at start (top interactive shell only) ─────────
 if [[ -o interactive && $SHLVL -le 1 && -z $ANGELOS_NO_FETCH ]] && (( $+commands[fastfetch] )); then
   fastfetch
 fi

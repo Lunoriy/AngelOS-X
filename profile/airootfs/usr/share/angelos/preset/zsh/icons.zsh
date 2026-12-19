@@ -1,8 +1,8 @@
 # ─────────────────────────────────────────────────────────────
-#  AngelOS · Icons (Nerd Font)            – wird von angelos.zsh geladen
-#  ANGELOS_ICONS=1 (Standard): Nerd-Font-Icons   ·   =0: Text-Kürzel
-#  Übersicht aller Icons: ICONS.md  ·  Anzeige-Test: ~/.config/angelos/test-icons.sh
-#  Eigenes Icon ersetzen: nach dem source z. B.  AI[python]=$'\ue606'
+#  AngelOS · icons (Nerd Font)            - loaded by angelos.zsh
+#  ANGELOS_ICONS=1 (default): Nerd Font icons   ·   =0: text short names
+#  All icons: ICONS.md  ·  display test: ~/.config/angelos/test-icons.sh
+#  Replace an icon: after sourcing, e.g.  AI[python]=$'\ue606'
 # ─────────────────────────────────────────────────────────────
 typeset -gA AI
 if [[ ${ANGELOS_ICONS:-1} == 1 ]]; then
@@ -157,8 +157,8 @@ else
   )
 fi
 
-# Distro-Icon aus /etc/os-release (ID und ID_LIKE); AngelOS & Unbekanntes -> Tux.
-# Überschreiben:  export ANGELOS_DISTRO_ICON=$'\uf31a'   (leer lassen = kein Icon)
+# Distro icon from /etc/os-release (ID and ID_LIKE); AngelOS and unknown -> Tux.
+# Override:  export ANGELOS_DISTRO_ICON=$'\uf31a'   (leave empty = no icon)
 _angelos_distro() {
   [[ ${ANGELOS_ICONS:-1} == 1 ]] || return 0
   local icon=$'\uf31a' ids w

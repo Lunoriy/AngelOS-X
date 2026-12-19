@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-  // AngelOS – System-Fallback, wenn ~/.config/fastfetch noch nicht existiert.
-  // Absoluter Logopfad, damit fastfetch auch als root oder für neue Benutzer läuft.
+  // AngelOS - system fallback when ~/.config/fastfetch does not exist yet.
+  // Absolute logo path so fastfetch also runs as root or for new users.
   "logo": {
     "type": "file",
     "source": "/usr/share/angelos/preset/fastfetch/angelos.txt",
@@ -25,7 +25,7 @@
     { "type": "host", "key": "\uf108 Host" },
     { "type": "kernel", "key": "\uf085 Kernel" },
     { "type": "uptime", "key": "\uf017 Uptime" },
-    { "type": "packages", "key": "\uf1b2 Pakete" },
+    { "type": "packages", "key": "\uf1b2 Packages" },
     { "type": "shell", "key": "\uf120 Shell" },
     { "type": "de", "key": "\uf009 DE" },
     { "type": "wm", "key": "\uf2d0 WM" },
@@ -38,7 +38,7 @@
     { "type": "disk", "key": "\uf0a0 Disk", "folders": "/" },
     { "type": "display", "key": "\uf26c Display" },
     { "type": "localip", "key": "\uf0ac IP" },
-    { "type": "battery", "key": "\uf240 Akku" },
+    { "type": "battery", "key": "\uf240 Battery" },
     { "type": "wallpaper", "key": "\uf03e Wallpaper" },
     "break",
     {
