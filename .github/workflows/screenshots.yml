@@ -8,7 +8,7 @@ name: Screenshots
 # Triggers:
 #   * workflow_run after "iso-build" finishes (uses that run's artifact)
 #   * workflow_dispatch with optional run_id / iso_artifact / iso_url
-#   * pull requests to main
+#   * push to feat/screenshot-ci and pull requests to main
 
 on:
   workflow_dispatch:
@@ -39,6 +39,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
+  push:
+    branches: [feat/screenshot-ci]
 
 permissions:
   contents: read
@@ -99,11 +101,59 @@ jobs:
           ISO_URL: ${{ steps.resolve.outputs.iso_url }}
         run: |
           mkdir -p screenshots-out/iso
-          curl -fL --retry 3 --retry-delay 5 -o screenshots-out/iso/angelos.iso "$ISO_URL‚‚ˆH˜[YNˆ[œÝ[QSUH[™[\œÂˆYŽˆÝ\Ëœ™\ÛÛ™K›Ý]]ËœÚÚ\OH	ÝYIÂˆ[ŽˆˆÝYÈ\YÙ]\]H\\BˆÝYÈ\YÙ][œÝ[^HK[›ËZ[œÝ[\™XÛÛ[Y[™ÈˆY[]K\Þ\Ý[K^ˆY[]K]][ÈÝ›Yˆ]ÛÛÈÜÙœÝÛÛÈÜœš\ÛÈˆ]ÛŒË\[‚ˆH˜[YNˆØ\\™HØÜ™Y[œÚÝÈ[ˆQSUBˆYŽˆÝ\Ëœ™\ÛÛ™K›Ý]]ËœÚÚ\OH	ÝYIÂˆ[Ž‚ˆ“ÓÕÕSQSÕUˆ	ÞÈÚ]X‹™]™[š[œ]Ë˜›ÛÝÝ[Y[Ý]	ÌML	È_Bˆ[ŽˆˆÙ]
-ÙBˆZÙ\ˆ\ØÜ™Y[œÚÝË[Ý]ˆš[™ØÜ™Y[œÚÝË[Ý]Ú\ÛÈ[X^\ˆ]\Hˆ\š[ˆ	É\	\Èž]\×‰ÂˆTÓÏI
-š[™ØÜ™Y[œÚÝË[Ý]Ú\ÛÈ[X^\ˆ]\Hˆ
-[˜[YHŠ‹š\ÛÈˆ[È[˜[YHŠ‹š[YÈˆ
-HXY[ŒJBˆYˆÈ^ˆ‰TÓÈˆNÈ[‚ˆXÚÈˆÈÈ[™Ù[ÔÈHØÜ™Y[œÚÝÈHRSˆˆ‰ÒUP—ÔÕTÔÕSSPT–H‚ˆXÚÈŠŠ”™\Ý[ŠŠˆRSHHÝÛ›ØYY\Y˜XÝÙ\È›ÝÛÛZ[ˆ[ˆš\ÛÈš[Kˆˆˆ‰ÒUP—ÔÕTÔÕSSPT–H‚ˆXÚÈ‘RS\ÛÈš[Nˆ›Èš\ÛËËš[YÈ›Ý[™[ˆ\Y˜XÝˆˆØÜ™Y[œÚÝË[Ý]ÜÙ\šX[›ÙÂˆ^]BˆšBˆ]ÛŒÈÛÛËÜØÜ™Y[œÚÝËœHKZ\ÛÈ‰TÓÈˆK[Ý]ØÜ™Y[œÚÝË[Ý]ˆK[[ÙH›Ü›X[K][Y[Ý]‰Ð“ÓÕÕSQSÕU‹LMLH‚ˆ˜ÏIÂˆYˆÈYˆØÜ™Y[œÚÝË[Ý]ÜÝ[[X\žK›YNÈ[‚ˆØ]ØÜ™Y[œÚÝË[Ý]ÜÝ[[X\žK›Yˆ‰ÒUP—ÔÕTÔÕSSPT–H‚ˆšBˆ^]‰˜È‚‚ˆH˜[YNˆ[œÝ\™HÝ]]\™XÝÜšY\È^\ÝˆYŽˆ[Ø^\Ê
-Bˆ[ŽˆˆZÙ\ˆ\ØÜ™Y[œÚÝË[Ý]ÜØÜ™Y[ÂˆÝXÚØÜ™Y[œÚÝË[Ý]ÜÙ\šX[›ÙÂ‚ˆH˜[YNˆ\ØYØÜ™Y[œÚÝÂˆYŽˆ[Ø^\Ê
-Bˆ\Ù\ÎˆXÝ[ÛœËÝ\ØYX\Y˜XÝˆÚ]‚ˆ˜[YNˆ[™Ù[ÜË^\ØÜ™Y[œÚÝÂˆ]ˆØÜ™Y[œÚÝË[Ý]ÜØÜ™Y[œËÂˆ™][[Û‹Y^\ÎˆBˆY‹[›ËYš[\ËY›Ý[™ˆYÛ›Ü™B‚ˆH˜[YNˆ\ØYÙ\šX[ÙÂˆYŽˆ[Ø^\Ê
-Bˆ\Ù\ÎˆXÝ[ÛœËÝ\ØYX\Y˜XÝˆÚ]‚ˆ˜[YNˆØÜ™Y[œÚÝË\Ù\šX[[ÙÂˆ]ˆØÜ™Y[œÚÝË[Ý]ÜÙ\šX[›ÙÂˆ™][[Û‹Y^\ÎˆBˆY‹[›ËYš[\ËY›Ý[™ˆØ\›‚
+          curl -fL --retry 3 --retry-delay 5 -o screenshots-out/iso/angelos.iso "$ISO_URL"
+
+      - name: Install QEMU and helpers
+        if: steps.resolve.outputs.skip != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf mtools dosfstools xorriso \
+            python3-pil
+
+      - name: Capture screenshots in QEMU
+        if: steps.resolve.outputs.skip != 'true'
+        env:
+          BOOT_TIMEOUT: ${{ github.event.inputs.boot_timeout || '1500' }}
+        run: |
+          set +e
+          mkdir -p screenshots-out
+          find screenshots-out/iso -maxdepth 2 -type f -printf '%p %s bytes\n'
+          ISO=$(find screenshots-out/iso -maxdepth 2 -type f \( -name '*.iso' -o -name '*.img' \) | head -n1)
+          if [ -z "$ISO" ]; then
+            echo "## AngelOS! X screenshots - FAIL" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Result:** FAIL - the downloaded artifact does not contain an .iso file." >> "$GITHUB_STEP_SUMMARY"
+            echo "FAIL iso file: no .iso/.img found in artifact" > screenshots-out/serial.log
+            exit 1
+          fi
+          python3 tools/screenshots.py --iso "$ISO" --out screenshots-out \
+            --mode normal --timeout "${BOOT_TIMEOUT:-1500}"
+          rc=$?
+          if [ -f screenshots-out/summary.md ]; then
+            cat screenshots-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
+
+      - name: Ensure output directories exist
+        if: always()
+        run: |
+          mkdir -p screenshots-out/screens
+          touch screenshots-out/serial.log
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: angelos-x-screenshots
+          path: screenshots-out/screens/
+          retention-days: 5
+          if-no-files-found: ignore
+
+      - name: Upload serial log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-serial-log
+          path: screenshots-out/serial.log
+          retention-days: 5
+          if-no-files-found: warn
