@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Importiert ein eigenes Boot-Splash-Banner für AngelBoot.
+"""Import a custom boot splash banner for AngelBoot.
 
-Das Banner wird auf die gewünschte Breite skaliert und als ANGR-Rohdatei
-(`ANGR` + 2 × uint32 LE + RGBA) in die Splash-Themes geschrieben. PNG wird
-ohne Zusatzpakete gelesen; für JPEG oder exotische PNGs wird Pillow genutzt,
-falls installiert.
+The banner is scaled to the requested width and written as an ANGR raw file
+(`ANGR` + 2 x uint32 LE + RGBA) into the splash themes. PNG is read without
+extra packages; for JPEG or exotic PNGs Pillow is used if installed.
 
-Beispiel:
+Example:
     python3 tools/splash-import.py branding/boot-splash.png --themes all
     python3 tools/splash-import.py banner.jpg --themes dark-angel --opacity 0.85
 """
@@ -29,7 +28,7 @@ class UnsupportedImage(Exception):
 
 
 # ---------------------------------------------------------------------------
-# PNG lesen (8 Bit, nicht interlaced, RGB/RGBA/Graustufen)
+# Read PNG (8 bit, not interlaced, RGB/RGBA/grayscale)
 # ---------------------------------------------------------------------------
 
 def read_png(path: str) -> tuple[int, int, bytearray]:
@@ -37,7 +36,7 @@ def read_png(path: str) -> tuple[int, int, bytearray]:
         data = handle.read()
 
     if data[:8] != b"\x89PNG\r\n\x1a\n":
-        raise UnsupportedImage("keine PNG-Datei")
+        raise UnsupportedImage("not a PNG file")
 
     pos = 8
     idat = bytearray()
@@ -59,20 +58,20 @@ def read_png(path: str) -> tuple[int, int, bytearray]:
             break
 
     if width is None or height is None:
-        raise UnsupportedImage("IHDR fehlt")
+        raise UnsupportedImage("IHDR missing")
     if bit_depth != 8:
-        raise UnsupportedImage(f"nur 8 Bit unterstützt (gefunden: {bit_depth})")
+        raise UnsupportedImage(f"only 8 bit supported (found: {bit_depth})")
     if interlace != 0:
-        raise UnsupportedImage("interlaced PNG wird nicht unterstützt")
+        raise UnsupportedImage("interlaced PNG is not supported")
     if color_type not in (0, 2, 4, 6):
-        raise UnsupportedImage(f"PNG-Farbtyp {color_type} wird nicht unterstützt")
+        raise UnsupportedImage(f"PNG color type {color_type} is not supported")
 
     channels = {0: 1, 2: 3, 4: 2, 6: 4}[color_type]
     raw = zlib.decompress(bytes(idat))
     stride = width * channels
     expected = height * (stride + 1)
     if len(raw) < expected:
-        raise UnsupportedImage("unvollständige Bilddaten")
+        raise UnsupportedImage("incomplete image data")
 
     lines = bytearray(height * stride)
     previous = bytearray(stride)
@@ -104,7 +103,7 @@ def read_png(path: str) -> tuple[int, int, bytearray]:
                 predictor = left if (pa <= pb and pa <= pc) else (up if pb <= pc else up_left)
                 line[x] = (line[x] + predictor) & 0xFF
         elif filter_type != 0:
-            raise UnsupportedImage(f"unbekannter PNG-Filter {filter_type}")
+            raise UnsupportedImage(f"unknown PNG filter {filter_type}")
 
         lines[y * stride : (y + 1) * stride] = line
         previous = line
@@ -133,9 +132,9 @@ def read_png(path: str) -> tuple[int, int, bytearray]:
 def read_with_pillow(path: str) -> tuple[int, int, bytearray]:
     try:
         from PIL import Image  # type: ignore
-    except ImportError as exc:  # pragma: no cover - nur ohne Pillow
+    except ImportError as exc:  # pragma: no cover - only without Pillow
         raise UnsupportedImage(
-            "Format benötigt Pillow (pacman -S python-pillow)"
+            "format requires Pillow (pacman -S python-pillow)"
         ) from exc
 
     with Image.open(path) as image:
@@ -153,7 +152,7 @@ def read_image(path: str) -> tuple[int, int, bytearray]:
 
 
 # ---------------------------------------------------------------------------
-# Skalieren und schreiben
+# Scale and write
 # ---------------------------------------------------------------------------
 
 def resize(rgba: bytearray, width: int, height: int, new_width: int,
@@ -233,38 +232,38 @@ def write_rgba(path: str, width: int, height: int, rgba: bytearray) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Eigenes AngelBoot-Splash-Banner importieren"
+        description="Import a custom AngelBoot splash banner"
     )
-    parser.add_argument("image", help="PNG (mit Alpha) oder Bilddatei (Pillow)")
+    parser.add_argument("image", help="PNG (with alpha) or image file (Pillow)")
     parser.add_argument(
         "--themes",
         default="all",
-        help="'all' oder kommagetrennte Themes (minimal,dark-angel,technical-hud)",
+        help="'all' or comma-separated themes (minimal,dark-angel,technical-hud)",
     )
     parser.add_argument(
         "--width",
         type=int,
         default=DEFAULT_WIDTH,
-        help=f"Zielbreite in Pixeln (Standard {DEFAULT_WIDTH}, max {MAX_OUTPUT_WIDTH})",
+        help=f"target width in pixels (default {DEFAULT_WIDTH}, max {MAX_OUTPUT_WIDTH})",
     )
     parser.add_argument(
         "--opacity",
         type=float,
         default=1.0,
-        help="Alpha-Multiplikator 0.0–1.0 (für deckende Banner sinnvoll)",
+        help="alpha multiplier 0.0-1.0 (useful for opaque banners)",
     )
     parser.add_argument(
         "--out",
-        help="nur diese ANGR-Datei schreiben (für Tests)",
+        help="write only this ANGR file (for tests)",
     )
     parser.add_argument(
         "--preview",
-        help="normalisiertes PNG zusätzlich hier ablegen",
+        help="also save a normalized PNG here",
     )
     args = parser.parse_args()
 
     if not os.path.isfile(args.image):
-        print(f"Datei nicht gefunden: {args.image}", file=sys.stderr)
+        print(f"File not found: {args.image}", file=sys.stderr)
         return 1
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -275,7 +274,7 @@ def main() -> int:
     try:
         width, height, rgba = read_image(args.image)
     except UnsupportedImage as exc:
-        print(f"Bild nicht lesbar: {exc}", file=sys.stderr)
+        print(f"Image not readable: {exc}", file=sys.stderr)
         return 1
 
     target_width = max(64, min(args.width, MAX_OUTPUT_WIDTH))
@@ -304,19 +303,19 @@ def main() -> int:
 
     for target in targets:
         write_rgba(target, width, height, rgba)
-        print(f"  ✓ {os.path.relpath(target, root)}  ({width}×{height})")
+        print(f"  ✓ {os.path.relpath(target, root)}  ({width}x{height})")
 
     opaque = all(alpha == 255 for alpha in rgba[3::4])
     if opaque and opacity >= 1.0:
         print(
-            "  ! Das Banner ist vollständig deckend und verdeckt im Overlay\n"
-            "    den Kerneltext darunter. Für Transparenz: --opacity 0.85",
+            "  ! The banner is fully opaque and hides the kernel text\n"
+            "    underneath in the overlay. For transparency: --opacity 0.85",
             file=sys.stderr,
         )
 
     print(
-        f"Boot-Splash-Banner importiert: {args.image} -> {width}×{height}\n"
-        "  banner.rgba hat Vorrang vor dem generierten Emblem (logo.rgba)."
+        f"Boot splash banner imported: {args.image} -> {width}x{height}\n"
+        "  banner.rgba takes priority over the generated emblem (logo.rgba)."
     )
     return 0
 

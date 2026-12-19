@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Erzeugt die mitgelieferten AngelOS!-Medien.
+"""Create the bundled AngelOS! media.
 
-  profile/.../backgrounds/angelos-auriel.mp4  12-s-Loop, 1280×720, H.264
-  profile/.../sounds/start.oga                sanfter Startsound, Vorbis
+  profile/.../backgrounds/angelos-auriel.mp4  12 s loop, 1280x720, H.264
+  profile/.../sounds/start.oga                soft startup sound, Vorbis
 
-Das Video wird als Folge von 640×360-Frames gerendert und von ffmpeg auf
-1280×720 skaliert. Der Ton wird synthetisiert und als WAV geschrieben,
-anschließend nach Ogg Vorbis konvertiert.
+The video is rendered as a sequence of 640x360 frames and scaled to
+1280x720 by ffmpeg. The sound is synthesized and written as WAV, then
+converted to Ogg Vorbis.
 
-Voraussetzungen: Python mit numpy und Pillow, ffmpeg im PATH (oder FFMPEG).
+Requirements: Python with numpy and Pillow, ffmpeg in PATH (or FFMPEG).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def ffmpeg() -> str:
     candidate = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
     if not candidate:
         raise SystemExit(
-            "ffmpeg fehlt. Installieren (pacman -S ffmpeg) oder FFMPEG=/pfad setzen."
+            "ffmpeg missing. Install it (pacman -S ffmpeg) or set FFMPEG=/path."
         )
     return candidate
 
@@ -101,7 +101,7 @@ def render_video(binary: str, workdir: str) -> None:
     frames_dir = os.path.join(workdir, "frames")
     os.makedirs(frames_dir, exist_ok=True)
     count = render_frames(frames_dir)
-    print(f"  · {count} Frames gerendert, ffmpeg kodiert ...")
+    print(f"  · {count} frames rendered, ffmpeg encodes ...")
     os.makedirs(BACKGROUNDS, exist_ok=True)
     subprocess.run(
         [
