@@ -732,6 +732,7 @@ main() {
   check_prerequisites
   prompt_identity
   prompt_passwords
+  choose_extras
   choose_disk
   partition_disk
   prepare_crypto
