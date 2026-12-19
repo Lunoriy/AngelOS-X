@@ -1,5 +1,5 @@
 post_install() {
-  echo ">>> AngelOS! Kernel 1.0 (Fable): Initramfs wird erzeugt ..."
+  echo ">>> AngelOS! Kernel 1.0 (Fable): generating initramfs ..."
   mkinitcpio -p linux-angel
 }
 
