@@ -7,10 +7,17 @@ display or root access is needed.
 from __future__ import annotations
 
 import base64
+import json
+import os
 import re
 import shlex
+import socket
+import subprocess
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 
@@ -26,9 +33,14 @@ CLIP = "/usr/share/angelos/backgrounds/angelos-auriel.mp4"
 class FakeCapture:
     def __init__(self) -> None:
         self.files: list[str] = []
+        self.last_info: dict = {}
 
     def capture(self, name: str, *, settle: float = 0.5) -> str:
         self.files.append(name)
+        self.last_info = {
+            "file": name, "width": 1280, "height": 800,
+            "resolution": "1280x800", "bytes": 4096, "non_empty": True,
+        }
         return name
 
 
@@ -294,6 +306,214 @@ class PlanTests(unittest.TestCase):
             "installer screen (angelos.boot=installer, tty1)",
         ):
             self.assertIn(scene, PLANNED_SCENES)
+
+
+class ManifestAndPublishTests(unittest.TestCase):
+    def test_scene_run_records_verified_images_for_manifest(self) -> None:
+        report = ShotReport()
+        capture = FakeCapture()
+        vm = FakeVm()
+        with mock.patch.object(scenes.time, "sleep", lambda _s: None), \
+                mock.patch.object(scenes, "HyprSession", FakeSession):
+            scenes.run_desktop_scenes(FakeGuest(), vm, capture, report)
+        by_scene = {image["scene"]: image for image in report.images}
+        for scene in scenes.DESKTOP_SCENES:
+            self.assertIn(scene, by_scene)
+            self.assertTrue(by_scene[scene]["non_empty"])
+            self.assertEqual(by_scene[scene]["resolution"], "1280x800")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = report.write_manifest(Path(tmp), "PASS")
+            manifest = json.loads(path.read_text())
+        self.assertEqual(manifest["verdict"], "PASS")
+        self.assertIn("desktop.png", [i["file"] for i in manifest["images"]])
+
+    def test_publish_copies_only_pass_non_empty_and_updates_readme(self) -> None:
+        from screenshots import publish
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "out"
+            out.mkdir()
+            (out / "desktop.png").write_bytes(b"real-png")
+            (out / "shell.png").write_bytes(b"blank-png")
+            (out / "manifest.json").write_text(json.dumps({"images": [
+                {"scene": "desktop (top bar)", "file": "desktop.png",
+                 "status": "PASS", "non_empty": True},
+                {"scene": "shell (kitty)", "file": "shell.png",
+                 "status": "PASS", "non_empty": False},
+                {"scene": "Yazi file manager", "file": "yazi.png",
+                 "status": "FAIL", "non_empty": True},
+            ]}))
+            readme = root / "README.md"
+            readme.write_text("# Project\n")
+            images = root / "docs" / "images"
+            result = publish.publish(out, readme, images)
+            self.assertEqual(result["copied"], ["desktop.png"])
+            self.assertTrue((images / "desktop.png").is_file())
+            self.assertFalse((images / "shell.png").exists())
+            self.assertFalse((images / "yazi.png").exists())
+            text = readme.read_text()
+            self.assertIn("![Desktop with the top bar](docs/images/desktop.png)", text)
+            self.assertNotIn("Shell (kitty)", text)
+
+    def test_publish_dry_run_changes_nothing(self) -> None:
+        from screenshots import publish
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "out"
+            out.mkdir()
+            (out / "desktop.png").write_bytes(b"real-png")
+            (out / "manifest.json").write_text(json.dumps({"images": [
+                {"scene": "desktop (top bar)", "file": "desktop.png",
+                 "status": "PASS", "non_empty": True},
+            ]}))
+            readme = root / "README.md"
+            readme.write_text("# Project\n")
+            result = publish.publish(out, readme, root / "docs" / "images", dry_run=True)
+            self.assertEqual(result["copied"], ["desktop.png"])
+            self.assertFalse((root / "docs").exists())
+            self.assertEqual(readme.read_text(), "# Project\n")
+
+
+class QmpTests(unittest.TestCase):
+    class FakeSock:
+        def __init__(self, replies: list[dict]) -> None:
+            payload = "".join(json.dumps(r) + "\n" for r in replies).encode()
+            self.buf = bytearray(payload)
+            self.sent: list[bytes] = []
+
+        def recv(self, n: int) -> bytes:
+            chunk = bytes(self.buf[:n])
+            del self.buf[:n]
+            return chunk
+
+        def sendall(self, data: bytes) -> None:
+            self.sent.append(data)
+
+        def close(self) -> None:
+            pass
+
+    def test_qmp_key_events_order(self) -> None:
+        from screenshots import qmp
+        events = qmp.qmp_key_events("meta_l-spc")
+        self.assertEqual([e["data"]["key"]["data"] for e in events],
+                         ["meta_l", "spc", "spc", "meta_l"])
+        self.assertEqual([e["data"]["down"] for e in events],
+                         [True, True, False, False])
+
+    def test_qmp_client_commands_over_existing_socket(self) -> None:
+        from screenshots import qmp
+        sock = self.FakeSock([
+            {"QMP": {"version": {}, "capabilities": []}},
+            {"return": {}},
+            {"return": {}},
+            {"return": "ok"},
+            {"error": {"desc": "not supported"}},
+            {"return": ""},
+        ])
+        client = qmp.QmpClient("/nonexistent/qmp.sock", sock=sock).connect()
+        client.sendkey("meta_l-spc")
+        client.hmp("mouse_button 1")
+        client.sendkey("esc")
+        sent = [json.loads(item.decode()) for item in sock.sent]
+        self.assertEqual(sent[1]["execute"], "input-send-event")
+        self.assertEqual(sent[2]["execute"], "human-monitor-command")
+        self.assertEqual(sent[3]["execute"], "input-send-event")
+        self.assertEqual(sent[4]["execute"], "human-monitor-command")
+        self.assertIn("send-key esc", sent[4]["arguments"]["command-line"])
+
+    def test_qemu_vm_adds_qmp_socket_only_when_enabled(self) -> None:
+        from qemu_smoke import vm as vm_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ovmf_code = root / "code.fd"
+            ovmf_vars = root / "vars.fd"
+            ovmf_code.write_bytes(b"code")
+            ovmf_vars.write_bytes(b"vars")
+            iso = root / "angelos.iso"
+            iso.write_bytes(b"iso")
+            work = root / "work"
+            work.mkdir()
+            esp = root / "esp.img"
+            esp.write_bytes(b"esp")
+            with mock.patch.object(vm_mod, "find_ovmf", return_value=(str(ovmf_code), str(ovmf_vars))):
+                vm_qmp = vm_mod.QemuVm(iso=iso, esp=esp, work=work, out=root,
+                                       mem_mb=1024, cpus=1, qmp=True)
+                cmd = vm_qmp.build_cmd()
+                self.assertIn("-qmp", cmd)
+                self.assertIn(f"unix:{vm_qmp.qmp_sock},server=on,wait=off", cmd)
+                vm_hmp = vm_mod.QemuVm(iso=iso, esp=esp, work=work, out=root,
+                                       mem_mb=1024, cpus=1)
+                self.assertNotIn("-qmp", vm_hmp.build_cmd())
+
+    def test_hypr_session_prefers_qmp_for_input(self) -> None:
+        from screenshots.session import HyprSession
+
+        class FakeQmp:
+            def __init__(self) -> None:
+                self.keys: list[str] = []
+                self.clicks: list[tuple[int, int]] = []
+
+            def sendkey(self, keys: str) -> None:
+                self.keys.append(keys)
+
+            def click(self, x: int, y: int) -> None:
+                self.clicks.append((x, y))
+
+        class FakeVmQmp(FakeVm):
+            def __init__(self) -> None:
+                super().__init__()
+                self.qmp = FakeQmp()
+
+            def monitor(self, command: str, timeout: float = 15) -> str:
+                raise AssertionError(f"HMP must not be used when QMP works: {command}")
+
+        vm = FakeVmQmp()
+        session = HyprSession(FakeGuest(), vm)
+        with mock.patch("screenshots.session.time.sleep", lambda _s: None):
+            session.sendkey("meta_l-spc")
+            session.click(1250, 20)
+        self.assertEqual(vm.qmp.keys, ["meta_l-spc"])
+        self.assertEqual(vm.qmp.clicks, [(1250, 20)])
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_workflow_skips_without_iso_and_uploads_artifact(self) -> None:
+        workflow = (TOOLS.parent / ".github" / "workflows" / "screenshots.yml").read_text()
+        self.assertIn("qemu-smoke-resolve.sh", workflow)
+        self.assertIn("steps.resolve.outputs.skip == 'true'", workflow)
+        self.assertIn("name: angelos-x-screenshots", workflow)
+        self.assertIn("screenshots-out/*.png", workflow)
+        self.assertIn("screenshots-out/manifest.json", workflow)
+        self.assertNotIn("screenshots-out/screens/", workflow)
+
+    def test_dry_run_writes_skip_summary_and_manifest(self) -> None:
+        from screenshots import main as shots_main
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            with mock.patch.object(sys, "argv", ["screenshots.py", "--dry-run", "--out", str(out)]), \
+                    redirect_stdout(StringIO()):
+                rc = shots_main.main()
+            self.assertEqual(rc, 0)
+            self.assertIn("SKIP", (out / "summary.md").read_text())
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(manifest["verdict"], "SKIP")
+            self.assertEqual(manifest["images"], [])
+
+    def test_resolver_without_iso_outputs_skip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "out"
+            gh_out = root / "gh-output.txt"
+            env = dict(os.environ, OUT_DIR=str(out), GITHUB_OUTPUT=str(gh_out),
+                       SUMMARY_TITLE="AngelOS! X screenshots", SKIP_LABEL="SKIP screenshots")
+            env.pop("REPO", None)
+            env.pop("GH_TOKEN", None)
+            proc = subprocess.run(["bash", str(TOOLS / "qemu-smoke-resolve.sh")],
+                                  env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("skip=true", gh_out.read_text())
+            self.assertIn("SKIP", (out / "skip-summary.md").read_text())
+            self.assertIn("SKIP screenshots", (out / "serial.log").read_text())
 
 
 if __name__ == "__main__":
