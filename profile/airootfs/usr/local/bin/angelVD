@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AngelOS!-Starter – lädt AngelVD aus der gemeinsamen TUI."""
+"""AngelOS! starter - loads AngelVD from the shared TUI."""
 import os
 import sys
 
