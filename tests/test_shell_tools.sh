@@ -548,6 +548,64 @@ test_installer_copy_list() {
   fi
 }
 
+test_update_command() {
+  local out rc etc="$tmp/update-etc" conf="$tmp/update-repo.conf" helper="$TOOLS/angel-update.py"
+  mkdir -p "$etc/channels"
+  printf 'stable\n' > "$etc/channel"
+  printf 'CHANNEL_NAME="stable"\nCHANNEL_SERVER="https://angelos.invalid/repo"\nCHANNEL_SIGLEVEL="Required DatabaseRequired"\n' \
+    > "$etc/channels/stable.conf"
+
+  out=$(ANGELOS_CLI_CORE="$CORE" ANGELOS_ETC="$etc" ANGELOS_REPO_CONF="$conf" \
+    ANGELOS_UPDATE_TOOL="$helper" bash "$CORE" update check 2>"$tmp/err"); rc=$?
+  check_rc "angel update check placeholder exit" 3 "$rc"
+  check_contains "angel update check placeholder message" \
+    "not configured for a real signed repository" "$(cat "$tmp/err")"
+
+  printf 'CHANNEL_NAME="stable"\nCHANNEL_SERVER="https://repo.angelos-os.org/stable"\nCHANNEL_SIGLEVEL="Required DatabaseRequired"\n' \
+    > "$etc/channels/stable.conf"
+  rm -f "$conf"
+  out=$(ANGELOS_CLI_CORE="$CORE" ANGELOS_ETC="$etc" ANGELOS_REPO_CONF="$conf" \
+    ANGELOS_UPDATE_TOOL="$helper" bash "$CORE" update check 2>"$tmp/err"); rc=$?
+  check_rc "angel update check missing repo conf exit" 3 "$rc"
+  check_contains "angel update check missing repo conf message" \
+    "Repository configuration missing" "$(cat "$tmp/err")"
+
+  printf 'SigLevel = Optional TrustAll\nServer = https://repo.angelos-os.org/stable\n' > "$conf"
+  out=$(ANGELOS_CLI_CORE="$CORE" ANGELOS_ETC="$etc" ANGELOS_REPO_CONF="$conf" \
+    ANGELOS_UPDATE_TOOL="$helper" bash "$CORE" update check 2>"$tmp/err"); rc=$?
+  check_rc "angel update check insecure repo conf exit" 3 "$rc"
+  check_contains "angel update check insecure repo conf message" \
+    "does not require signatures" "$(cat "$tmp/err")"
+
+  cat > "$stubs/fake-update" <<'EOF'
+#!/usr/bin/env python3
+import os, sys
+with open(os.environ["CALL_LOG"], "a", encoding="utf-8") as log:
+    log.write("update:" + " ".join(sys.argv[1:]) + "\n")
+sys.exit(int(os.environ.get("UPDATE_RC", "0")))
+EOF
+  chmod +x "$stubs/fake-update"
+  : > "$tmp/calls"
+  out=$(ANGELOS_CLI_CORE="$CORE" ANGELOS_UPDATE_TOOL="$stubs/fake-update" \
+    CALL_LOG="$tmp/calls" UPDATE_RC=7 bash "$CORE" update apply --foo 2>"$tmp/err"); rc=$?
+  check_rc "angel update apply exit" 7 "$rc"
+  check_eq "angel update apply arguments" "update:apply --foo" "$(cat "$tmp/calls")"
+  : > "$tmp/calls"
+  out=$(ANGELOS_CLI_CORE="$CORE" ANGELOS_UPDATE_TOOL="$stubs/fake-update" \
+    CALL_LOG="$tmp/calls" bash "$CORE" update 2>"$tmp/err"); rc=$?
+  check_rc "angel update default exit" 0 "$rc"
+  check_eq "angel update default action" "update:apply" "$(cat "$tmp/calls")"
+  : > "$tmp/calls"
+  out=$(ANGELOS_UPDATE_TOOL="$stubs/fake-update" CALL_LOG="$tmp/calls" \
+    ANGELOS_CLI_CORE="$CORE" "$BIN/angel" update check 2>"$tmp/err"); rc=$?
+  check_rc "angel front end update check exit" 0 "$rc"
+  check_eq "angel front end update check action" "update:check" "$(cat "$tmp/calls")"
+  out=$(ANGELOS_CLI_CORE="$CORE" ANGELOS_UPDATE_TOOL="$stubs/fake-update" \
+    bash "$CORE" update bogus 2>"$tmp/err"); rc=$?
+  check_rc "angel update unknown action exit" 3 "$rc"
+  check_contains "angel update unknown action message" "Unknown update action" "$(cat "$tmp/err")"
+}
+
 test_file_modes
 test_angel_frontend
 test_installer_frontend
@@ -557,6 +615,7 @@ test_color_command
 test_angelbg_fallback
 test_starters
 test_installer_copy_list
+test_update_command
 
 printf '\n%d passed, %d failed, %d skipped\n' "$passed" "$failed" "$skipped"
 if ((passed == 0)); then
