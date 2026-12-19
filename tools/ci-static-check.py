@@ -8,6 +8,8 @@ Checks:
   * JSON, JSONC and TOML parsing
   * exec bits in the Git tree against profile/profiledef.sh file_permissions
   * stale references in the Makefile and Markdown docs
+  * angel-core and the angel/angelos-install wrappers: dispatcher, help text
+    and helper targets
   * accidental secrets and private keys in tracked files
   * German UI text in changed files under profile/airootfs (warning only)
 
@@ -29,6 +31,9 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ci_angel_cli_check import check_angel_cli  # noqa: E402
 
 try:
     import tomllib  # Python 3.11+
@@ -583,6 +588,7 @@ def main(argv: list[str]) -> int:
     check_syntax(repo, report)
     check_permissions(repo, report)
     check_references(repo, report)
+    check_angel_cli(repo, report)
     check_secrets(repo, report)
     changed = load_changed_files(root, args)
     check_german_ui(repo, changed, report)
