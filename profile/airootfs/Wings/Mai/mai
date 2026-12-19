@@ -1,23 +1,45 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  mai – Mai, the desktop pet from the old Rust AngelOS kernel
-#  (kernel/src/gfx/desktop_pet.rs, kernel/src/gfx/pet_model.rs).
-#  The original pet is a non-interactive compositor surface. Its sprite
-#  atlases (assets/pets/mai.png, assets/pets/mai-extra.png) are not part of
-#  that repository. This script keeps the old command surface and gesture
-#  list; without the atlases it reports the missing assets instead of drawing.
+#  mai - Mai, the terminal pet from the old AngelOS kernel.
+#  Live system: terminal CLI only, no compositor surface, no network, no GPU.
+#  State: ~/.config/angelos/mai.conf (default: hidden).
+#  Exit codes: 0 ok, 1 usage, 2 environment/config error, 3 sprite missing.
 # ============================================================================
 set -uo pipefail
 
 MAI_WINGS=${MAI_WINGS:-/Wings/Mai}
 MAI_ETC=${MAI_ETC:-/etc/angelos/mai.conf}
-MAI_USER_CONF="${XDG_CONFIG_HOME:-${HOME:-/root}/.config}/angelos/mai.conf"
-STATE_DIR="${XDG_STATE_HOME:-${HOME:-/root}/.local/state}/angelos/mai"
-STATE_FILE="$STATE_DIR/mai.state"
-
 MAI_ATLAS="$MAI_WINGS/assets/mai.png"
 MAI_EXTRA="$MAI_WINGS/assets/mai-extra.png"
+MAI_MONO="$MAI_WINGS/assets/mai.mono"
+MAI_VISIBLE=off
+MAI_HOME=""
+
+usage() {
+  cat <<'EOF'
+Usage: mai [COMMAND]
+
+Mai is a monochrome terminal pet. Mai is hidden by default.
+
+Commands:
+  mai                 show short status (hidden or visible)
+  mai status          show short status (hidden or visible)
+  mai on              make Mai visible (needs the sprite assets)
+  mai off             hide Mai
+  mai hide            hide Mai (alias for off)
+  mai stop            hide Mai (alias for off)
+  mai wave|jump|bow|cheer|wait|work|review|fail|run-left|run-right
+                      show Mai and play a named gesture
+  mai patrol          show Mai in patrol mode
+  mai --help          show this help
+
+State file: ~/.config/angelos/mai.conf
+Assets:     /Wings/Mai/assets/mai.png, mai-extra.png, mai.mono
+
+Exit codes: 0 ok, 1 unknown command, 2 HOME/config error, 3 sprite missing.
+EOF
+}
 
 load_conf() {
   local file=$1 line key value
@@ -32,14 +54,96 @@ load_conf() {
     case $key in
       MAI_ATLAS) MAI_ATLAS=$value ;;
       MAI_EXTRA) MAI_EXTRA=$value ;;
+      MAI_MONO) MAI_MONO=$value ;;
+      MAI_VISIBLE)
+        case ${value,,} in
+          on | 1 | true | yes) MAI_VISIBLE=on ;;
+          *) MAI_VISIBLE=off ;;
+        esac
+        ;;
     esac
   done < "$file"
 }
 
-load_conf "$MAI_ETC"
-load_conf "$MAI_USER_CONF"
+env_error() {
+  printf '[mai] %s\n' "$*" >&2
+  exit 2
+}
 
-# Gestures from kernel/src/gfx/pet_model.rs (row and per-frame durations in ms).
+require_home() {
+  if [[ -z ${HOME:-} ]]; then
+    env_error "HOME is not set; cannot read ~/.config/angelos/mai.conf"
+  fi
+  MAI_HOME=$HOME
+  MAI_CONF="$MAI_HOME/.config/angelos/mai.conf"
+}
+
+if (($# > 0)); then
+  case $1 in
+    help | --help | -h)
+      usage
+      exit 0
+      ;;
+  esac
+fi
+
+load_conf "$MAI_ETC"
+require_home
+load_conf "$MAI_CONF"
+
+visible() {
+  [[ $MAI_VISIBLE == on ]]
+}
+
+sprite_missing_reason() {
+  if [[ ! -r $MAI_ATLAS || ! -r $MAI_EXTRA ]]; then
+    printf 'sprite atlas missing: %s or %s' "$MAI_ATLAS" "$MAI_EXTRA"
+  elif [[ ! -r $MAI_MONO || ! -s $MAI_MONO ]]; then
+    printf 'mono sprite missing: %s (run build-sprites.py)' "$MAI_MONO"
+  fi
+}
+
+sprites_ready() {
+  [[ -r $MAI_ATLAS && -r $MAI_EXTRA && -r $MAI_MONO && -s $MAI_MONO ]]
+}
+
+save_conf() {
+  local value=$1 dir tmp
+  dir=${MAI_CONF%/*}
+  mkdir -p -- "$dir" 2>/dev/null || return 1
+  tmp=$(mktemp "$dir/.mai.conf.XXXXXX" 2>/dev/null) || return 1
+  {
+    printf '# Mai - terminal pet state (managed by mai on|off)\n'
+    printf 'MAI_VISIBLE=%s\n' "$value"
+    printf 'MAI_ATLAS=%s\n' "$MAI_ATLAS"
+    printf 'MAI_EXTRA=%s\n' "$MAI_EXTRA"
+    printf 'MAI_MONO=%s\n' "$MAI_MONO"
+  } > "$tmp" 2>/dev/null || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$MAI_CONF" 2>/dev/null || { rm -f -- "$tmp"; return 1; }
+}
+
+print_sprite() {
+  cat -- "$MAI_MONO"
+}
+
+show() {
+  if ! sprites_ready; then
+    printf '[mai] unavailable: %s\n' "$(sprite_missing_reason)" >&2
+    return 3
+  fi
+  save_conf on || env_error "cannot write $MAI_CONF"
+  MAI_VISIBLE=on
+  print_sprite
+  return 0
+}
+
+hide() {
+  save_conf off || env_error "cannot write $MAI_CONF"
+  MAI_VISIBLE=off
+  return 0
+}
+
+# Gesture durations from kernel/src/gfx/pet_model.rs (per-frame ms).
 declare -A GESTURE_DURATIONS=(
   [run-right]="120 120 120 120 120 120 120 220"
   [run-left]="120 120 120 120 120 120 120 220"
@@ -53,57 +157,14 @@ declare -A GESTURE_DURATIONS=(
   [cheer]="110 100 120 310 120 180"
 )
 
-usage() {
-  printf '%s\n' "mai [on|off|status|stop|wave|jump|bow|cheer|patrol|wait|work|review|fail|run-left|run-right]"
-}
+if (($# > 1)); then
+  printf 'usage: mai [COMMAND]\n' >&2
+  usage >&2
+  exit 1
+fi
 
-sprites_ready() {
-  [[ -r $MAI_ATLAS && -r $MAI_EXTRA ]]
-}
-
-unavailable_reason() {
-  if ! sprites_ready; then
-    printf 'unavailable: sprite atlas missing: %s or %s' "$MAI_ATLAS" "$MAI_EXTRA"
-    return 0
-  fi
-  printf 'unavailable without the compositor terminal'
-}
-
-visible() {
-  [[ -r $STATE_FILE && $(<"$STATE_FILE") == visible ]]
-}
-
-write_state() {
-  mkdir -p "$STATE_DIR" 2>/dev/null || return 0
-  printf '%s\n' "$1" > "$STATE_FILE" 2>/dev/null || true
-}
-
-show() {
-  if ! sprites_ready; then
-    printf '[mai] %s\n' "$(unavailable_reason)"
-    return 1
-  fi
-  write_state visible
-  return 0
-}
-
-hide() {
-  write_state hidden
-}
-
-case ${1:-on} in
-  help | --help | -h)
-    usage
-    ;;
-  on)
-    if show; then
-      printf '[mai] visible\n'
-    fi
-    ;;
-  off)
-    hide
-    printf '[mai] hidden\n'
-    ;;
+cmd=${1:-status}
+case $cmd in
   status)
     if visible; then
       printf '[mai] visible\n'
@@ -111,34 +172,35 @@ case ${1:-on} in
       printf '[mai] hidden\n'
     fi
     ;;
+  on)
+    show || exit $?
+    printf '[mai] visible\n'
+    ;;
+  off | hide)
+    hide
+    printf '[mai] hidden\n'
+    ;;
   stop)
-    if visible; then
-      hide
-      printf '[mai] stopped\n'
-    else
-      printf '[mai] hidden\n'
-    fi
+    hide
+    printf '[mai] hidden\n'
     ;;
   patrol)
-    if show; then
-      printf '[mai] patrolling\n'
-    fi
+    show || exit $?
+    printf '[mai] patrolling\n'
     ;;
   wave | jump | bow | cheer | wait | work | review | fail | run-left | run-right)
-    name=$1
-    if show; then
+    show || exit $?
+    printf '[mai] playing %s\n' "$cmd"
+    if [[ ${MAI_VERBOSE:-0} == 1 ]]; then
       total=0
-      for ms in ${GESTURE_DURATIONS[$name]}; do
+      for ms in ${GESTURE_DURATIONS[$cmd]}; do
         total=$((total + ms))
       done
-      printf '[mai] playing %s\n' "$name"
-      if [[ ${MAI_VERBOSE:-0} == 1 ]]; then
-        printf '[mai] gesture %s: %d ms\n' "$name" "$total"
-      fi
+      printf '[mai] gesture %s: %d ms\n' "$cmd" "$total"
     fi
     ;;
   *)
-    printf 'usage: ' >&2
+    printf 'usage: mai [COMMAND]\n' >&2
     usage >&2
     exit 1
     ;;
