@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angel-session - starts the AngelTerminal session on tty1
+#  angel-session – starts the AngelTerminal session on tty1
 # ============================================================================
 set -uo pipefail
 
@@ -13,60 +13,128 @@ MODE="normal"
 
 mkdir -p "$LOG_DIR"
 
-# After the session ends the rescue shell does not start another Hyprland session.
+# After the session ends, the rescue shell does not start a new Hyprland session.
 export ANGELOS_SESSION_DONE=1
 
+_conf_value() {
+  local file=$1 key=$2 line value
+  [[ -r $file ]] || return 1
+  while IFS= read -r line; do
+    [[ $line == "$key="* ]] || continue
+    value=${line#*=}
+    value=${value%$'\r'}
+    value=${value#\"}
+    value=${value%\"}
+    printf '%s' "$value"
+    return 0
+  done < "$file"
+  return 1
+}
+
+# Same resolution as shell/angel_colors.py: env -> user settings -> system config.
+# Unknown values -> mono; missing files or keys -> color (Dawn).
+resolve_color_mode() {
+  local value
+  if [[ -n ${ANGELOS_COLOR_MODE:-} ]]; then
+    value=${ANGELOS_COLOR_MODE,,}
+  else
+    local user_conf=${ANGEL_THEME_USER_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/angelos/settings.conf}
+    local system_conf=${ANGEL_THEME_SYSTEM_CONF:-/etc/angelos/terminal.conf}
+    value=$(_conf_value "$user_conf" COLOR_MODE || true)
+    if [[ -z $value ]]; then
+      value=$(_conf_value "$system_conf" COLOR_MODE || true)
+    fi
+    if [[ -z $value ]]; then
+      printf 'color'
+      return 0
+    fi
+    value=${value,,}
+  fi
+  case $value in
+    color | colour | dawn) printf 'color' ;;
+    *) printf 'mono' ;;
+  esac
+}
+
+COLOR_MODE=$(resolve_color_mode)
+if [[ $COLOR_MODE == mono ]]; then
+  C_ACCENT='\e[38;2;255;255;255m'
+  C_ACCENT2='\e[38;2;208;208;208m'
+  C_DIM='\e[38;2;140;140;140m'
+  C_OK='\e[38;2;255;255;255m'
+  C_WARN='\e[38;2;200;200;200m'
+  C_ERR='\e[38;2;232;232;232m'
+else
+  C_ACCENT='\e[38;2;142;197;255m'
+  C_ACCENT2='\e[38;2;255;241;204m'
+  C_DIM='\e[38;2;138;147;168m'
+  C_OK='\e[38;2;143;227;176m'
+  C_WARN='\e[38;2;255;210;138m'
+  C_ERR='\e[38;2;255;143;163m'
+fi
+C_RESET='\e[0m'
+
 if [[ $MODE == installer ]]; then
-  clear
-  printf '\n'
-  printf '  \e[38;2;255;255;255m✦  AngelOS! Installer\e[0m\n'
-  printf '  \e[38;2;158;158;158mUEFI · GPT · systemd-boot · packages are loaded from the AngelOS! offline repository\e[0m\n\n'
-  printf '  The live system stays unchanged; installation goes to the selected disk.\n\n'
+    clear
+    printf '\n'
+    printf "  ${C_ACCENT}✦  AngelOS! Installer${C_RESET}\n"
+    printf "  ${C_DIM}UEFI · GPT · systemd-boot · packages are loaded from the offline Arch repositories${C_RESET}\n\n"
+    printf '  The live system stays unchanged; the installer writes to the selected disk.\n\n'
 
-  if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
-    printf '  The installer cannot start with root rights.\n'
-    printf '  Start it manually with: sudo angelos-install\n\n'
+    if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
+      printf '  The installer cannot start with root privileges.\n'
+      printf '  Start it manually with: sudo angelos-install\n\n'
+      exec zsh -f
+    fi
+
+    if sudo -n /usr/local/bin/angelos-install; then
+      installer_status=0
+    else
+      installer_status=$?
+    fi
+
+    printf '\n'
+    if (( installer_status == 0 )); then
+      printf "  ${C_OK}Installation complete.${C_RESET}\n"
+    else
+      printf "  ${C_WARN}Installer exited (status %d).${C_RESET}\n" "$installer_status"
+    fi
+    printf '  Enter = reboot · s = shell\n\n'
+    read -r answer || answer=s
+    if [[ ${answer:-} == s ]]; then
+      exec zsh -f
+    fi
+    if sudo -n systemctl reboot; then
+      exit 0
+    fi
+    printf '  Reboot is not possible. You are in the shell.\n\n'
     exec zsh -f
-  fi
-
-  if sudo -n /usr/local/bin/angelos-install; then
-    installer_status=0
-  else
-    installer_status=$?
-  fi
-
-  printf '\n'
-  if (( installer_status == 0 )); then
-    printf '  \e[38;2;255;255;255mInstallation finished.\e[0m\n'
-  else
-    printf '  \e[38;2;198;198;198mInstaller exited (status %d).\e[0m\n' "$installer_status"
-  fi
-  printf '  Enter = reboot · s = shell\n\n'
-  read -r answer || answer=s
-  if [[ ${answer:-} == s ]]; then
-    exec zsh -f
-  fi
-  if sudo -n systemctl reboot; then
-    exit 0
-  fi
-  printf '  Reboot not possible. You are in the shell.\n\n'
-  exec zsh -f
+elif [[ $MODE == recovery ]]; then
+    clear
+    printf '\n'
+    printf "  ${C_WARN}AngelOS! Recovery mode${C_RESET}\n"
+    printf '  No graphical session. Diagnostics and repair in the shell.\n\n'
+    printf '  angel doctor        system check\n'
+    printf '  angel boot timeline boot phases\n'
+    printf '  angellog -p err -b  errors from the current boot\n'
+    printf '  exit                end the session\n\n'
+    exec zsh -l
+else
+  case $MODE in
+    normal | verbose | debug) ;;
+    *)
+      printf 'AngelOS!: unknown boot mode "%s" – falling back to normal.\n' "$MODE" >&2
+      MODE="normal"
+      ;;
+  esac
 fi
 
-if [[ $MODE == recovery ]]; then
-  clear
-  printf '\n'
-  printf '  \e[38;2;255;204;102mAngelOS! Recovery mode\e[0m\n'
-  printf '  No graphical start. Diagnostics and repair in the shell.\n\n'
-  printf '  angel doctor        system diagnostics\n'
-  printf '  angel boot timeline boot phases\n'
-  printf '  angellog -p err -b  errors of the current boot\n'
-  printf '  exit                end the session\n\n'
-  exec zsh -l
+if [[ $MODE == debug ]]; then
+  printf 'AngelOS! debug mode: starting the terminal session; boot log: %s\n' "$LOG_FILE"
 fi
 
 if ! command -v Hyprland >/dev/null 2>&1; then
-  printf 'Hyprland is not installed - starting shell.\n' >&2
+  printf 'Hyprland is not installed – starting a shell.\n' >&2
   exec zsh -l
 fi
 
@@ -78,6 +146,10 @@ export QT_QPA_PLATFORM=wayland
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 export GDK_BACKEND=wayland
 export TERMINAL="${TERMINAL:-kitty}"
+
+# Keep generated color-mode outputs (kitty, hyprlock, btop, fastfetch,
+# Firefox) in sync with the configured mode before the session starts.
+angel color apply >/dev/null 2>&1 || true
 
 angelboot ready 2>/dev/null || true
 
@@ -91,7 +163,7 @@ Hyprland >> "$LOG_FILE" 2>&1
 status=$?
 
 clear
-printf '\n  AngelOS! - the session ended (status %d).\n\n' "$status"
+printf '\n  AngelOS! – the session ended (status %d).\n\n' "$status"
 printf '  Last messages from %s:\n\n' "$LOG_FILE"
 tail -n 20 "$LOG_FILE" | sed 's/^/    /'
 printf '\n  You are in the rescue shell. `angel doctor` checks the system.\n\n'

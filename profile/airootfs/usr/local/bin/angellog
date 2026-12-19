@@ -2,12 +2,14 @@
 """AngelLog - central, colored log frontend for AngelOS!
 
 Reads the systemd journal (and therefore kernel messages) and displays it
-with timestamp, priority, source and filter options.
+with timestamp, priority, source and filter options. Colors follow the
+active color mode (Color/Dawn or Mono) from shell/angel_colors.py.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -27,20 +29,61 @@ PRIORITY_NAMES = {
     "7": "debug",
 }
 
-PRIORITY_COLORS = {
-    "0": "\x1b[1;97;41m",
-    "1": "\x1b[1;97;41m",
-    "2": "\x1b[1;97;41m",
-    "3": "\x1b[1;31m",
-    "4": "\x1b[1;33m",
-    "5": "\x1b[36m",
-    "6": "\x1b[0m",
-    "7": "\x1b[2m",
+# Palette roles per syslog priority (Dawn or Mono resolves the actual colors).
+PRIORITY_ROLES = {
+    "0": ("err", True),
+    "1": ("err", True),
+    "2": ("err", True),
+    "3": ("err", True),
+    "4": ("warn", False),
+    "5": ("accent", False),
+    "6": ("fg", False),
+    "7": ("dim", False),
 }
 
 RESET = "\x1b[0m"
 DIM = "\x1b[2m"
 
+
+def _load_colors():
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.environ.get("ANGEL_COLORS_PY"),
+        "/usr/share/angelos/shell/angel_colors.py",
+        os.path.join(os.path.dirname(os.path.dirname(here)), "share", "angelos", "shell", "angel_colors.py"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("angelos_colors", path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["angelos_colors"] = module
+            spec.loader.exec_module(module)
+            return module
+        except Exception:
+            continue
+    return None
+
+
+def _sgr(role: str, bold: bool = False) -> str:
+    module = _load_colors()
+    if module is not None:
+        try:
+            style = module.Style.create(tty=True)
+            role_map = {"accent": "sky"}
+            return style.fg(role_map.get(role, role), bold=bold)
+        except Exception:
+            pass
+    if role == "err":
+        return "\x1b[1;97m"
+    if role == "warn":
+        return "\x1b[1;37m"
+    if role == "accent":
+        return "\x1b[37m"
+    if role == "dim":
+        return "\x1b[2m"
+    return ""
 
 def color_enabled(mode: bool, stream) -> bool:
     if not mode:
@@ -129,10 +172,12 @@ def render(entry: dict, color: bool, width: int) -> str | None:
     stamp = entry_time(entry)
 
     if color:
-        level_color = PRIORITY_COLORS.get(priority, "")
+        role, bold = PRIORITY_ROLES.get(priority, ("fg", False))
+        level_color = _sgr(role, bold)
+        dim_color = _sgr("dim")
         level = f"{level_color}{PRIORITY_NAMES[priority].upper():<7}{RESET}"
-        source_text = f"{DIM}{source[:22]:<22}{RESET}"
-        stamp_text = f"{DIM}{stamp}{RESET}"
+        source_text = f"{dim_color}{source[:22]:<22}{RESET}"
+        stamp_text = f"{dim_color}{stamp}{RESET}"
     else:
         level = f"{PRIORITY_NAMES[priority].upper():<7}"
         source_text = f"{source[:22]:<22}"

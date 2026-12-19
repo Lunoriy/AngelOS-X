@@ -1,8 +1,11 @@
-# AngelShell - theme object with two definitions
-#   color : Dawn palette (dark, same for prompt, ls, tree, Wingline, kitty)
-#   mono  : black-gray-white (only black/gray/white, results via ✓ ✗ -)
-# Select: ANGELOS_COLOR_MODE (color|mono) > COLOR_MODE in settings.conf/terminal.conf.
-# Fallback: truecolor -> 256 -> 16 -> none (NO_COLOR, TERM=dumb, ANGELOS_COLOR_DEPTH).
+# AngelShell – theme object with two definitions
+#   color : Dawn palette (dark, uniform for prompt, ls, tree, Wingline, kitty)
+#   mono  : Black-Grayscale-White (black/gray/white only, results via ✓ ✗ –)
+# Selection: ANGELOS_COLOR_MODE (env) > COLOR_MODE in
+# ~/.config/angelos/settings.conf > COLOR_MODE in /etc/angelos/terminal.conf.
+# Aliases: color|colour|dawn -> color; every other non-empty value -> mono.
+# Missing files or keys fall back to color (Dawn).
+# Depth: truecolor -> 256 -> 16 -> none (NO_COLOR, TERM=dumb, ANGELOS_COLOR_DEPTH).
 
 typeset -gA ANGEL_THEMES ANGEL_C ANGEL_COLOR_MODE_NAMES
 ANGEL_THEMES=(
@@ -41,20 +44,55 @@ _ANGEL_ANSI16=(
 )
 
 _angel_normalize_color_mode() {
-  case ${(L)1} in
-    mono|bw|gray|grayscale|black-grayscale-white|black_grayscale_white|blackgrayscalewhite) print -r -- mono ;;
-    *) print -r -- color ;;
+  local value=${(L)1}
+  [[ -n $value ]] || { print -r -- color; return; }
+  case $value in
+    color|colour|dawn) print -r -- color ;;
+    *) print -r -- mono ;;
   esac
 }
 
+_angel_conf_value() {
+  local file=$1 key=$2 line value
+  [[ -r $file ]] || return 1
+  while IFS= read -r line; do
+    [[ $line == ${key}=* ]] || continue
+    value=${line#*=}
+    value=${value%$'\r'}
+    value=${value#\"}
+    value=${value%\"}
+    if [[ -n $value ]]; then
+      print -r -- "$value"
+      return 0
+    fi
+  done < "$file"
+  return 1
+}
+
 _angel_color_mode() {
-  local raw=${ANGELOS_COLOR_MODE:-${ANGEL_CFG[COLOR_MODE]:-color}}
-  _angel_normalize_color_mode "$raw"
+  local user_conf=${ANGEL_THEME_USER_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/angelos/settings.conf}
+  local system_conf=${ANGEL_THEME_SYSTEM_CONF:-/etc/angelos/terminal.conf}
+  local value
+  if [[ -n ${ANGELOS_COLOR_MODE:-} ]]; then
+    _angel_normalize_color_mode "$ANGELOS_COLOR_MODE"
+    return 0
+  fi
+  value=$(_angel_conf_value "$user_conf" COLOR_MODE) || value=''
+  if [[ -n $value ]]; then
+    _angel_normalize_color_mode "$value"
+    return 0
+  fi
+  value=$(_angel_conf_value "$system_conf" COLOR_MODE) || value=''
+  if [[ -n $value ]]; then
+    _angel_normalize_color_mode "$value"
+    return 0
+  fi
+  print -r -- color
 }
 
 _angel_color_depth() {
-  # Check environment only; the caller checks whether stdout is a TTY
-  # (in $(...) -t 1 would always be false otherwise).
+  # Evaluate environment only; the caller checks whether stdout is a TTY
+  # (-t 1 would always be false inside $(...)).
   if [[ -n ${NO_COLOR:-} || -n ${ANGELOS_ASCII:-} || ${TERM:-dumb} == dumb ]]; then
     print -r -- none; return
   fi
@@ -130,7 +168,7 @@ _angel_colors_refresh() {
     err     "${ANGEL_THEMES[$m-err]}"
     bg      "${ANGEL_THEMES[$m-bg]}"
   )
-  # Compatibility: old theme colors stay as hex values.
+  # Compatibility: legacy theme colors stay available as hex values.
   local i
   for (( i = 1; i <= $#palette; i += 2 )); do
     ANGEL_C[hex-${palette[i]}]=${palette[i+1]}
@@ -145,8 +183,8 @@ angel_color() {
     set)
       case ${(L)value} in
         color|dawn|colour) value=color ;;
-        mono|bw|gray|grayscale|black-grayscale-white) value=mono ;;
-        *) print -ru2 -- "Usage: angel color [show|set color|mono]"; return 1 ;;
+        mono|bw|'b&w'|black|gray|grey|grayscale|greyscale|black-grayscale-white|black_grayscale_white|blackgrayscalewhite) value=mono ;;
+        *) print -ru2 -- "Usage: angel color [show|list|set color|mono]"; return 1 ;;
       esac
       if command -v angel >/dev/null 2>&1; then
         angel color set "$value"
@@ -155,7 +193,7 @@ angel_color() {
         _angel_colors_refresh
       fi
       ;;
-    *) print -ru2 -- "Usage: angel color [show|set color|mono]"; return 1 ;;
+    *) print -ru2 -- "Usage: angel color [show|list|set color|mono]"; return 1 ;;
   esac
 }
 

@@ -57,42 +57,99 @@ ANSI256["color"] = ANSI256["dawn"]
 ANSI16["color"] = ANSI16["dawn"]
 
 
+COLOR_ALIASES = {"color", "colour", "dawn"}
+
+
 def normalize_mode(value: str | None) -> str:
+    """Normalize a non-empty mode value.
+
+    color/colour/dawn -> color; every other non-empty value (including unknown
+    values) -> mono. Empty input falls back to the default color mode.
+    """
     v = (value or "").strip().lower()
-    if v in {"mono", "bw", "gray", "grayscale", "black-grayscale-white",
-             "black_grayscale_white", "blackgrayscalewhite"}:
-        return "mono"
-    return "color"
+    if not v:
+        return "color"
+    if v in COLOR_ALIASES:
+        return "color"
+    return "mono"
 
 
-def _read_settings() -> dict[str, str]:
-    home = os.environ.get("HOME", "")
-    files = []
-    if home:
-        files.append(os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(home, ".config")),
-                                  "angelos", "settings.conf"))
-    files += ["/etc/angelos/terminal.conf", "/etc/angelos/boot.conf"]
+def _parse_nonempty(value: str | None) -> str | None:
+    v = (value or "").strip().lower()
+    if not v:
+        return None
+    return "color" if v in COLOR_ALIASES else "mono"
+
+
+def _conf_paths(env: dict[str, str] | None = None) -> tuple[str, str]:
+    env = os.environ if env is None else env
+    home = env.get("HOME", "")
+    user = env.get("ANGEL_THEME_USER_CONF")
+    if not user:
+        config_home = env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+        user = os.path.join(config_home, "angelos", "settings.conf")
+    system = env.get("ANGEL_THEME_SYSTEM_CONF") or "/etc/angelos/terminal.conf"
+    return user, system
+
+
+def _read_setting(path: str, key: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.rstrip("\r\n")
+                if not line or line.lstrip().startswith("#") or "=" not in line:
+                    continue
+                k, value = line.split("=", 1)
+                if k.strip() != key:
+                    continue
+                value = value.strip().strip('"')
+                return value
+    except OSError:
+        pass
+    return ""
+
+
+def _read_settings(env: dict[str, str] | None = None) -> dict[str, str]:
+    """Return effective settings: first non-empty value wins, user over system."""
+    user, system = _conf_paths(env)
     cfg: dict[str, str] = {}
-    # Lowest priority first so user settings win.
-    for path in reversed(files):
+    for path in (system, user):
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     line = line.rstrip("\r\n")
-                    if not line or line.startswith("#") or "=" not in line:
+                    if not line or line.lstrip().startswith("#") or "=" not in line:
                         continue
                     key, value = line.split("=", 1)
-                    cfg[key.strip()] = value.strip().strip('"')
+                    key = key.strip()
+                    value = value.strip().strip('"')
+                    if value:
+                        cfg[key] = value
         except OSError:
             continue
     return cfg
 
 
 def resolve_mode(env: dict[str, str] | None = None) -> str:
+    """Resolve the color mode.
+
+    Precedence: ANGELOS_COLOR_MODE (non-empty env) > COLOR_MODE in
+    ~/.config/angelos/settings.conf > COLOR_MODE in /etc/angelos/terminal.conf.
+    An empty value falls through; missing files/keys default to color.
+    Unknown non-empty values resolve to mono.
+    """
     env = os.environ if env is None else env
-    if "ANGELOS_COLOR_MODE" in env and env["ANGELOS_COLOR_MODE"].strip():
-        return normalize_mode(env["ANGELOS_COLOR_MODE"])
-    return normalize_mode(_read_settings().get("COLOR_MODE", "color"))
+    parsed = _parse_nonempty(env.get("ANGELOS_COLOR_MODE"))
+    if parsed is not None:
+        return parsed
+    user, system = _conf_paths(env)
+    parsed = _parse_nonempty(_read_setting(user, "COLOR_MODE"))
+    if parsed is not None:
+        return parsed
+    parsed = _parse_nonempty(_read_setting(system, "COLOR_MODE"))
+    if parsed is not None:
+        return parsed
+    return "color"
 
 
 def palette(mode: str) -> dict[str, str]:

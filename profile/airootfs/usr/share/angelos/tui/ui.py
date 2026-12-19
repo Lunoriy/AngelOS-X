@@ -9,14 +9,64 @@ Nerd Font icons are optional and fall back to text labels automatically
 from __future__ import annotations
 
 import curses
+import importlib.util
+import sys
 import locale
 import os
 import unicodedata
 
+
+# Mono fallback values (xterm 256-color indexes) when angel_colors.py is unavailable.
 GRAY_DIM = 245
 GRAY_MUTED = 248
 GRAY_TEXT = 252
 GRAY_STRONG = 255
+
+
+def _load_colors_module():
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.environ.get("ANGEL_COLORS_PY"),
+        "/usr/share/angelos/shell/angel_colors.py",
+        os.path.join(os.path.dirname(here), "shell", "angel_colors.py"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("angelos_colors", path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["angelos_colors"] = module
+            spec.loader.exec_module(module)
+            if hasattr(module, "Style") and hasattr(module, "ANSI256"):
+                return module
+        except Exception:
+            continue
+    return None
+
+
+def theme_roles():
+    """Return (mode, role -> 256-color index) for the active color mode."""
+    module = _load_colors_module()
+    if module is not None:
+        try:
+            style = module.Style.create(tty=True)
+            mode = style.mode
+            table = module.ANSI256[mode]
+            return mode, {
+                "strong": table["sky"],
+                "text": table["fg"],
+                "muted": table["dim"],
+                "dim": table["dim"],
+            }
+        except Exception:
+            pass
+    return "mono", {
+        "strong": GRAY_STRONG,
+        "text": GRAY_TEXT,
+        "muted": GRAY_MUTED,
+        "dim": GRAY_DIM,
+    }
 
 ICONS = {
     "logo": "\u2726",
@@ -203,11 +253,12 @@ def bar(percent: float, width: int = 12) -> str:
 
 
 class Palette:
-    """Grayscale pairs without a background color (transparent)."""
+    """Mode-aware color pairs without a background colour (transparent)."""
 
     def __init__(self):
         self.enabled = curses.has_colors()
         self.use_256 = False
+        self.mode, self.roles = theme_roles()
         if self.enabled:
             try:
                 curses.use_default_colors()
@@ -216,7 +267,8 @@ class Palette:
                 self.use_256 = False
         self._pairs: dict[int, int] = {}
         if self.use_256:
-            for index, value in enumerate((GRAY_DIM, GRAY_MUTED, GRAY_TEXT, GRAY_STRONG), start=1):
+            indexes = list(dict.fromkeys(self.roles.values()))
+            for index, value in enumerate(indexes, start=1):
                 try:
                     curses.init_pair(index, value, -1)
                     self._pairs[value] = curses.color_pair(index)
@@ -224,14 +276,10 @@ class Palette:
                     pass
 
     def attr(self, name: str, extra: int = 0) -> int:
-        if name == "strong":
-            base = self._pairs.get(GRAY_STRONG, curses.A_BOLD)
-        elif name == "text":
-            base = self._pairs.get(GRAY_TEXT, 0)
-        elif name == "muted":
-            base = self._pairs.get(GRAY_MUTED, curses.A_DIM)
-        elif name == "dim":
-            base = self._pairs.get(GRAY_DIM, curses.A_DIM)
+        if name in self.roles:
+            base = self._pairs.get(self.roles[name], 0)
+            if name == "dim":
+                base |= curses.A_DIM
         elif name == "reverse":
             base = curses.A_REVERSE | curses.A_BOLD
         elif name == "bold":
