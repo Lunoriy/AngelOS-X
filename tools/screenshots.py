@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Capture real screenshots of the AngelOS! live ISO in QEMU.
 
-The script boots the same test ESP as the QEMU smoke test, logs in on the
-serial console and drives the live desktop session to capture scenes:
-boot display, desktop, shell, control center, launcher, Angel Player,
-AngelVD TUI and Yazi.
+The script boots the live ISO in QEMU, logs in on the serial console and
+drives the live Hyprland session to capture real scenes: boot display,
+desktop, shell, glass terminal, control center, launcher, Angel Player,
+AngelOS VLC, AngelVD TUI, Yazi and the installer boot.
+
+Output: `out/screenshots/<scene>.png` and `out/screenshots/manifest.json`.
+Each scene has its own timeout; a failing scene is reported as FAIL and the
+run continues with the remaining scenes.
 
 Usage:
-    python3 tools/screenshots.py --iso out/angelos-*.iso --out screenshots-out
+    python3 tools/screenshots.py --iso out/angelos-*.iso --out out/screenshots
     python3 tools/screenshots.py --dry-run
 
 Exit codes: 0 = PASS, PARTIAL or SKIP (dry run); 1 = FAIL.

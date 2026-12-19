@@ -81,6 +81,11 @@ def _find_test_clip(guest) -> str:
     return ""
 
 
+def _record_image(report: ShotReport, capture, scene: str, saved: str) -> None:
+    """Add a captured file and its checked PNG metadata to the manifest."""
+    report.add_image(scene, saved, getattr(capture, "last_info", None))
+
+
 def _scene_shot(capture, report: ShotReport, scene: str, filename: str,
                 detail: str) -> str | None:
     try:
@@ -88,6 +93,7 @@ def _scene_shot(capture, report: ShotReport, scene: str, filename: str,
     except Exception as exc:  # screenshot errors become scene failures
         report.fail(scene, f"{detail}; capture failed: {exc}")
         return None
+    _record_image(report, capture, scene, saved)
     report.add("PASS", scene, detail, files=[saved])
     return saved
 
@@ -108,7 +114,9 @@ def capture_boot_display(vm, capture, report: ShotReport, timeout: float) -> boo
         if capture_failed:
             return
         try:
-            files.append(capture.capture(f"boot-{len(files) + 1:02d}.png"))
+            saved = capture.capture(f"boot-{len(files) + 1:02d}.png")
+            files.append(saved)
+            _record_image(report, capture, "boot display (splash/video frames)", saved)
         except Exception as exc:
             capture_failed = True
             report.fail("boot display frame", str(exc))
@@ -166,6 +174,7 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
         report.add("WARN", "hyprland/session", "Hyprland not running after tty1 autologin")
         try:
             saved = capture.capture("tty1-no-hyprland.png")
+            _record_image(report, capture, "tty1 fallback display", saved)
             report.add("PASS", "tty1 fallback display",
                        "captured the QEMU display without a Hyprland session",
                        files=[saved])
@@ -187,6 +196,7 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
                     "Hyprland runs but hyprctl monitors/socket did not answer within 90 s")
         try:
             saved = capture.capture("desktop-no-socket.png")
+            _record_image(report, capture, "hyprland/display", saved)
             report.add("PASS", "hyprland/display",
                        "captured the QEMU display while the session was not reachable",
                        files=[saved])
@@ -398,6 +408,7 @@ def capture_installer_display(vm, capture, report: ShotReport, timeout: float) -
     else:
         try:
             saved = capture.capture("boot-splash.png")
+            _record_image(report, capture, splash_scene, saved)
             report.fail(splash_scene,
                         "no boot splash/userspace marker seen on the serial console",
                         files=[saved])
@@ -470,6 +481,7 @@ def capture_installer_display(vm, capture, report: ShotReport, timeout: float) -
         saved = None
         try:
             saved = capture.capture("installer.png")
+            _record_image(report, capture, installer_scene, saved)
         except Exception as exc:
             report.fail(installer_scene,
                         f"installer process not found and capture failed: {exc}")

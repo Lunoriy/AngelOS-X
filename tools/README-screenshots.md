@@ -15,8 +15,12 @@ Files:
     installer boot scenes (boot splash, installer screen).
   - `session.py` - serial shell helpers, Hyprland detection, QEMU key and
     pointer events, headless fallback attempt.
-  - `capture.py` - QEMU monitor `screendump` (PPM) converted to PNG with Pillow.
-  - `report.py` - scene status (PASS/FAIL/SKIP/WARN) and Markdown summary.
+  - `capture.py` - QMP `screendump` (PPM, HMP monitor fallback) converted to
+    PNG with Pillow and checked for non-empty content.
+  - `qmp.py` - minimal QMP client for screendumps, key events and pointer input.
+  - `report.py` - scene status (PASS/FAIL/SKIP/WARN), `manifest.json` and
+    Markdown summary.
+  - `mapping.py` / `publish.py` - optional publisher for verified images.
 - `tools/test-screenshots.py` - offline tests for the scene logic with fake
   guest/session/capture objects.
 - `tools/qemu-smoke-resolve.sh` - shared ISO artifact lookup. The screenshot
@@ -112,7 +116,9 @@ Host packages for a real run: `qemu-system-x86`, `qemu-utils`, `ovmf`,
 
 ## Outputs
 
-- Artifact `angelos-x-screenshots` (PNG files, 5 days).
+- Artifact `angelos-x-screenshots` (root PNG files plus `manifest.json` from
+  `screenshots-out/`, 5 days). Without an ISO no PNG exists, so the upload is
+  skipped and only the SKIP summary is reported.
 - Artifact `screenshots-serial-log` (serial log, 5 days).
 - Job summary with the scene table, file-to-scene list and the serial excerpt.
 - Exit codes: 0 = PASS, PARTIAL or SKIP; 1 = FAIL (for example boot or login
