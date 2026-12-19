@@ -12,6 +12,7 @@ GTK CSS supplies the milky translucent fill, rounded corners and sharp text.
 | `/usr/share/angelos/bar/bar.py` | CLI entry (`--selftest`, `--print-status`, `--print-theme`) |
 | `/usr/share/angelos/bar/bar_ui.py` | GTK 3 layer-shell UI: bar, control center, calendar |
 | `/usr/share/angelos/bar/bar_model.py` | Pure clock/date/calendar/status/notification/menu logic |
+| `/usr/share/angelos/bar/bar_netbt.py` | nmcli/bluetoothctl backend + parsers for the Wi-Fi and Bluetooth panels |
 | `/usr/share/angelos/bar/bar_theme.py` | Palette (Dawn/Mono + themes) and GTK CSS |
 | `/usr/share/angelos/bar/bar_system.py` | Status probes and command execution |
 | `/usr/share/angelos/bar/bar_notifications.py` | `org.freedesktop.Notifications` D-Bus service (Gio) |
@@ -34,7 +35,10 @@ top edge, so tiled windows never overlap it.
 - Right: network, Bluetooth, volume and battery (only when a battery exists).
   Click toggles the control center.
 - Control center: system info (load, memory, uptime), Wi-Fi/Bluetooth toggles,
-  TUI shortcuts (`angel settings`, `angel net`, `angel bt`, `angel audio`),
+  Wi-Fi status (SSID, signal, IP), Scan, network list, masked password entry,
+  Connect/Disconnect; Bluetooth status (adapter, connected device), Scan,
+  device list, Pair/Connect/Disconnect; TUI shortcuts (`angel settings`,
+  `angel net`, `angel bt`, `angel audio`),
   volume and brightness sliders (brightness only when a backlight exists),
   notifications (from the built-in notification service), Dawn/Mono switch and
   power actions (Lock, Log out, Restart, Power off).
