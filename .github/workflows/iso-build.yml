@@ -2,10 +2,10 @@ name: ISO build
 
 # Full, non-interactive ISO build in a real Arch Linux container.
 # This builds the kernel, the keyring package, the offline repository and the
-# ISO with mkarchiso. It is expensive (tens of minutes), so it only runs on
-# manual dispatch, on a weekly schedule, and on pull requests from the
-# dedicated ISO test branch feat/iso-ci. It does not run on push and does not
-# run for normal pull requests.
+# ISO with mkarchiso. It is expensive (about three hours on a 4-vCPU runner),
+# so it only runs on manual dispatch, on a weekly schedule, and on pull requests
+# from the dedicated ISO test branch feat/iso-ci. It does not run on push and
+# does not run for normal pull requests.
 on:
   workflow_dispatch:
   schedule:
@@ -31,7 +31,8 @@ jobs:
     # Only the dedicated ISO test branch runs on pull_request events.
     if: github.event_name != 'pull_request' || github.head_ref == 'feat/iso-ci'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    # The kernel compile alone takes about 2 h 45 min on the standard runner.
+    timeout-minutes: 330
     container:
       image: archlinux:latest
       # mkarchiso needs to mount bind mounts and use loop devices in its chroot.
@@ -90,7 +91,7 @@ jobs:
             echo "### Notes"
             echo
             echo "- The keyring package uses the committed public key. If the checkout has no key file, a throwaway test key is generated inside the runner only."
-            echo "- Boot test in QEMU is not part of this workflow."
+            echo "- Boot test in QEMU runs in the separate QEMU smoke test workflow (qemu-smoke.yml)."
             echo
             echo "### Disk usage"
             echo
