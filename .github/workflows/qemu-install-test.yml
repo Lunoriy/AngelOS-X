@@ -9,7 +9,7 @@ name: QEMU install test
 # Triggers:
 #   * workflow_run after "iso-build" finishes (uses that run's artifact)
 #   * workflow_dispatch with optional run_id / iso_artifact / iso_url
-#   * pull requests to main and pushes to feat/qemu-install-test
+#   * pull requests to main
 
 on:
   workflow_dispatch:
@@ -50,8 +50,6 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
-  push:
-    branches: [feat/qemu-install-test]
 
 permissions:
   contents: read
