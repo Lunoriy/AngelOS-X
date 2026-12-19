@@ -95,8 +95,8 @@ brand-related words.
 <priority>`, `-u <unit>`, `-b`, `-s/--since`, `--until`, `--source
 all|kernel|system`, `-g <text>`, `--json`, `--no-color`, `-v`.
 
-`angel boot splash <theme>` writes the splash theme to `/etc/angelos/boot.conf`
-and needs root. `angel boot sound on|off` writes the user settings.
+`angel boot splash <theme>` and `angel boot sound on|off` write
+`/etc/angelos/boot.conf` and need root.
 
 ## Configuration
 
@@ -148,12 +148,14 @@ Useful paths:
 
 On tty1 the user in `/etc/angelos/session-user` (`angel` on the live system)
 gets the session through `/etc/zsh/zprofile`. Normal mode starts Hyprland;
-other TTYs, SSH sessions and root keep a plain shell. Hyprland opens kitty and
-starts `angelbg`.
+other TTYs, SSH sessions and root keep a plain shell. Hyprland starts `angelbg`,
+`angel-clip watch` and the top bar (`angel-bar`), and opens kitty; `SUPER+Space`
+opens the app launcher (`angel-launcher`).
 
 | Shortcut | Action |
 | --- | --- |
 | `SUPER+Return` | new kitty window |
+| `SUPER+Space` | app launcher (`angel-launcher`) |
 | `SUPER+D` | `angel monitor` |
 | `SUPER+Shift+L` | `angel logs -f` |
 | `SUPER+Shift+C` | `angel center` |
@@ -161,6 +163,9 @@ starts `angelbg`.
 | `SUPER+Alt+F/D/T` | Firefox, Discord, Telegram Desktop |
 | `SUPER+B`, `SUPER+Shift+B` | next background, background status |
 | `SUPER+E` | Yazi file manager in kitty (`angel files`) |
+| `Print`, `SUPER+Print`, `SUPER+Shift+Print` | screenshot: region, screen, window (`angel-shot`) |
+| `SUPER+Shift+R` | toggle screen recording (`angel-record toggle`) |
+| `SUPER+Alt+V` | AngelVD glass player (`angelvd`) |
 | `SUPER+1..0`, `SUPER+Shift+1..0` | workspace, move window to workspace |
 | `SUPER+F`, `SUPER+V`, `SUPER+Q` | fullscreen, floating, close |
 | `SUPER+L`, `SUPER+M` | lock screen, exit Hyprland |
@@ -183,7 +188,9 @@ terminal: `angel media` (AngelPlayer, mpv with JSON IPC), `angel bt`
 TUI controls playback; `--audio` and `--terminal` run without a video window,
 `--fullscreen` starts video full screen, `--subtitle FILE` loads subtitles,
 `--volume` and `--speed` set start values. `angelVD stop` terminates the
-running instance.
+running instance. The graphical glass player `angelvd` (`SUPER+Alt+V`) uses the
+same libVLC binding in a GTK 3 window and reads `~/.config/angelvd/config.conf`;
+`angel vd` always starts the terminal player.
 
 ## Preset and shell look
 
