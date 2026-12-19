@@ -3,6 +3,8 @@
 /out/
 /work/
 /kernel/src/
+/kernel/linux-*.tar.xz
+/kernel/linux-*.tar.xz.tmp
 /kernel/pkg/
 /kernel/*.pkg.tar.zst
 /profile/repo/
