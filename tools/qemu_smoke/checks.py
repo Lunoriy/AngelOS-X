@@ -112,9 +112,11 @@ def run_checks(guest: Guest, vm: QemuVm, result: Result, mode: str) -> None:
     if dmesg_angel.strip():
         result.findings["dmesg AngelBoot / firmware"] = dmesg_angel.splitlines()[-40:]
 
-    _s, journal_err = guest.run("journalctl -p err -b --no-pager 2>&1 | tail -n 60", 90)
-    journal_lines = [ln for ln in journal_err.splitlines() if ln.strip()
-                     and not ln.startswith("-- ")]
+    # `angel` has NOPASSWD sudo on the live system, so journalctl works as well.
+    _s, journal_err = guest.run("sudo -n journalctl -p err -b --no-pager 2>&1 | tail -n 60", 90)
+    noise = ("-- ", "Hint:", "No journal files were found", "not seeing messages")
+    journal_lines = [ln for ln in journal_err.splitlines()
+                     if ln.strip() and not ln.startswith(noise)]
     if journal_lines:
         result.findings["journal errors (current boot)"] = journal_lines[-60:]
         result.add("WARN", "journal errors", f"{len(journal_lines)} error line(s), see excerpt")
