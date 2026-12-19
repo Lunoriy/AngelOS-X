@@ -331,6 +331,93 @@ EOF
   check_contains "angel-clip help output" "Usage: angel clip" "$out"
 }
 
+test_color_command() {
+  local out rc home="$tmp/color-home" system_conf="$tmp/color-system.conf"
+  mkdir -p "$home"
+  : > "$system_conf"
+
+  color_env() {
+    env -u ANGELOS_COLOR_MODE HOME="$home" XDG_CONFIG_HOME="$home/.config" \
+      ANGEL_THEME_SYSTEM_CONF="$system_conf" "$@"
+  }
+
+  out=$(color_env bash "$CORE" color show 2>"$tmp/err"); rc=$?
+  check_rc "angel color show exit" 0 "$rc"
+  check_eq "angel color show default" "color" "$out"
+
+  out=$(ANGELOS_COLOR_MODE=mono bash "$CORE" color show 2>"$tmp/err"); rc=$?
+  check_eq "angel color show env override" "mono" "$out"
+
+  out=$(color_env bash "$CORE" color set mono 2>"$tmp/err"); rc=$?
+  check_rc "angel color set mono exit" 0 "$rc"
+  check_contains "angel color set mono message" "Color mode: mono" "$out"
+  grep -qx 'COLOR_MODE=mono' "$home/.config/angelos/settings.conf" \
+    && ok "angel color set writes COLOR_MODE" \
+    || bad "angel color set" "COLOR_MODE=mono missing in settings.conf"
+  grep -q 'Color Mode: Black-Grayscale-White' "$home/.config/kitty/angel-theme.conf" \
+    && ok "angel color set regenerates kitty theme" \
+    || bad "angel color set" "kitty angel-theme.conf was not regenerated in mono mode"
+
+  out=$(color_env bash "$CORE" color show 2>"$tmp/err"); rc=$?
+  check_eq "angel color show after set" "mono" "$out"
+
+  rm -f "$home/.config/kitty/angel-theme.conf"
+  out=$(color_env bash "$CORE" color apply 2>"$tmp/err"); rc=$?
+  check_rc "angel color apply exit" 0 "$rc"
+  [[ -s $home/.config/kitty/angel-theme.conf ]] \
+    && ok "angel color apply writes kitty theme" \
+    || bad "angel color apply" "kitty angel-theme.conf missing after apply"
+
+  out=$(color_env bash "$CORE" color dawn 2>"$tmp/err"); rc=$?
+  check_rc "angel color shortcut exit" 0 "$rc"
+  out=$(color_env bash "$CORE" color show 2>"$tmp/err"); rc=$?
+  check_eq "angel color shortcut switches mode" "color" "$out"
+
+  out=$(color_env bash "$CORE" color bogus 2>"$tmp/err"); rc=$?
+  check_rc "angel color invalid mode exit" 1 "$rc"
+  check_contains "angel color invalid mode usage" "Usage: angel color" "$(cat "$tmp/err")"
+
+  out=$(color_env ANGELOS_CLI_CORE="$CORE" "$BIN/angel" color list 2>"$tmp/err"); rc=$?
+  check_rc "angel front end color list exit" 0 "$rc"
+  check_eq "angel front end color list" "color" "$out"
+}
+
+test_angelbg_fallback() {
+  local d="$tmp/angelbg" bg="$tmp/angelbg-images" stubs="$tmp/angelbg-stubs" out rc
+  mkdir -p "$d/cfg/angelos" "$d/run" "$bg" "$stubs"
+  printf 'BACKGROUND_MODE=video\nBACKGROUND_DIR=%s\nBACKGROUND_FILE=\n' "$bg" \
+    > "$d/cfg/angelos/settings.conf"
+  printf 'JPEG' > "$bg/pic.jpg"
+  printf 'MP4' > "$bg/clip.mp4"
+  cat > "$stubs/hyprctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$ANGELBG_LOG"
+exit 0
+EOF
+  cat > "$stubs/pgrep" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  cat > "$stubs/hyprpaper" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$stubs/hyprctl" "$stubs/pgrep" "$stubs/hyprpaper"
+
+  : > "$d/hyprctl.log"
+  out=$(env PATH="$stubs:/usr/bin:/bin" XDG_CONFIG_HOME="$d/cfg" \
+    XDG_RUNTIME_DIR="$d/run" ANGELBG_LOG="$d/hyprctl.log" \
+    "$BIN/angelbg" start 2>"$tmp/err"); rc=$?
+  check_rc "angelbg video fallback exit" 0 "$rc"
+  check_contains "angelbg video fallback message" "mpvpaper is missing" "$(cat "$tmp/err")"
+  grep -q "preload $bg/pic.jpg" "$d/hyprctl.log" \
+    && ok "angelbg video fallback uses a static image" \
+    || bad "angelbg fallback" "hyprpaper did not receive the image: $(cat "$d/hyprctl.log")"
+  grep -q 'clip.mp4' "$d/hyprctl.log" \
+    && bad "angelbg fallback" "mp4 was passed to hyprpaper" \
+    || ok "angelbg video fallback does not pass the mp4 to hyprpaper"
+}
+
 test_starters() {
   local out rc
 
@@ -446,6 +533,19 @@ test_installer_copy_list() {
   else
     bad "installer copy list" "the /usr/share/angelos glob copy is missing"
   fi
+
+  local -a desktop_missing=()
+  local desktop
+  for desktop in "$ROOT"/profile/airootfs/usr/share/applications/*.desktop; do
+    [[ -f $desktop ]] || continue
+    grep -qF "/usr/share/applications/${desktop##*/}" "$INSTALL_CORE" \
+      || desktop_missing+=("${desktop##*/}")
+  done
+  if ((${#desktop_missing[@]} == 0)); then
+    ok "installer copy list covers all shipped desktop entries"
+  else
+    bad "installer copy list" "forgot to copy desktop entries: ${desktop_missing[*]}"
+  fi
 }
 
 test_file_modes
@@ -453,6 +553,8 @@ test_angel_frontend
 test_installer_frontend
 test_boot_video
 test_desktop_wrappers
+test_color_command
+test_angelbg_fallback
 test_starters
 test_installer_copy_list
 
