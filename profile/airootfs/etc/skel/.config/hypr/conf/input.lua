@@ -1,4 +1,4 @@
--- AngelOS! – Eingabe
+-- AngelOS! - input
 
 hl.config({
   input = {

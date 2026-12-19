@@ -1,6 +1,6 @@
--- AngelOS! – Fensterregeln
+-- AngelOS! - window rules
 
--- Maximieren-Anfragen von Anwendungen ignorieren
+-- Ignore maximize requests from applications
 hl.window_rule({
   name  = "angelos-suppress-maximize",
   match = { class = ".*" },
@@ -8,7 +8,7 @@ hl.window_rule({
   suppress_event = "maximize",
 })
 
--- Dashboard schwebt mittig
+-- Dashboard floats centered
 hl.window_rule({
   name  = "angelos-dashboard",
   match = { class = "angel-dashboard" },
@@ -18,7 +18,7 @@ hl.window_rule({
   center = true,
 })
 
--- XWayland-Korrekturen
+-- XWayland corrections
 hl.window_rule({
   name  = "angelos-xwayland-fix",
   match = {
@@ -33,9 +33,9 @@ hl.window_rule({
   no_focus = true,
 })
 
--- Terminalfenster: kein erzwungenes Schweben, keine Maximierung, Glas-Ecken.
--- Die Transparenz kommt aus kitty selbst (background_opacity), damit Text scharf
--- bleibt; Hyprland blurrt das Wallpaper dahinter.
+-- Terminal windows: no forced floating, no maximizing, glass corners.
+-- Transparency comes from kitty itself (background_opacity), so text stays
+-- sharp; Hyprland blurs the wallpaper behind it.
 hl.window_rule({
   name  = "angelos-terminals",
   match = { class = "^(kitty|Kitten)$" },
@@ -44,8 +44,8 @@ hl.window_rule({
   rounding = 12,
 })
 
--- Desktop-Apps im Preset: transparent, im Vollbild deckend.
--- Vencord läuft im gepatchten Discord und teilt dessen Fensterklasse.
+-- Desktop apps in the preset: transparent, opaque in fullscreen.
+-- Vencord runs in patched Discord and shares its window class.
 hl.window_rule({
   name  = "angelos-desktop-transparency",
   match = {
@@ -67,7 +67,8 @@ hl.window_rule({
   blur    = true,
   opacity = "1.0 override 1.0 override",
 })
-\n\n-- AngelVD glass player: floating window, translucent surfaces (blur from the
+
+-- AngelVD glass player: floating window, translucent surfaces (blur from the
 -- global decoration.blur setting); fullscreen is solid black without UI.
 -- No window opacity here: the glass comes from RGBA surfaces in the UI.
 hl.window_rule({

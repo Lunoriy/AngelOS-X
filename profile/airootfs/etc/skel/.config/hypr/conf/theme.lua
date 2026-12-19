@@ -1,5 +1,5 @@
--- AngelOS! – Theme-Brücke für Hyprland
--- Liest ~/.config/angelos/settings.conf und /usr/share/angelos/themes/<name>/theme.conf
+-- AngelOS! - theme bridge for Hyprland
+-- Reads ~/.config/angelos/settings.conf and /usr/share/angelos/themes/<name>/theme.conf
 
 local function read_kv(path)
   local values = {}

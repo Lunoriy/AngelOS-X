@@ -1,4 +1,4 @@
--- AngelOS! – Autostart der Terminal-Sitzung
+-- AngelOS! – autostart of the terminal session
 
 hl.on("hyprland.start", function()
   hl.exec_cmd("angelbg")

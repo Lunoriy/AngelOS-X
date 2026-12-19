@@ -1,7 +1,7 @@
 -- ============================================================================
---  AngelTerminal UI – Hyprland-Konfiguration für AngelOS!
---  Hyprland >= 0.55 nutzt Lua (hyprland.lua). Diese Datei lädt die Module
---  aus ./conf/. Farben stammen aus dem aktiven AngelOS!-Theme.
+--  AngelTerminal UI - Hyprland configuration for AngelOS!
+--  Hyprland >= 0.55 uses Lua (hyprland.lua). This file loads the modules
+--  from ./conf/. Colors come from the active AngelOS! theme.
 -- ============================================================================
 
 hl.monitor({

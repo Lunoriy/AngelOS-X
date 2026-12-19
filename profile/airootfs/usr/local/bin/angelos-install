@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angelos-install – Installer für AngelOS! auf Festplattensystemen
+#  angelos-install – installer for AngelOS! on disk systems
 #
-#  UEFI, GPT, ESP + Root (ext4/btrfs), optional LUKS2, systemd-boot.
-#  Der Installer läuft ausschließlich vom Live-System aus.
+#  UEFI, GPT, ESP + root (ext4/btrfs), optional LUKS2, systemd-boot.
+#  The installer runs only from the live system.
 # ============================================================================
 set -Eeuo pipefail
 
@@ -63,7 +63,7 @@ else
 fi
 
 log() {
-  # Vor require_root (und im Dry-Run als normaler Benutzer) nicht schreiben.
+  # Do not write before require_root (and in dry-run as a normal user).
   [[ -w $LOG ]] || return 0
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"
 }
@@ -71,7 +71,7 @@ log() {
 say() { printf '%s\n' "$*"; }
 step() { printf '\n%s==>%s %s\n' "$C_ACCENT" "$C_RESET" "$*"; log "==> $*"; }
 warn() { printf '%s!%s %s\n' "$C_WARN" "$C_RESET" "$*" >&2; log "WARN: $*"; }
-die() { printf '%s✗%s %s\n' "$C_ERR" "$C_RESET" "$*" >&2; log "FEHLER: $*"; exit 1; }
+die() { printf '%s✗%s %s\n' "$C_ERR" "$C_RESET" "$*" >&2; log "ERROR: $*"; exit 1; }
 
 run() {
   log "+ $*"
@@ -87,44 +87,43 @@ show_banner() {
   local codename=${ANGELOS_CODENAME:-Auriel}
   printf '\n'
   printf '%s  ✦  AngelOS!%s  %s · %s\n' "$C_ACCENT" "$C_RESET" "$VERSION" "$codename"
-  printf '%s     Terminal-Installation · UEFI · GPT · systemd-boot%s\n' "$C_DIM" "$C_RESET"
+  printf '%s     Terminal installation · UEFI · GPT · systemd-boot%s\n' "$C_DIM" "$C_RESET"
   printf '%s     ─────────────────────────────────────────────%s\n\n' "$C_DIM" "$C_RESET"
 }
 
 usage() {
   cat <<'EOF'
-angelos-install – AngelOS! auf Festplatte installieren
+angelos-install – install AngelOS! to a disk
 
-  angelos-install [Optionen]
+  angelos-install [options]
 
-  --disk <gerät>        Zielgerät, z. B. /dev/nvme0n1 (wird vollständig gelöscht)
-  --hostname <name>     Hostname (Standard: angelos)
-  --user <name>         Benutzerkonto (wird sonst interaktiv gefragt)
-  --filesystem <fs>     ext4 (Standard) oder btrfs
-  --encrypt             Root-Partition mit LUKS2 verschlüsseln
-  --timezone <zone>     Zeitzone (Standard: Europe/Berlin)
-  --locale <locale>     Locale (Standard: de_DE.UTF-8)
-  --keymap <map>        Tastaturlayout für die Konsole (Standard: de)
-  --extras <liste>      Zusatzpakete, z. B. 'yazi,cava' oder 'firefox,vencord'
-                        (Komma/Leerzeichen; vencord ergänzt discord automatisch)
-  --no-extras           Keine Zusatzpakete abfragen
-  --yes                 Löschen bestätigen, Benutzer-/Paketabfrage überspringen
-  --dry-run             Nur anzeigen, was getan würde
-  --help                Diese Hilfe
+  --disk <device>       Target device, e.g. /dev/nvme0n1 (will be fully erased)
+  --hostname <name>     Hostname (default: angelos)
+  --user <name>         User account (asked interactively otherwise)
+  --filesystem <fs>     ext4 (default) or btrfs
+  --encrypt             Encrypt the root partition with LUKS2
+  --timezone <zone>     Time zone (default: Europe/Berlin)
+  --locale <locale>     Locale (default: de_DE.UTF-8)
+  --keymap <map>        Console keyboard layout (default: de)
+  --extras <list>       Extra packages, e.g. 'yazi,cava' or 'firefox,vencord'
+                        (comma/space separated; vencord adds discord automatically)
+  --no-extras           Do not ask for extra packages
+  --yes                 Confirm erasing, skip user/package prompts
+  --dry-run             Only show what would be done
+  --help                This help
 
-Ohne --extras und ohne --yes öffnet der Installer im Terminal eine
-Checkliste für optionale Pakete (yazi, cava, firefox, discord, vencord, …).
-btop, fastfetch, eza und fzf sind immer Teil der Basisinstallation. Firefox,
-Discord, Telegram und Thunderbird erhalten im Preset transparente Fenster.
-Vencord wird nach dem ersten Discord-Start mit `angel vencord` gepatcht,
-weil es kein offizielles Arch-Paket ist. NVIDIA Open (`nvidia-open-dkms`) zieht
-die passenden Kernel-Header (`linux-angel-headers`) automatisch mit.
+Without --extras and without --yes, the installer opens a checklist
+for optional packages in the terminal (yazi, cava, firefox, discord, vencord, …).
+btop, fastfetch, eza and fzf are always part of the base installation. Firefox,
+Discord, Telegram and Thunderbird get transparent windows in the preset.
+Vencord is patched after the first Discord start with `angel vencord`,
+because it is not an official Arch package. NVIDIA Open (`nvidia-open-dkms`)
+automatically pulls in the matching kernel headers (`linux-angel-headers`).
 
-Das Gerät wird mit GPT neu partitioniert: 1 GiB ESP (FAT32) und der Rest als
-Root. Der Installer richtet systemd-boot, den AngelOS! Kernel 1.0 (Fable),
-NetworkManager, AngelShell und die Passwortrichtlinie ein. Alle Pakete liegen bereits auf der
-ISO; für die Installation ist weder ein bestehendes System noch ein Netzwerk
-nötig.
+The device is repartitioned with GPT: 1 GiB ESP (FAT32) and the rest as
+root. The installer sets up systemd-boot, the AngelOS! Kernel 1.0 (Fable),
+NetworkManager, AngelShell and the password policy. All packages are already on the
+ISO; the installation needs neither an existing system nor a network.
 EOF
 }
 
@@ -139,7 +138,7 @@ while (( $# > 0 )); do
     --locale) LOCALE=${2:-}; shift 2 ;;
     --keymap) KEYMAP=${2:-}; shift 2 ;;
     --extras)
-      [[ $# -ge 2 ]] || die "--extras benötigt eine Paketliste (siehe --help)."
+      [[ $# -ge 2 ]] || die "--extras requires a package list (see --help)."
       EXTRAS_RAW+=" ${2}"
       EXTRAS_MODE="explicit"
       shift 2
@@ -148,12 +147,12 @@ while (( $# > 0 )); do
     --yes) ASSUME_YES=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --help|-h) usage; exit 0 ;;
-    *) die "Unbekannte Option: $1 (siehe --help)" ;;
+    *) die "Unknown option: $1 (see --help)" ;;
   esac
 done
 
 require_root() {
-  (( EUID == 0 )) || die "Der Installer benötigt Root-Rechte (sudo angelos-install)."
+  (( EUID == 0 )) || die "The installer requires root rights (sudo angelos-install)."
   mkdir -p "$(dirname "$LOG")"
   touch "$LOG"
 }
@@ -165,45 +164,45 @@ check_prerequisites() {
     command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
   done
   (( ENCRYPT == 0 )) || command -v cryptsetup >/dev/null 2>&1 || missing+=("cryptsetup")
-  ((${#missing[@]} == 0)) || die "Fehlende Werkzeuge: ${missing[*]}"
-  [[ -d /sys/firmware/efi ]] || die "Kein UEFI-System erkannt – AngelOS! installiert nur im UEFI-Modus."
-  [[ -r $PACKAGE_LIST ]] || die "Paketliste fehlt: $PACKAGE_LIST"
-  [[ -r $MKINITCPIO_TEMPLATE ]] || die "mkinitcpio-Vorlage fehlt: $MKINITCPIO_TEMPLATE"
-  [[ -r $PACMAN_TEMPLATE ]] || die "pacman-Vorlage fehlt: $PACMAN_TEMPLATE"
-  [[ -r $PACMAN_LIVE ]] || die "Live-pacman-Konfiguration fehlt: $PACMAN_LIVE"
+  ((${#missing[@]} == 0)) || die "Missing tools: ${missing[*]}"
+  [[ -d /sys/firmware/efi ]] || die "No UEFI system detected – AngelOS! installs only in UEFI mode."
+  [[ -r $PACKAGE_LIST ]] || die "Package list missing: $PACKAGE_LIST"
+  [[ -r $MKINITCPIO_TEMPLATE ]] || die "mkinitcpio template missing: $MKINITCPIO_TEMPLATE"
+  [[ -r $PACMAN_TEMPLATE ]] || die "pacman template missing: $PACMAN_TEMPLATE"
+  [[ -r $PACMAN_LIVE ]] || die "Live pacman configuration missing: $PACMAN_LIVE"
   [[ -r /usr/share/angelos/repo/angelos-local.db.tar.zst ]] ||
-    die "Offline-Repository fehlt im Live-System – ISO unvollständig."
+    die "Offline repository missing in the live system – ISO incomplete."
   [[ -r /boot/vmlinuz-linux-angel || -r /boot/x86_64/vmlinuz-linux-angel ]] ||
-    die "AngelOS! Kernel fehlt im Live-System – ISO unvollständig."
+    die "AngelOS! kernel missing in the live system – ISO incomplete."
   [[ -r /etc/mkinitcpio.d/linux-angel.preset ]] ||
-    die "mkinitcpio-Preset für linux-angel fehlt im Live-System."
+    die "mkinitcpio preset for linux-angel missing in the live system."
   for design in "${DESIGN_PATHS[@]}"; do
-    [[ -r $design ]] || die "Design-Datei fehlt im Live-System: $design"
+    [[ -r $design ]] || die "Design file missing in the live system: $design"
   done
-  [[ -x /usr/local/bin/angel-passwd ]] || die "angel-passwd fehlt."
+  [[ -x /usr/local/bin/angel-passwd ]] || die "angel-passwd missing."
   [[ $FILESYSTEM == ext4 || $FILESYSTEM == btrfs ]] ||
-    die "Dateisystem muss ext4 oder btrfs sein."
-  [[ $HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] || die "Ungültiger Hostname."
-  [[ $USERNAME =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Ungültiger Benutzername."
-  [[ -e /usr/share/zoneinfo/$TIMEZONE ]] || die "Unbekannte Zeitzone: $TIMEZONE"
+    die "Filesystem must be ext4 or btrfs."
+  [[ $HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] || die "Invalid hostname."
+  [[ $USERNAME =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Invalid user name."
+  [[ -e /usr/share/zoneinfo/$TIMEZONE ]] || die "Unknown time zone: $TIMEZONE"
   [[ " ${LOCALE} " =~ [[:space:]][A-Za-z_]+\.UTF-8[[:space:]] ]] ||
-    die "Locale muss auf .UTF-8 enden."
+    die "Locale must end with .UTF-8."
 }
 
 prompt_identity() {
   (( USER_SET || DRY_RUN || ASSUME_YES || ! INTERACTIVE )) && return 0
   local answer
   while :; do
-    if ! read -rp "Benutzername [$USERNAME]: " answer; then
-      die "Abgebrochen."
+    if ! read -rp "User name [$USERNAME]: " answer; then
+      die "Cancelled."
     fi
     answer=${answer:-$USERNAME}
     if [[ ! $answer =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
-      warn "Ungültig: Kleinbuchstaben, Ziffern, _ und -; maximal 32 Zeichen."
+      warn "Invalid: lowercase letters, digits, _ and -; maximum 32 characters."
       continue
     fi
     if [[ $answer == root || $answer == toor ]]; then
-      warn "root ist kein gültiges Benutzerkonto für die Anmeldung."
+      warn "root is not a valid login user account."
       continue
     fi
     USERNAME=$answer
@@ -217,7 +216,7 @@ valid_extra_name() {
 
 add_extra() {
   local package=${1:-} existing
-  valid_extra_name "$package" || die "Ungültiger Paketname: $package"
+  valid_extra_name "$package" || die "Invalid package name: $package"
   if ((${#EXTRA_PACKAGES[@]})); then
     for existing in "${EXTRA_PACKAGES[@]}"; do
       [[ $existing == "$package" ]] && return 0
@@ -264,7 +263,7 @@ extras_summary() {
   if ((${#EXTRA_PACKAGES[@]})); then
     printf '%s' "${EXTRA_PACKAGES[*]}"
   else
-    printf 'keine'
+    printf 'none'
   fi
 }
 
@@ -273,22 +272,22 @@ choose_extras() {
     return 0
   fi
   if [[ $EXTRAS_MODE == explicit ]]; then
-    say "  Zusatzpakete: $(extras_summary)"
+    say "  Extra packages: $(extras_summary)"
     return 0
   fi
   if (( DRY_RUN || ASSUME_YES || ! INTERACTIVE )); then
-    say "  Zusatzpakete: keine Auswahl (nicht-interaktiv)"
+    say "  Extra packages: no selection (non-interactive)"
     return 0
   fi
   if [[ ! -r $EXTRA_CATALOG || ! -x $EXTRA_PICKER ]] ||
     ! command -v python3 >/dev/null 2>&1; then
-    warn "Paketauswahl nicht verfügbar – es werden keine Zusatzpakete installiert."
+    warn "Package selection not available – no extra packages will be installed."
     return 0
   fi
 
   local output initial package
   output=$(mktemp "${TMPDIR:-/tmp}/angelos-extras.XXXXXX") ||
-    die "Temporäre Datei für die Paketauswahl konnte nicht erstellt werden."
+    die "Could not create a temporary file for package selection."
   initial=""
   if ((${#EXTRA_PACKAGES[@]})); then
     initial=$(IFS=,; printf '%s' "${EXTRA_PACKAGES[*]}")
@@ -296,54 +295,54 @@ choose_extras() {
   if ! python3 "$EXTRA_PICKER" --catalog "$EXTRA_CATALOG" \
     --selected "$initial" --output "$output"; then
     rm -f "$output"
-    die "Paketauswahl abgebrochen."
+    die "Package selection cancelled."
   fi
   EXTRA_PACKAGES=()
   while IFS= read -r package; do
     [[ -n $package ]] && add_extra "$package"
   done <"$output"
   rm -f "$output"
-  say "  Zusatzpakete: $(extras_summary)"
+  say "  Extra packages: $(extras_summary)"
 }
 
 choose_disk() {
   local candidates
   if [[ -z $DISK ]]; then
     say ""
-    say "Verfügbare Datenträger:"
+    say "Available disks:"
     lsblk -dpno NAME,SIZE,MODEL | sed 's/^/  /'
     say ""
-    read -rp "Zielgerät (vollständiger Pfad, z. B. /dev/nvme0n1): " DISK
+    read -rp "Target device (full path, e.g. /dev/nvme0n1): " DISK
   fi
-  [[ -b $DISK ]] || die "Kein Blockgerät: $DISK"
-  [[ $(lsblk -no TYPE "$DISK") == disk ]] || die "$DISK ist keine ganze Festplatte."
+  [[ -b $DISK ]] || die "Not a block device: $DISK"
+  [[ $(lsblk -no TYPE "$DISK") == disk ]] || die "$DISK is not a whole disk."
 
   candidates=$(lsblk -no MOUNTPOINT "$DISK" | grep -v '^$' || true)
-  [[ -z $candidates ]] || die "$DISK hat eingehängte Partitionen – bitte zuerst aushängen."
+  [[ -z $candidates ]] || die "$DISK has mounted partitions – please unmount them first."
 
   local size_gib
   size_gib=$(( $(lsblk -bno SIZE "$DISK") / 1024 / 1024 / 1024 ))
-  (( size_gib >= 20 )) || die "Datenträger ist zu klein (${size_gib} GiB, mindestens 20 GiB)."
+  (( size_gib >= 20 )) || die "Disk is too small (${size_gib} GiB, at least 20 GiB)."
 
   say ""
-  say "  Gerät:      $DISK (${size_gib} GiB)"
+  say "  Device:     $DISK (${size_gib} GiB)"
   say "  Hostname:   $HOSTNAME"
-  say "  Benutzer:   $USERNAME"
-  say "  Dateisystem: $FILESYSTEM"
-  say "  Verschlüsselung: $([[ $ENCRYPT == 1 ]] && printf 'LUKS2' || printf 'nein')"
-  say "  Zusatzpakete: $(extras_summary)"
-  say "  Zeitzone:   $TIMEZONE"
+  say "  User:       $USERNAME"
+  say "  Filesystem: $FILESYSTEM"
+  say "  Encryption: $([[ $ENCRYPT == 1 ]] && printf 'LUKS2' || printf 'no')"
+  say "  Extra packages: $(extras_summary)"
+  say "  Time zone:  $TIMEZONE"
   say ""
-  warn "Alle Daten auf $DISK werden unwiderruflich gelöscht."
+  warn "All data on $DISK will be erased irreversibly."
   if (( ! ASSUME_YES )); then
     local answer
-    read -rp "Zum Fortfahren 'LOESCHEN' eingeben: " answer
-    [[ $answer == LOESCHEN ]] || die "Abgebrochen."
+    read -rp "Type 'ERASE' to continue: " answer
+    [[ $answer == ERASE ]] || die "Cancelled."
   fi
 }
 
 partition_disk() {
-  step "Partitioniere $DISK"
+  step "Partitioning $DISK"
   run wipefs -a "$DISK"
   run sgdisk --zap-all "$DISK"
   run sgdisk -n 1:0:+1G -t 1:ef00 -c 1:ANGELOS-ESP "$DISK"
@@ -363,20 +362,20 @@ partition_disk() {
     [[ -b $ESP && -b $ROOT_PART ]] && return 0
     sleep 0.25
   done
-  die "Partitionen sind nicht erschienen (${ESP}, ${ROOT_PART})."
+  die "Partitions did not appear (${ESP}, ${ROOT_PART})."
 }
 
 prepare_crypto() {
   [[ $ENCRYPT == 1 ]] || { ROOT_DEV=$ROOT_PART; return 0; }
-  step "Verschlüssele ${ROOT_PART} mit LUKS2"
+  step "Encrypting ${ROOT_PART} with LUKS2"
   local first second
   while :; do
-    read -rsp "LUKS-Passphrase: " first >&2
+    read -rsp "LUKS passphrase: " first >&2
     printf '\n' >&2
-    read -rsp "Wiederholen: " second >&2
+    read -rsp "Repeat: " second >&2
     printf '\n' >&2
-    [[ $first == "$second" ]] || { warn "Passphrasen stimmen nicht überein."; continue; }
-    ((${#first} >= 8)) || { warn "Mindestens 8 Zeichen."; continue; }
+    [[ $first == "$second" ]] || { warn "Passphrases do not match."; continue; }
+    ((${#first} >= 8)) || { warn "At least 8 characters."; continue; }
     break
   done
   if (( ! DRY_RUN )); then
@@ -393,7 +392,7 @@ prepare_crypto() {
 }
 
 make_filesystems() {
-  step "Erzeuge Dateisysteme"
+  step "Creating filesystems"
   run mkfs.fat -F32 -n ANGELOS-ESP "$ESP"
   if [[ $FILESYSTEM == btrfs ]]; then
     run mkfs.btrfs -f -L ANGELOS "$ROOT_DEV"
@@ -404,26 +403,26 @@ make_filesystems() {
 }
 
 mount_target() {
-  step "Binde Zielsystem unter $TARGET ein"
+  step "Mounting target system at $TARGET"
   run mount "$ROOT_DEV" "$TARGET"
   run mkdir -p "$TARGET/boot"
   run mount "$ESP" "$TARGET/boot"
 }
 
 refresh_package_databases() {
-  step "Aktualisiere Paketdatenbanken für alle Abhängigkeiten"
-  # Das ISO enthält das vollständige Ziel-Repository inklusive
-  # AngelOS! Kernel 1.0 (Fable). Der Sync liest nur [angelos-local]; die
-  # Installation braucht kein Netzwerk.
+  step "Refreshing package databases for all dependencies"
+  # The ISO contains the full target repository including
+  # AngelOS! Kernel 1.0 (Fable). The sync reads only [angelos-local]; the
+  # installation needs no network.
   run pacman -Sy --noconfirm --config "$PACMAN_LIVE"
   if (( ! DRY_RUN )); then
     pacman -Si --config "$PACMAN_LIVE" linux-angel >/dev/null 2>&1 ||
-      die "linux-angel fehlt im Offline-Repository – ISO unvollständig."
+      die "linux-angel missing in the offline repository – ISO incomplete."
   fi
 }
 
 install_packages() {
-  step "Installiere Basissystem (pacstrap)"
+  step "Installing base system (pacstrap)"
   local -a packages=() all=()
   local -A seen=()
   local line package
@@ -433,17 +432,17 @@ install_packages() {
     [[ -z $line ]] && continue
     packages+=("$line")
   done <"$PACKAGE_LIST"
-  ((${#packages[@]} > 0)) || die "Paketliste ist leer."
+  ((${#packages[@]} > 0)) || die "Package list is empty."
 
   for package in "${packages[@]}" "${EXTRA_PACKAGES[@]}"; do
     [[ -n ${seen[$package]:-} ]] && continue
     seen[$package]=1
-    # vencord ist ein Upstream-Installer, kein pacman-Paket.
+    # vencord is an upstream installer, not a pacman package.
     is_pseudo_extra "$package" && continue
     all+=("$package")
   done
-  ((${#all[@]} > 0)) || die "Paketliste ist leer."
-  say "  ${#all[@]} Pakete, davon ${#EXTRA_PACKAGES[@]} Zusatzpakete"
+  ((${#all[@]} > 0)) || die "Package list is empty."
+  say "  ${#all[@]} packages, of which ${#EXTRA_PACKAGES[@]} extra packages"
   run pacstrap -C "$PACMAN_LIVE" -K "$TARGET" "${all[@]}"
   if (( DRY_RUN )); then
     say "  + genfstab -U $TARGET > $TARGET/etc/fstab"
@@ -455,16 +454,16 @@ install_packages() {
 
 verify_design() {
   (( DRY_RUN )) && return 0
-  step "Prüfe übernommenes AngelOS!-Design"
+  step "Checking copied AngelOS! design"
   local design
   for design in "${DESIGN_PATHS[@]}"; do
-    [[ -r "$TARGET$design" ]] || die "Design wurde nicht ins Zielsystem übernommen: $design"
+    [[ -r "$TARGET$design" ]] || die "Design was not copied to the target system: $design"
   done
-  say "  Preset, Hyprland-, Kitty- und fastfetch-Design sind im Zielsystem vorhanden."
+  say "  Preset, Hyprland, Kitty and fastfetch design exist in the target system."
 }
 
 copy_live_assets() {
-  step "Übernehme AngelOS!-Konfiguration"
+  step "Copying AngelOS! configuration"
   local path angelos_item live_pam target_pam pam_tmp
   for path in \
     /etc/angelos \
@@ -474,6 +473,7 @@ copy_live_assets() {
     /etc/pacman.d/angelos-repo.conf \
     /etc/vconsole.conf \
     /etc/systemd/journald.conf.d/angelos.conf \
+    /etc/polkit-1/rules.d/50-angelos-network-bluetooth.rules \
     /etc/systemd/system/angelbootd.service \
     /etc/systemd/system/angelos-bootmode.service \
     /etc/systemd/system/angelos-phase-filesystem.service \
@@ -501,12 +501,12 @@ copy_live_assets() {
     /usr/local/bin/angel-tree \
     /usr/local/bin/angel-wingline \
     /usr/share/doc/angelos; do
-    [[ -e $path ]] || { warn "Nicht vorhanden, übersprungen: $path"; continue; }
+    [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
     run cp -a --parents "$path" "$TARGET"
   done
 
-  # Das Offline-Repository wird nicht ins Zielsystem kopiert; es wird nur
-  # während der Installation von pacstrap gelesen.
+  # The offline repository is not copied to the target system; it is only
+  # read during installation by pacstrap.
   for angelos_item in /usr/share/angelos/*; do
     [[ -e $angelos_item ]] || continue
     [[ ${angelos_item##*/} == repo ]] && continue
@@ -544,13 +544,17 @@ copy_live_assets() {
   fi
 
   if (( DRY_RUN )); then
-    say "  + systemd-Boot, Benutzer, Passwörter und Einträge werden konfiguriert"
+    say "  + systemd-boot, user, passwords and entries will be configured"
     return 0
   fi
 
   install -Dm440 /dev/stdin "$TARGET/etc/sudoers.d/90-angelos" <<'EOF'
-# Installiertes AngelOS!: Mitglieder der Gruppe wheel mit Passwort.
+# Installed AngelOS!: members of the wheel group with password.
 %wheel ALL=(ALL:ALL) ALL
+# Network and Bluetooth helpers used by the TUI run without a password
+# prompt so the interface never blocks while managing connections.
+%wheel ALL=(root) NOPASSWD: /usr/bin/nmcli, /usr/bin/bluetoothctl
+%wheel ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now bluetooth.service, /usr/bin/systemctl start bluetooth.service, /usr/bin/systemctl enable bluetooth.service
 EOF
   printf '%s\n' "$USERNAME" >"$TARGET/etc/angelos/session-user"
   printf 'KEYMAP=%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf"
@@ -573,7 +577,7 @@ EOF
 }
 
 configure_system() {
-  step "Konfiguriere Zeitzone, Locale und Initramfs"
+  step "Configuring time zone, locale and initramfs"
   run arch-chroot "$TARGET" ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
   run arch-chroot "$TARGET" hwclock --systohc
 
@@ -605,7 +609,7 @@ configure_system() {
 }
 
 configure_bootloader() {
-  step "Richte systemd-boot ein"
+  step "Setting up systemd-boot"
   run arch-chroot "$TARGET" bootctl --esp-path=/boot install
   (( DRY_RUN )) && return 0
 
@@ -637,10 +641,16 @@ EOF
 }
 
 create_user() {
-  step "Lege Benutzer $USERNAME an"
+  step "Creating user $USERNAME"
   run arch-chroot "$TARGET" useradd --create-home --groups wheel \
     --shell /usr/bin/zsh "$USERNAME"
   if (( ! DRY_RUN )); then
+    local group
+    for group in networkmanager bluetooth; do
+      if arch-chroot "$TARGET" getent group "$group" >/dev/null 2>&1; then
+        run arch-chroot "$TARGET" usermod -aG "$group" "$USERNAME"
+      fi
+    done
     printf '%s\n' "$USER_PASS" |
       arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user "$USERNAME" --password-stdin
     printf '%s\n' "$ROOT_PASS" |
@@ -665,7 +675,7 @@ create_layout() {
     /logs /cache /run /tmp /volumes
   )
   if (( DRY_RUN )); then
-    say "  + Verzeichnislayout unter $TARGET (${#layout[@]} Systempfade + Home-Layout)"
+    say "  + Directory layout under $TARGET (${#layout[@]} system paths + home layout)"
     return 0
   fi
   for dir in "${layout[@]}"; do
@@ -681,23 +691,23 @@ create_layout() {
 
 setup_vencord() {
   extra_selected vencord || return 0
-  step "Vencord vorbereiten"
+  step "Preparing Vencord"
   if (( DRY_RUN )); then
-    say "  + Vencord-Helfer für den ersten Discord-Start: angel vencord"
+    say "  + Vencord helper for the first Discord start: angel vencord"
     return 0
   fi
   if [[ ! -x $TARGET/usr/local/bin/angel-vencord ]]; then
-    warn "angel-vencord fehlt im Zielsystem; Vencord muss manuell installiert werden."
+    warn "angel-vencord missing in the target system; Vencord must be installed manually."
     return 0
   fi
-  say "  Discord ist installiert. Vencord benötigt den ersten Discord-Start,"
-  say "  damit Discord seine App-Dateien anlegt."
-  say "  Danach im Terminal ausführen: angel vencord"
-  say "  Der offizielle Vencord-Installer wird dabei geladen (Internet + sudo)."
+  say "  Discord is installed. Vencord needs the first Discord start,"
+  say "  so that Discord creates its app files."
+  say "  Then run in a terminal: angel vencord"
+  say "  The official Vencord installer will be downloaded (internet + sudo)."
 }
 
 enable_services() {
-  step "Aktiviere Dienste"
+  step "Enabling services"
   run arch-chroot "$TARGET" systemctl enable NetworkManager.service
   run arch-chroot "$TARGET" systemctl enable bluetooth.service
   run arch-chroot "$TARGET" systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service
@@ -711,10 +721,10 @@ enable_services() {
 
 prompt_passwords() {
   (( DRY_RUN )) && return 0
-  step "Passwörter setzen (Richtlinie: mindestens 12 Zeichen, 3 Zeichengruppen)"
-  say "  Benutzerkonto: $USERNAME"
-  ROOT_PASS=$(prompt_password "root" "Passwort für root")
-  USER_PASS=$(prompt_password "$USERNAME" "Passwort für $USERNAME")
+  step "Setting passwords (policy: at least 12 characters, 3 character classes)"
+  say "  User account: $USERNAME"
+  ROOT_PASS=$(prompt_password "root" "Password for root")
+  USER_PASS=$(prompt_password "$USERNAME" "Password for $USERNAME")
 }
 
 prompt_password() {
@@ -722,9 +732,9 @@ prompt_password() {
   while :; do
     read -rsp "$prompt: " first
     printf '\n' >&2
-    read -rsp "Wiederholen: " second
+    read -rsp "Repeat: " second
     printf '\n' >&2
-    [[ $first == "$second" ]] || { warn "Passwörter stimmen nicht überein."; continue; }
+    [[ $first == "$second" ]] || { warn "Passwords do not match."; continue; }
     if printf '%s\n' "$first" | /usr/local/bin/angel-passwd --check --user "$user"; then
       printf '%s' "$first"
       return 0
@@ -733,29 +743,29 @@ prompt_password() {
 }
 
 finish() {
-  step "Installation abschließen"
+  step "Finishing installation"
   run umount -R "$TARGET"
   if [[ $ENCRYPT == 1 ]]; then
     run cryptsetup close "$LUKS_NAME"
   fi
   if (( DRY_RUN )); then
     say ""
-    say "${C_WARN}Dry-Run beendet – es wurde nichts verändert.${C_RESET}"
+    say "${C_WARN}Dry run finished – nothing was changed.${C_RESET}"
     return 0
   fi
   say ""
-  say "${C_OK}AngelOS! ist installiert.${C_RESET}"
-  say "  Benutzer:  $USERNAME"
+  say "${C_OK}AngelOS! is installed.${C_RESET}"
+  say "  User:      $USERNAME"
   say "  Hostname:  $HOSTNAME"
-  say "  Zusatz:    $(extras_summary)"
+  say "  Extras:    $(extras_summary)"
   if extra_selected vencord; then
-    say "  Vencord:   nach dem ersten Discord-Start `angel vencord` ausführen"
+    say "  Vencord:   after the first Discord start run `angel vencord`"
   fi
   say "  Kernel:    AngelOS! Kernel 1.0 (Fable)"
   say "  Autologin: disabled (log in manually as $USERNAME on tty1)"
   say "  Log:       $LOG"
   say ""
-  say "  Nach dem Neustart: $USERNAME an tty1 anmelden – die Terminal-Sitzung startet automatisch."
+  say "  After reboot: log in as $USERNAME on tty1 – the terminal session starts automatically."
   say ""
 }
 
@@ -763,7 +773,7 @@ main() {
   parse_extras "$EXTRAS_RAW"
   (( DRY_RUN )) || require_root
   show_banner
-  step "AngelOS! $VERSION – Installation auf Festplatte"
+  step "AngelOS! $VERSION – installation to disk"
   check_prerequisites
   prompt_identity
   prompt_passwords
