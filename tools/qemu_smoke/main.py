@@ -139,6 +139,8 @@ def main() -> int:
 
         # ---------------- checks inside the guest -----------------------------
         run_checks(guest, vm, result, args.mode)
+        result.findings["Serial log excerpt"] = extract_key_lines(
+            vm.text(), r"Linux version|AngelBoot|systemd\[1\]:|login:|angel", 25)
         vm.screenshot("final", result)
 
         verdict = result.verdict()
@@ -154,7 +156,6 @@ def main() -> int:
                 vm.screenshot("error", result)
             except Exception:
                 pass
-            result.excerpt = "\n".join(vm.text().replace("\r", "").splitlines()[-90:])
         return _write_summary(out, result, "QEMU smoke test failed", "FAIL")
     finally:
         if vm is not None:
