@@ -22,8 +22,10 @@ bot calls it. Steps:
 3. Run the project tests that work without Arch or a display:
    `profile/airootfs/usr/share/angelos/shell/tests/test_shell.py`,
    `tools/test-*.py`, `tests/*.sh`, `tests/test_*.py`,
-   `profile/airootfs/usr/share/angelos/shell/**/test_*.py` and
-   `angelvd.py --selftest`.
+   `profile/airootfs/usr/share/angelos/*/tests/test_*.py`,
+   `profile/airootfs/usr/share/angelos/*/test_*.py` and
+   `angelvd.py --selftest`. The step prints the number of test files that ran
+   and fails with `NO TESTS RAN` when the count is zero.
 
 The summary is written to the job summary. Warnings do not fail the job.
 

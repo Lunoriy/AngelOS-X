@@ -100,6 +100,10 @@ else
   reason="boot video ready ($asset)"
 fi
 
+# --check and --status report whether the video path is actually used right now.
+playable=0
+[[ $selected_mode == video ]] && playable=1
+
 action=${1:-play}
 case $action in
   --help | -h)
@@ -136,11 +140,11 @@ EOF
     printf 'drm node: %s (%s)\n' "$DRM_NODE" "$([[ $drm_ok == 1 ]] && printf found || printf missing)"
     printf 'audio: %s\n' "$audio"
     printf 'fallback: %s\n' "$fallback"
-    printf 'playable: %s\n' "$([[ $asset_ok == 1 && $tool_ok == 1 && $drm_ok == 1 && $enabled == on ]] && printf yes || printf no)"
+    printf 'playable: %s\n' "$([[ $playable == 1 ]] && printf yes || printf no)"
     exit 0
     ;;
   --check)
-    [[ $enabled == on && $asset_ok == 1 && $tool_ok == 1 && $drm_ok == 1 ]] && exit 0
+    [[ $playable == 1 ]] && exit 0
     exit 1
     ;;
   play) ;;
@@ -164,12 +168,14 @@ mpv_args=(--vo=drm --drm-device="$DRM_NODE" --no-config --fs
   --really-quiet --no-osc --no-input-default-bindings --no-terminal
   --keep-open=no "--length=$timeout")
 [[ $audio == on ]] || mpv_args+=(--no-audio)
-if "$MPV_BIN" "${mpv_args[@]}" -- "$asset"; then
+status=0
+"$MPV_BIN" "${mpv_args[@]}" -- "$asset" || status=$?
+if (( status == 0 )); then
   exit 0
 fi
-status=$?
 if [[ $fallback == on ]]; then
   note "mpv exited with status $status – static AngelBoot splash stays active."
   exit 0
 fi
+note "mpv exited with status $status and fallback is off."
 exit "$status"
