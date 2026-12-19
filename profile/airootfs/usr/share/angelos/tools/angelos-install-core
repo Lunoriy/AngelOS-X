@@ -699,6 +699,7 @@ copy_live_assets() {
     /usr/local/bin/angel-wingline \
     /usr/local/bin/angel-bar \
     /usr/local/bin/angel-launcher \
+    /usr/local/bin/angel-files \
     /usr/local/bin/mai \
     /Wings/Mai \
     /usr/share/applications/angel-vlc.desktop \
