@@ -9,5 +9,31 @@ The clip is the Orbital boot animation from the old AngelOS repo
 committed here so the live boot plays it out of the box. `build.sh` replaces it
 from `build/boot-video/angelos-boot.mp4` when a local recording is present.
 
-Without the clip `angelos-boot-video.service` logs a note and exits 0; the
-normal boot splash is unchanged. Test with `angel-boot-video --status`.
+
+AngelBoot uses one display path at a time. `angel-boot-video` is the single
+selector:
+
+- `video`: `BOOT_VIDEO=on`, the asset exists, `mpv` is installed, a DRM node is
+  present, and the boot mode is not `installer` or `recovery`.
+- `splash`: every other case (static `angelbootd` overlay).
+
+`angelos-boot-video.service` uses `ExecCondition=angel-boot-video --selected`
+and `angelbootd.service` uses `ExecCondition=angel-boot-video --splash`; both
+units also declare `Conflicts=`, so never both services drive the display.
+Installer and recovery modes always use the static splash.
+
+Settings live in `/etc/angelos/boot-video.conf`:
+
+- `BOOT_VIDEO=on|off`
+- `BOOT_VIDEO_FILE=/usr/share/angelos/boot/angelos-boot.mp4`
+- `BOOT_VIDEO_TIMEOUT=20`
+- `BOOT_VIDEO_AUDIO=off|on` (off passes `--no-audio` to mpv)
+- `BOOT_VIDEO_FALLBACK=on|off` (on keeps the static splash if playback fails)
+
+Without a playable clip `angelos-boot-video.service` logs a note and exits 0;
+the normal boot splash is unchanged. Test with:
+
+```bash
+angel-boot-video --status
+angel-boot-video --mode
+```

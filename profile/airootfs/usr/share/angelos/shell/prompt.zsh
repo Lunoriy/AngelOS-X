@@ -1,9 +1,9 @@
-# AngelShell - prompt (Wingline look)
+# AngelShell – Prompt (Wingline-Look)
 #   ╭─ <machine>@<user> in <folder-icon> <cwd> [status]
 #   ╰─❯ <command>
 # Status: red lock when the working directory is not writable;
-# else "via <tool-icon> <tool> <version>" for the detected project/tool.
-# Without Nerd Font (ANGELOS_ICONS=0 / ASCII): plain tool name and [no write].
+# otherwise "via <tool-icon> <tool> <version>" for the detected project/tool.
+# Without a Nerd Font (ANGELOS_ICONS=0 / ASCII): plain tool name and [no write].
 
 autoload -Uz add-zsh-hook
 
@@ -16,8 +16,8 @@ _angelos_icons_on() {
   [[ ${ANGELOS_ICONS:-1} == 1 && -z ${ANGELOS_ASCII:-} && ${TERM:-} != linux && ${TERM:-} != dumb ]]
 }
 
-# Directory write check with create rules (w+x on the folder),
-# not the file helper writable_as. Mode string stays separate.
+# Directory write check using the creation rules (w+x on the directory),
+# not the file helper writable_as. The mode string stays separate.
 _angelos_dir_writable() {
   local dir=${1:-$PWD}
   [[ -d $dir && -w $dir && -x $dir ]]
@@ -53,7 +53,7 @@ _angelos_tool_version() {
   print -r -- "$out"
 }
 
-# Return "<tool>\t<icon-name>" for the first matching project/tool.
+# Returns "<tool>\t<icon-name>" for the first matching project/tool.
 _angelos_detect_tool() {
   local tool="" icon=""
   if [[ -n ${VIRTUAL_ENV:-} || -f pyproject.toml || -f requirements.txt || -f setup.py ]]; then
@@ -89,7 +89,7 @@ _angelos_prompt_status() {
 
   if ! _angelos_dir_writable "$PWD"; then
     if _angelos_icons_on; then
-      # Dawn: red lock. Mono: light/bold glyph so the lock stays visible.
+      # Dawn: roter Lock. Mono: helle/bold Glyphe, damit der Lock sichtbar bleibt.
       if [[ $mode == mono ]]; then
         st=" ${c_bold}${c_err}${_ANGELOS_LOCK_ICON}${c_reset}"
       else
@@ -134,7 +134,7 @@ _angelos_build_prompt() {
 ${c_track}╰─❯${c_reset} "
   PROMPT2=''
   RPROMPT=''
-  # No prompt prefix before output; lines start at the left.
+  # No prompt prefix before output; lines start at the left margin.
   PROMPT_EOL_MARK=''
 }
 

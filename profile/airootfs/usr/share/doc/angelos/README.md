@@ -22,6 +22,16 @@ The systemd-boot menu has five entries: Installer (default on the live ISO),
 Normal, Verbose, Recovery and Debug. The active mode comes from the kernel
 parameter `angelos.boot=<mode>`.
 
+AngelBoot uses one display path at a time. If a boot video is enabled in
+`/etc/angelos/boot-video.conf` (`BOOT_VIDEO=on`, asset present, `mpv` and a DRM
+node available), `angelos-boot-video.service` plays it and the static splash
+(`angelbootd.service`) does not run; otherwise the static splash runs. The
+selector `angel-boot-video --selected/--splash` plus `Conflicts=` and
+`ExecCondition=` in both units guarantees that only one service drives the
+display. Installer and recovery modes always use the static splash.
+`BOOT_VIDEO_AUDIO=on` enables clip audio; `BOOT_VIDEO_FALLBACK=on` keeps the
+static splash if playback fails.
+
 ## Installation and update channels
 
 The installer ISO contains AngelOS! Kernel 1.0 (Fable) as `linux-angel` and the
@@ -60,12 +70,26 @@ the repository URL and signature level; `angel channel set <name>` writes
 ## Interface
 
 ```bash
+angel color [show|list]   # show the active color mode
+angel color set mono      # Black/Gray/White system-wide
+angel color set color     # Color/Dawn system-wide (default)
 angel theme list
 angel theme set technical-hud
 angel transparency 0.85
 angel profile set monitoring
 angelbg next
 ```
+
+Color mode has one source of truth: `ANGELOS_COLOR_MODE`, then `COLOR_MODE` in
+`~/.config/angelos/settings.conf`, then `/etc/angelos/terminal.conf`. Aliases:
+`color|colour|dawn` select Color/Dawn; `mono|bw|b&w|black|gray|grey|grayscale|greyscale`
+select Mono; unknown values resolve to Mono; missing files or keys default to
+Dawn. `angel color set <mode>` writes the setting once and regenerates kitty,
+`~/.config/hypr/hyprlock.conf`, btop, fastfetch and the Firefox profile
+stylesheet; prompt, ls/tree, Wingline, `theme.lua`, TUI apps and boot tools
+(`angel-session`, `angelboot`, `angellog`, installer) read the same value. The
+Firefox theme has a Mono variant (`userChrome-mono.css`); only the profile
+stylesheet is switched, browser internal pages stay unchanged.
 
 Shortcuts:
 
@@ -109,9 +133,10 @@ are optional installer packages; Hyprland window rules for them are in
 | --- | --- |
 | `/etc/angelos/terminal.conf` | system-wide terminal/theme defaults |
 | `/etc/angelos/boot.conf` | AngelBoot (mode, splash, start sound) |
+| `/etc/angelos/boot-video.conf` | AngelBoot boot video (asset, timeout, audio, fallback) |
 | `~/.config/angelos/settings.conf` | user overrides, including `ANGELVD_*` |
 | `/etc/zsh/zshrc` | AngelShell entry point |
-| `/usr/share/angelos/shell/` | shell modules |
+| `/usr/share/angelos/shell/` | shell modules and shared color engine (`angel_colors.py`) |
 | `~/.config/hypr/hyprland.lua` | Hyprland configuration (Lua) |
 | `~/.config/kitty/kitty.conf` | kitty configuration |
 | `/usr/share/angelos/themes/` | themes |

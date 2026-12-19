@@ -16,7 +16,7 @@ neovim	Development	Modern, extensible Vim editor for the terminal.
 zellij	Terminal	Terminal multiplexer with layouts, panes and sessions.
 tmux	Terminal	Classic terminal multiplexer for persistent sessions.
 htop	System	Interactive process and system monitor.
-ncdu	System	Interactive disk usage analysis for large directories.
+ncdu	System	Interactive disk usage analyzer for large directories.
 bat	Development	`cat` with syntax highlighting and Git markers.
 lazygit	Development	Terminal UI for Git repositories.
 newsboat	Network	RSS/Atom reader for news in the terminal.

@@ -474,6 +474,7 @@ copy_live_assets() {
     /etc/vconsole.conf \
     /etc/systemd/journald.conf.d/angelos.conf \
     /etc/polkit-1/rules.d/50-angelos-network-bluetooth.rules \
+    /etc/systemd/system/angelos-boot-video.service \
     /etc/systemd/system/angelbootd.service \
     /etc/systemd/system/angelos-bootmode.service \
     /etc/systemd/system/angelos-phase-filesystem.service \
@@ -485,6 +486,7 @@ copy_live_assets() {
     /usr/local/bin/angelbg \
     /usr/local/bin/angel-session \
     /usr/local/bin/angelbootd \
+    /usr/local/bin/angel-boot-video \
     /usr/local/bin/angel-passwd \
     /usr/local/bin/angelos-install \
     /usr/local/bin/angelos-extra-packages \
@@ -671,7 +673,7 @@ create_user() {
 }
 
 create_layout() {
-  step "Creating AngelOS directory layout"
+  step "Creating the AngelOS directory layout"
   local dir uid gid
   local -a layout=(
     /boot/recovery
@@ -683,18 +685,36 @@ create_layout() {
     /logs /cache /run /tmp /volumes
   )
   if (( DRY_RUN )); then
-    say "  + Directory layout under $TARGET (${#layout[@]} system paths + home layout)"
+    say "  + directory layout under $TARGET (${#layout[@]} system paths + home layout)"
     return 0
   fi
   for dir in "${layout[@]}"; do
     mkdir -p "$TARGET$dir"
   done
+  # Runtime and temporary directories need mode 1777 in the target system.
+  chmod 1777 "$TARGET/run" "$TARGET/tmp"
   mkdir -p "$TARGET/home/$USERNAME"/{Desktop,Documents,Downloads,Music,Pictures,Videos,.config,.data,.cache}
   uid=$(arch-chroot "$TARGET" id -u "$USERNAME")
   gid=$(arch-chroot "$TARGET" id -g "$USERNAME")
   chown "$uid:$gid" "$TARGET/home/$USERNAME"
   chown "$uid:$gid" "$TARGET/home/$USERNAME"/{Desktop,Documents,Downloads,Music,Pictures,Videos,.config,.data,.cache}
   chown "$uid:$gid" "$TARGET/home/$USERNAME/.config/angelos" "$TARGET/home/$USERNAME/.config/kitty" "$TARGET/home/$USERNAME/.config/hypr" 2>/dev/null || true
+}
+
+create_user() {
+  step "Creating user $USERNAME"
+  run arch-chroot "$TARGET" useradd --create-home --groups wheel \
+    --shell /usr/bin/zsh "$USERNAME"
+  if (( ! DRY_RUN )); then
+    printf '%s\n' "$USER_PASS" |
+      arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user "$USERNAME" --password-stdin
+    printf '%s\n' "$ROOT_PASS" |
+      arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user root --password-stdin
+    if [[ -x $TARGET/usr/local/bin/angel-firefox-theme ]]; then
+      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme install --user "$USERNAME"
+    fi
+  fi
+  unset USER_PASS ROOT_PASS
 }
 
 setup_vencord() {
@@ -720,6 +740,7 @@ enable_services() {
   run arch-chroot "$TARGET" systemctl enable bluetooth.service
   run arch-chroot "$TARGET" systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service
   run arch-chroot "$TARGET" systemctl enable angelbootd.service
+  run arch-chroot "$TARGET" systemctl enable angelos-boot-video.service
   run arch-chroot "$TARGET" systemctl enable angelos-bootmode.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-hardware.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-filesystem.service

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angel-firefox-theme - installs/removes the AngelOS Glass profile theme
+#  angel-firefox-theme – install/remove the AngelOS Glass profile theme
 #  for the official Arch package `firefox` (no fork, no custom build).
 # ============================================================================
 set -uo pipefail
@@ -11,16 +11,17 @@ readonly PROFILE_NAME="angelos-glass"
 
 usage() {
   cat <<'EOF'
-angel-firefox-theme - AngelOS Glass for Firefox
+angel-firefox-theme – AngelOS Glass for Firefox
 
   angel-firefox-theme status [--user <name>]
   angel-firefox-theme install [--user <name>]
   angel-firefox-theme remove [--user <name>]
 
 Install creates ~/.mozilla/firefox/angelos-glass with user.js and
-chrome/userChrome.css and points profiles.ini at this profile.
-Remove deletes the copied files; Firefox then starts again
-with its default look. The default user is the calling user.
+chrome/userChrome.css and sets profiles.ini to use this profile.
+The stylesheet follows the active color mode (color/Dawn or mono).
+Remove deletes the copied files; Firefox starts with its standard look.
+The default user is the calling user.
 EOF
 }
 
@@ -31,6 +32,46 @@ target_home() {
     return 0
   fi
   getent passwd "$user" | cut -d: -f6
+}
+
+_conf_value() {
+  local file=$1 key=$2 line value
+  [[ -r $file ]] || return 1
+  while IFS= read -r line; do
+    [[ $line == "$key="* ]] || continue
+    value=${line#*=}
+    value=${value%$'\r'}
+    value=${value#\"}
+    value=${value%\"}
+    printf '%s' "$value"
+    return 0
+  done < "$file"
+  return 1
+}
+
+# Same resolution as shell/angel_colors.py: env -> user settings -> system config.
+# Unknown values -> mono; missing files or keys -> color (Dawn).
+resolve_color_mode() {
+  local value
+  if [[ -n ${ANGELOS_COLOR_MODE:-} ]]; then
+    value=${ANGELOS_COLOR_MODE,,}
+  else
+    local user_conf=${ANGEL_THEME_USER_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/angelos/settings.conf}
+    local system_conf=${ANGEL_THEME_SYSTEM_CONF:-/etc/angelos/terminal.conf}
+    value=$(_conf_value "$user_conf" COLOR_MODE || true)
+    if [[ -z $value ]]; then
+      value=$(_conf_value "$system_conf" COLOR_MODE || true)
+    fi
+    if [[ -z $value ]]; then
+      printf 'color'
+      return 0
+    fi
+    value=${value,,}
+  fi
+  case $value in
+    color | colour | dawn) printf 'color' ;;
+    *) printf 'mono' ;;
+  esac
 }
 
 action=status
@@ -56,27 +97,29 @@ user_js="$profile_dir/user.js"
 chrome_dir="$profile_dir/chrome"
 chrome_css="$chrome_dir/userChrome.css"
 ini="$ff_dir/profiles.ini"
+mode=$(resolve_color_mode)
+css_variant=userChrome.css
+[[ $mode == mono ]] && css_variant=userChrome-mono.css
 
 case $action in
   status)
     if [[ -r $user_js && -r $chrome_css ]]; then
-      printf 'AngelOS Glass: active (%s)\n' "$profile_dir"
+      printf 'AngelOS Glass: active (%s, color mode %s)\n' "$profile_dir" "$mode"
     else
       printf 'AngelOS Glass: not installed (%s)\n' "$profile_dir"
     fi
     ;;
   install)
-    if [[ ! -r $THEME_SRC/user.js || ! -r $THEME_SRC/chrome/userChrome.css ]]; then
-      printf 'angel-firefox-theme: theme files missing: %s\n' "$THEME_SRC" >&2
+    if [[ ! -r $THEME_SRC/user.js || ! -r $THEME_SRC/chrome/$css_variant ]]; then
+      printf 'angel-firefox-theme: theme files missing: %s/chrome/%s\n' "$THEME_SRC" "$css_variant" >&2
       exit 1
     fi
     if [[ ! -d $ff_dir ]]; then
       mkdir -p "$ff_dir" || exit 1
-      # profiles.ini may not exist yet; the profile is created below.
     fi
     mkdir -p "$chrome_dir" || exit 1
     cp -f "$THEME_SRC/user.js" "$user_js" || exit 1
-    cp -f "$THEME_SRC/chrome/userChrome.css" "$chrome_css" || exit 1
+    cp -f "$THEME_SRC/chrome/$css_variant" "$chrome_css" || exit 1
     if [[ $user ]]; then
       chown -R "$user:" "$home_dir/.mozilla" 2>/dev/null || true
     fi
@@ -90,10 +133,10 @@ case $action in
       if [[ $user ]]; then
         chown "$user:" "$ini" 2>/dev/null || true
       fi
-      printf 'Profile set as default: %s\n' "$ini"
+      printf 'Profile registered as default: %s\n' "$ini"
     fi
-    printf 'AngelOS Glass installed: %s\n' "$profile_dir"
-    printf 'Restart Firefox completely. Remove: angel-firefox-theme remove\n'
+    printf 'AngelOS Glass installed: %s (color mode %s)\n' "$profile_dir" "$mode"
+    printf 'Restart Firefox completely. Remove with: angel-firefox-theme remove\n'
     ;;
   remove)
     rm -f "$user_js" "$chrome_css"
@@ -119,6 +162,6 @@ open(path, "w", encoding="utf-8").write(result)
 PY
       printf 'Profile removed from %s.\n' "$ini"
     fi
-    printf 'AngelOS Glass removed. Firefox starts again with the default look.\n'
+    printf 'AngelOS Glass removed. Firefox uses its standard look again.\n'
     ;;
 esac
