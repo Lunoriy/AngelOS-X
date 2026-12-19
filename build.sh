@@ -26,7 +26,7 @@ command -v mkarchiso >/dev/null 2>&1 ||
 [[ -x "$ROOT/build/angelbootd" ]] ||
   fail "build/angelbootd missing - run 'make angelbootd'."
 
-[[ -r "$PROFILE/repo/angelos-local.db.tar.zst" ]] ||
+[[ -r "$PROFILE/repo/angelos.db.tar.zst" ]] ||
   fail "Offline repository missing - run 'make iso-repo'."
 compgen -G "$PROFILE/repo/*.pkg.tar.zst" >/dev/null ||
   fail "No packages in the offline repository - run 'make iso-repo'."
@@ -72,10 +72,7 @@ fi
 LIVE_REPO="$PROFILE/airootfs/usr/share/angelos/repo"
 install -d "$LIVE_REPO"
 rm -f "$LIVE_REPO"/*.pkg.tar.zst "$LIVE_REPO"/angelos-local.db*
-# Hard links avoid a second full copy of the repository inside the work tree
-# (saves several GB on CI runners). Fall back to a real copy if linking fails.
-cp -l "$PROFILE"/repo/*.pkg.tar.zst "$LIVE_REPO"/ 2>/dev/null ||
-  cp "$PROFILE"/repo/*.pkg.tar.zst "$LIVE_REPO"/
+cp "$PROFILE"/repo/*.pkg.tar.zst "$LIVE_REPO"/
 (
   cd "$LIVE_REPO"
   repo-add angelos-local.db.tar.zst ./*.pkg.tar.zst >/dev/null
