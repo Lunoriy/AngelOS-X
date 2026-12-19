@@ -243,7 +243,7 @@ kitty_dir() {
 }
 
 write_kitty_theme() {
-  local dir conf opacity mode fg bg cursor sel dim warn mode_name
+  local dir conf opacity mode fg bg track cursor sel dim warn mode_name
   dir=$(kitty_dir)
   mkdir -p "$dir"
   conf="$dir/angel-theme.conf"
@@ -251,15 +251,15 @@ write_kitty_theme() {
   mode=$(color_mode)
   if [[ $mode == mono ]]; then
     mode_name="Black-Grayscale-White"
-    fg="#F2F2F2" bg="#000000" cursor="#FFFFFF" sel="#8C8C8C" dim="#8C8C8C" warn="#C4C4C4"
+    fg="#F2F2F2" bg="#000000" track="#333333" cursor="#FFFFFF" sel="#8C8C8C" dim="#8C8C8C" warn="#C4C4C4"
   else
     mode_name="Dawn-Palette"
-    fg="#E6EAF2" bg="#10131A" cursor="#8EC5FF" sel="#8A93A8" dim="#8A93A8" warn="#FFD28A"
+    fg="#E6EAF2" bg="#10131A" track="#2A3040" cursor="#8EC5FF" sel="#8A93A8" dim="#8A93A8" warn="#FFD28A"
   fi
 
   cat > "$conf" <<EOF
 # Erzeugt von \`angel theme\`/\`angel color\` – nicht manuell bearbeiten.
-# $mode_name
+# Color Mode: $mode_name
 foreground            $fg
 background            $bg
 cursor                $cursor
@@ -272,7 +272,7 @@ inactive_border_color $dim
 bell_border_color     $warn
 active_tab_background   $fg
 active_tab_foreground   $bg
-inactive_tab_background $bg
+inactive_tab_background $track
 inactive_tab_foreground $dim
 EOF
 
