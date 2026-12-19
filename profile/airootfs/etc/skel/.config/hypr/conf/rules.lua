@@ -14,7 +14,7 @@ hl.window_rule({
   match = { class = "angel-dashboard" },
 
   float  = true,
-  size   = "70% 70%",
+  size   = { "monitor_w * 0.7", "monitor_h * 0.7" },
   center = true,
 })
 
@@ -33,12 +33,15 @@ hl.window_rule({
   no_focus = true,
 })
 
--- Terminalfenster: kein erzwungenes Schweben, keine Maximierung
+-- Terminalfenster: kein erzwungenes Schweben, keine Maximierung, Glas-Ecken.
+-- Die Transparenz kommt aus kitty selbst (background_opacity), damit Text scharf
+-- bleibt; Hyprland blurrt das Wallpaper dahinter.
 hl.window_rule({
   name  = "angelos-terminals",
   match = { class = "^(kitty|Kitten)$" },
 
-  float = false,
+  float    = false,
+  rounding = 12,
 })
 
 -- Desktop-Apps im Preset: transparent, im Vollbild deckend.
