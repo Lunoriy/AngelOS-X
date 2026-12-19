@@ -2,10 +2,10 @@
 # shellcheck shell=bash
 # ============================================================================
 #  angel-boot-video – plays the AngelOS boot clip before getty on tty1.
-#  The clip is the recording from the old AngelOS repo
-#  (scripts/boot-video.sh -> build/boot-video/angelos-boot.mp4, H.264 yuv420p).
-#  It is not committed there. If the file is missing, or DRM/mpv is not
-#  available, the script exits 0 so the existing boot splash stays unchanged.
+#  The clip is the Orbital boot animation (H.264 yuv420p) vendored at
+#  /usr/share/angelos/boot/angelos-boot.mp4. If the file is missing, or
+#  DRM/mpv is not available, the script exits 0 so the existing boot splash
+#  stays unchanged.
 # ============================================================================
 set -uo pipefail
 

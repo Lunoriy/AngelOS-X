@@ -51,8 +51,9 @@ fi
 install -Dm755 "$ROOT/build/angelbootd" \
   "$PROFILE/airootfs/usr/local/bin/angelbootd"
 
-# Optional boot video from the old AngelOS recording (build/boot-video/
-# angelos-boot.mp4). If the file is missing, the current boot splash stays.
+# Boot video: the Orbital clip is vendored in the profile. A local recording at
+# build/boot-video/angelos-boot.mp4 overrides it. If neither exists, the
+# current boot splash stays.
 BOOT_VIDEO_SRC="$ROOT/build/boot-video/angelos-boot.mp4"
 BOOT_VIDEO_DST="$PROFILE/airootfs/usr/share/angelos/boot/angelos-boot.mp4"
 if [[ -s "$BOOT_VIDEO_SRC" ]]; then
