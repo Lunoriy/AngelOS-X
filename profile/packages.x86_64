@@ -91,6 +91,12 @@ vlc-plugins-extra
 vlc-plugins-video-output
 vlc-plugin-pulse
 
+# AngelOS Bar (top bar and control center: GTK 3 layer shell + brightness)
+gtk3
+python-gobject
+gtk-layer-shell
+brightnessctl
+
 # Network, Bluetooth and audio
 networkmanager
 bluez

@@ -48,5 +48,6 @@ file_permissions=(
   ["/usr/local/bin/angel-ls"]="0:0:755"
   ["/usr/local/bin/angel-tree"]="0:0:755"
   ["/usr/local/bin/angel-wingline"]="0:0:755"
+  ["/usr/local/bin/angel-bar"]="0:0:755"
   ["/etc/sudoers.d/angel"]="0:0:440"
 )
