@@ -14,7 +14,7 @@ repository.
 | Installer | `profile/airootfs/usr/local/bin/angelos-install`, `profile/airootfs/usr/share/angelos/install/` | offline disk installation |
 | AngelShell | `profile/airootfs/etc/zsh/`, `profile/airootfs/usr/share/angelos/shell/` | Zsh environment, prompt, guards, profiles |
 | AngelTerminal UI | `profile/airootfs/etc/skel/.config/hypr/`, `.../kitty/` | Hyprland Lua config, kitty theme and opacity |
-| Terminal apps | `profile/airootfs/usr/share/angelos/tui/`, `profile/airootfs/usr/share/angelos/angelvd/`, `profile/airootfs/usr/local/bin/` | control center, media, Bluetooth, network, audio, settings, AngelVD (terminal `angelVD`, glass `angelvd`) |
+| Terminal apps | `profile/airootfs/usr/share/angelos/tui/`, `profile/airootfs/usr/share/angelos/angelvd/`, `profile/airootfs/usr/local/bin/` | control center, media, Bluetooth, network, audio, settings, Angel Player (glass `angelvd`) and AngelVD (terminal `angelVD`) |
 | Top bar and launcher | `profile/airootfs/usr/share/angelos/bar/`, `profile/airootfs/usr/share/angelos/launcher/`, `profile/airootfs/usr/local/bin/angel-bar`, `angel-launcher` | GTK 3 layer-shell top bar with control center overlays, app launcher |
 | Desktop tools | `profile/airootfs/usr/share/angelos/tools/desktop_tools.py`, `profile/airootfs/usr/local/bin/angel-shot`, `angel-record`, `angel-clip` | screenshots, screen recording, clipboard history |
 | AngelLog | `profile/airootfs/usr/local/bin/angellog` | journalctl frontend |
@@ -121,7 +121,7 @@ Key bindings from `conf/keybinds.lua`:
 | `SUPER+E` | Yazi file manager in kitty (`angel files`) |
 | `Print`, `SUPER+Print`, `SUPER+Shift+Print` | screenshot: region, screen, window (`angel-shot`) |
 | `SUPER+Shift+R` | toggle screen recording (`angel-record toggle`) |
-| `SUPER+Alt+V` | AngelVD glass player (`angelvd`) |
+| `SUPER+Alt+V` | Angel Player glass player (`angelvd`, `angel glass`) |
 | `SUPER+1..0`, `SUPER+Shift+1..0` | switch workspace, move window |
 | `SUPER+Left/Right/Up/Down` | focus window |
 | `SUPER+F`, `SUPER+V`, `SUPER+Q` | fullscreen, floating, close |
@@ -192,11 +192,13 @@ instance plays per user; `angelVD stop` terminates it. Default volume, speed and
 mode come from `ANGELVD_VOLUME`, `ANGELVD_SPEED` and `ANGELVD_MODE` in the user
 settings. Playback events are written to the journal through `logger`.
 
-The graphical glass player is `/usr/local/bin/angelvd` (lowercase, key binding
-`SUPER+Alt+V`). It uses the same libVLC bindings in a GTK 3 window and reads
-`~/.config/angelvd/config.conf` plus `ANGELVD_VOLUME`, `ANGELVD_SPEED` and
-`ANGELVD_MODE` from the user settings; `angelvd --selftest` runs its checks
-without a display. `angel vd` and `angelVD` always start the terminal player.
+The graphical glass player is `/usr/local/bin/angelvd` (lowercase; key binding
+`SUPER+Alt+V`, `angel glass`, launcher entry `Angel Player` from
+`angelvd.desktop`). It uses the same libVLC bindings in a GTK 3 window and
+reads `~/.config/angelvd/config.conf` plus `ANGELVD_VOLUME`, `ANGELVD_SPEED`
+and `ANGELVD_MODE` from the user settings; `angelvd --selftest` runs its checks
+without a display. `angel vd` and `angelVD` always start the terminal player
+(launcher entry `AngelVD TUI` from `angelvd-tui.desktop`).
 
 ### AngelLog
 

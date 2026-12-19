@@ -12,8 +12,9 @@ Linux 7.3.5). It boots as a UEFI live ISO with an offline installer: the
 kernel, target packages and optional extras sit in a local pacman repository on
 the image, so installing to disk needs no network. The installed system starts
 Hyprland with kitty and Zsh, the AngelOS! bar and launcher, desktop tools
-(screenshots, recording, clipboard), a small set of terminal apps, AngelVD,
-Yazi and VLC, AngelBoot boot reporting, and AngelLog.
+(screenshots, recording, clipboard), a small set of terminal apps, Angel Player
+(transparent glass player) and AngelVD TUI, Yazi and VLC, AngelBoot boot
+reporting, and AngelLog.
 
 ## Architecture
 
@@ -73,6 +74,8 @@ the live session as user `angel`.
 ```bash
 sudo angel install          # offline disk installer
 angel center                # control center for the terminal apps
+angel glass                 # Angel Player: transparent glass libVLC player
+angel vd <URL>              # AngelVD TUI: terminal libVLC player
 angel files                 # Yazi file manager (aliases: files, y)
 angel vlc                   # VLC Media Player
 angel status                # system overview

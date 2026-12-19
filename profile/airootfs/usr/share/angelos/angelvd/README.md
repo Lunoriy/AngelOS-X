@@ -1,12 +1,16 @@
-# AngelVD
+# Angel Player (angelvd)
 
-AngelVD is the AngelOS media player. VLC stays the Arch package (`libvlc` and
+Angel Player is the AngelOS glass media player, started by `angelvd` or
+`angel glass`, with the launcher entry `Angel Player`. It replaces the older
+`AngelVD TUI` player. VLC stays the Arch package (`libvlc` and
 the VLC plugin packages); AngelVD adds its own front end: a translucent
 "liquid glass" window, a small control bar and plain libVLC bindings through
 ctypes. No VLC binary is started and there is no Qt/VLC window.
 
-The older terminal player (`/usr/local/bin/angelVD`, `/usr/share/angelos/tui/`)
-stays in place. `angelvd` (lowercase) is the graphical glass player.
+The older terminal player (`/usr/local/bin/angelVD`, `/usr/share/angelos/tui/`,
+`angel vd`, launcher entry `AngelVD TUI`) stays in place. `angelvd`
+(lowercase) is the graphical glass player; `angelVD` and `angel vd` start the
+terminal player.
 
 ## Layers
 
@@ -65,6 +69,7 @@ onto the window; the first dropped item plays and the rest join the playlist.
 ## Usage
 
 ```
+angel glass [options] [SOURCE ...]
 angelvd [options] [SOURCE ...]
   --fullscreen        start in fullscreen without UI
   --subtitle FILE     external subtitle for the first item

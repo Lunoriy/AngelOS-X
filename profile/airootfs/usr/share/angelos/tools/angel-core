@@ -935,7 +935,8 @@ AngelOS! – System CLI
 
   angel center              Control center for all terminal apps
   angel bar                 Top bar and control center (Hyprland)
-  angel vd <URL>            AngelVD: video/audio via libVLC
+  angel glass [FILE...]     Angel Player: transparent glass libVLC player
+  angel vd <URL>            AngelVD TUI: video/audio via libVLC in the terminal
   angel vencord             Set up Vencord for Discord
   angel firefox-theme [status|install|remove]  AngelOS Glass for Firefox
   angel media               Media player (VLC-based, mpv)
@@ -989,6 +990,7 @@ case ${1:-help} in
   bar | topbar) shift; exec angel-bar "$@" ;;
   launcher) shift; exec angel-launcher "$@" ;;
   center | apps) shift; exec angel-center "$@" ;;
+  glass) shift; exec angelvd "$@" ;;
   vd | video | angelvd | angelVD) shift; exec angelVD "$@" ;;
   vencord | venCord) shift; exec angel-vencord "$@" ;;
   firefox-theme | firefox) shift; exec angel-firefox-theme "$@" ;;

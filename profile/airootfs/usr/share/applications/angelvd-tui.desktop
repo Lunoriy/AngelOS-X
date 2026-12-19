@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AngelVD TUI
+GenericName=Media Player
+Comment=Classic terminal libVLC player
+Exec=angel vd %U
+Icon=media-playback-start
+Terminal=true
+Categories=AudioVideo;Audio;Video;Player;
+MimeType=video/mp4;video/webm;video/x-matroska;video/quicktime;video/x-msvideo;audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;
+Keywords=AngelVD;TUI;terminal;video;audio;
+StartupNotify=false
