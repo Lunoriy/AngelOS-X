@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Starter for the AngelOS! launcher (also `angel launcher`)."""
+
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("ANGELOS_LAUNCHER_DIR", "/usr/share/angelos/launcher"))
+
+from launcher import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())
