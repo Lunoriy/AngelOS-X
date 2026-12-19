@@ -17,13 +17,19 @@ from .result import Result
 
 class QemuVm:
     def __init__(self, *, iso: Path, esp: Path, work: Path, out: Path,
-                 mem_mb: int, cpus: int) -> None:
+                 mem_mb: int, cpus: int, target_disk: Path | None = None,
+                 target_format: str = "qcow2", boot_from_target: bool = False,
+                 name: str = "angelos-qemu-smoke") -> None:
         self.iso = iso
         self.esp = esp
         self.work = work
         self.out = out
         self.mem_mb = mem_mb
         self.cpus = cpus
+        self.target_disk = target_disk
+        self.target_format = target_format
+        self.boot_from_target = boot_from_target
+        self.name = name
         self.proc: subprocess.Popen | None = None
         self.serial_sock = work / "serial.sock"
         self.mon_sock = work / "monitor.sock"
@@ -41,22 +47,43 @@ class QemuVm:
         shutil.copyfile(ovmf_vars, vars_copy)
         accel = ["-enable-kvm", "-cpu", "host"] if self.kvm else \
                 ["-accel", "tcg,thread=multi", "-cpu", "max"]
-        return [
+        cmd = [
             "qemu-system-x86_64",
-            "-name", "angelos-qemu-smoke",
+            "-name", self.name,
             "-machine", "q35",
             "-m", str(self.mem_mb),
             "-smp", str(self.cpus),
             *accel,
             "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",
             "-drive", f"if=pflash,format=raw,file={vars_copy}",
+        ]
+        if self.boot_from_target:
+            if self.target_disk is None:
+                raise RuntimeError("boot_from_target requires target_disk")
+            # Installed target disk as the only boot source (OVMF UEFI).
+            cmd += [
+                "-drive", f"file={self.target_disk},format={self.target_format},if=none,id=target0",
+                "-device", "virtio-blk-pci,drive=target0,bootindex=1",
+            ]
+        else:
             # Test ESP (systemd-boot + patched entries + kernel/initramfs)
-            "-drive", f"file={self.esp},format=raw,if=none,id=esp0",
-            "-device", "virtio-blk-pci,drive=esp0,bootindex=1",
+            cmd += [
+                "-drive", f"file={self.esp},format=raw,if=none,id=esp0",
+                "-device", "virtio-blk-pci,drive=esp0,bootindex=1",
+            ]
+            if self.target_disk is not None:
+                # Second disk used as the unattended installation target.
+                cmd += [
+                    "-drive", f"file={self.target_disk},format={self.target_format},if=none,id=target0",
+                    "-device", "virtio-blk-pci,drive=target0,bootindex=3",
+                ]
             # Original ISO as CD-ROM, found by the initramfs via archisosearchuuid
-            "-drive", f"file={self.iso},media=cdrom,readonly=on,if=none,id=cd0",
-            "-device", "virtio-scsi-pci,id=scsi0",
-            "-device", "scsi-cd,drive=cd0,bootindex=2",
+            cmd += [
+                "-drive", f"file={self.iso},media=cdrom,readonly=on,if=none,id=cd0",
+                "-device", "virtio-scsi-pci,id=scsi0",
+                "-device", "scsi-cd,drive=cd0,bootindex=2",
+            ]
+        cmd += [
             "-device", "virtio-vga",
             "-device", "virtio-rng-pci",
             "-netdev", "user,id=n0",
@@ -70,6 +97,7 @@ class QemuVm:
             "-monitor", f"unix:{self.mon_sock},server=on,wait=off",
             "-pidfile", str(self.work / "qemu.pid"),
         ]
+        return cmd
 
     def _early_exit_error(self) -> str:
         return (
@@ -278,7 +306,8 @@ class Guest:
         body = body.replace("\r\n", "\n").replace("\r", "\n")
         return status, body.strip("\n")
 
-    def login(self, user: str = "angel", attempts: int = 3) -> bool:
+    def login(self, user: str = "angel", attempts: int = 3,
+              password: str | None = None) -> bool:
         for attempt in range(1, attempts + 1):
             if not self.vm.wait_for(r"login: ", 60 if attempt > 1 else 120):
                 self.result.add("WARN", "serial login", f"no login prompt (attempt {attempt})")
@@ -291,8 +320,9 @@ class Guest:
                     continue
                 self.vm.send("\n")
             else:
-                # AngelOS! creates `angel` with an empty password (passwd --delete).
-                self.vm.send("\n")
+                # The live user `angel` has an empty password; an installed
+                # system requires the password chosen by the installer.
+                self.vm.send((password or "") + "\n")
             # Probe for the shell prompt until the ready marker comes back.
             probe_mark = len(self.vm.text())
             for _ in range(20):

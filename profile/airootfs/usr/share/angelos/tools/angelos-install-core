@@ -37,11 +37,15 @@ KEYMAP="de"
 ENCRYPT=0
 DRY_RUN=0
 ASSUME_YES=0
+UNATTENDED=0
+BOOTLOADER="systemd-boot"
+CONFIG_FILE=""
 EXTRAS_MODE="auto"
 EXTRAS_RAW=""
 EXTRA_PACKAGES=()
 INTERACTIVE=0
 [[ -t 0 && -t 1 ]] && INTERACTIVE=1
+ANGEL_PASSWD_BIN="${ANGELOS_INSTALL_PASSWD_BIN:-/usr/local/bin/angel-passwd}"
 
 ESP=""
 ROOT_PART=""
@@ -108,9 +112,19 @@ angelos-install – install AngelOS! to a disk
   --extras <list>       Extra packages, e.g. 'yazi,cava' or 'firefox,vencord'
                         (comma/space separated; vencord adds discord automatically)
   --no-extras           Do not ask for extra packages
+  --bootloader <name>   Bootloader to install (only: systemd-boot)
+  --unattended          Never prompt. Require target disk and passwords from
+                        --config or ANGELOS_INSTALL_* environment variables
+  --config <file>       Read KEY=VALUE settings from a file (CLI wins)
   --yes                 Confirm erasing, skip user/package prompts
   --dry-run             Only show what would be done
   --help                This help
+
+Unattended configuration keys: DISK, HOSTNAME, USER (or USERNAME), FILESYSTEM,
+ENCRYPT, TIMEZONE, LOCALE, KEYMAP, EXTRAS, NO_EXTRAS, PASSWORD,
+ROOT_PASSWORD, BOOTLOADER, UNATTENDED. Environment variables use the same
+names with the ANGELOS_INSTALL_ prefix (for example ANGELOS_INSTALL_DISK).
+Passwords are written only to the target system and never logged.
 
 Without --extras and without --yes, the installer opens a checklist
 for optional packages in the terminal (yazi, cava, firefox, discord, vencord, …).
@@ -127,29 +141,201 @@ ISO; the installation needs neither an existing system nor a network.
 EOF
 }
 
-while (( $# > 0 )); do
-  case $1 in
-    --disk) DISK=${2:-}; shift 2 ;;
-    --hostname) HOSTNAME=${2:-}; shift 2 ;;
-    --user) USERNAME=${2:-}; USER_SET=1; shift 2 ;;
-    --filesystem) FILESYSTEM=${2:-}; shift 2 ;;
-    --encrypt) ENCRYPT=1; shift ;;
-    --timezone) TIMEZONE=${2:-}; shift 2 ;;
-    --locale) LOCALE=${2:-}; shift 2 ;;
-    --keymap) KEYMAP=${2:-}; shift 2 ;;
-    --extras)
-      [[ $# -ge 2 ]] || die "--extras requires a package list (see --help)."
-      EXTRAS_RAW+=" ${2}"
-      EXTRAS_MODE="explicit"
-      shift 2
-      ;;
-    --no-extras) EXTRAS_MODE="off"; EXTRAS_RAW=""; EXTRA_PACKAGES=(); shift ;;
-    --yes) ASSUME_YES=1; shift ;;
-    --dry-run) DRY_RUN=1; shift ;;
-    --help|-h) usage; exit 0 ;;
-    *) die "Unknown option: $1 (see --help)" ;;
+bool_value() {
+  case ${1:-} in
+    1|yes|true|on) return 0 ;;
+    0|no|false|off) return 1 ;;
+    *) die "Invalid boolean value: $1 (use 1/0, yes/no, true/false or on/off)." ;;
   esac
-done
+}
+
+load_config_file() {
+  local file=$1 line key value lineno=0
+  [[ -r $file ]] || die "Configuration file is not readable: $file"
+  while IFS= read -r line || [[ -n $line ]]; do
+    lineno=$((lineno + 1))
+    line=${line%$'\r'}
+    [[ $line =~ ^[[:space:]]*($|#) ]] && continue
+    if [[ ! $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ ]]; then
+      die "Invalid line $lineno in $file (expected KEY=VALUE)."
+    fi
+    key=${BASH_REMATCH[1]}
+    value=${BASH_REMATCH[2]}
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    if [[ ${#value} -ge 2 ]] &&
+      { [[ ${value:0:1} == '"' && ${value: -1} == '"' ]] ||
+        [[ ${value:0:1} == "'" && ${value: -1} == "'" ]]; }; then
+      value=${value:1:${#value}-2}
+    fi
+    case $key in
+      DISK) DISK=$value ;;
+      HOSTNAME) HOSTNAME=$value ;;
+      USER|USERNAME) USERNAME=$value; USER_SET=1 ;;
+      FILESYSTEM) FILESYSTEM=$value ;;
+      ENCRYPT)
+        bool_value "$value" && ENCRYPT=1 || ENCRYPT=0
+        ;;
+      TIMEZONE) TIMEZONE=$value ;;
+      LOCALE) LOCALE=$value ;;
+      KEYMAP) KEYMAP=$value ;;
+      EXTRAS)
+        if [[ -n $value ]]; then
+          EXTRAS_RAW+=" $value"
+          EXTRAS_MODE="explicit"
+        else
+          EXTRAS_MODE="off"
+          EXTRAS_RAW=""
+          EXTRA_PACKAGES=()
+        fi
+        ;;
+      NO_EXTRAS)
+        if bool_value "$value"; then
+          EXTRAS_MODE="off"
+          EXTRAS_RAW=""
+          EXTRA_PACKAGES=()
+        fi
+        ;;
+      PASSWORD|USER_PASSWORD) USER_PASS=$value ;;
+      ROOT_PASSWORD) ROOT_PASS=$value ;;
+      BOOTLOADER) BOOTLOADER=$value ;;
+      UNATTENDED)
+        bool_value "$value" && UNATTENDED=1 || UNATTENDED=0
+        ;;
+      *) die "Unknown key '$key' in $file (line $lineno)." ;;
+    esac
+  done <"$file"
+}
+
+apply_environment() {
+  [[ -n ${ANGELOS_INSTALL_DISK:-} ]] && DISK=$ANGELOS_INSTALL_DISK
+  [[ -n ${ANGELOS_INSTALL_HOSTNAME:-} ]] && HOSTNAME=$ANGELOS_INSTALL_HOSTNAME
+  if [[ -n ${ANGELOS_INSTALL_USER:-} ]]; then
+    USERNAME=$ANGELOS_INSTALL_USER
+    USER_SET=1
+  fi
+  [[ -n ${ANGELOS_INSTALL_FILESYSTEM:-} ]] && FILESYSTEM=$ANGELOS_INSTALL_FILESYSTEM
+  if [[ -n ${ANGELOS_INSTALL_ENCRYPT:-} ]]; then
+    bool_value "$ANGELOS_INSTALL_ENCRYPT" && ENCRYPT=1 || ENCRYPT=0
+  fi
+  [[ -n ${ANGELOS_INSTALL_TIMEZONE:-} ]] && TIMEZONE=$ANGELOS_INSTALL_TIMEZONE
+  [[ -n ${ANGELOS_INSTALL_LOCALE:-} ]] && LOCALE=$ANGELOS_INSTALL_LOCALE
+  [[ -n ${ANGELOS_INSTALL_KEYMAP:-} ]] && KEYMAP=$ANGELOS_INSTALL_KEYMAP
+  if [[ -n ${ANGELOS_INSTALL_EXTRAS:-} ]]; then
+    EXTRAS_RAW+=" $ANGELOS_INSTALL_EXTRAS"
+    EXTRAS_MODE="explicit"
+  fi
+  [[ -n ${ANGELOS_INSTALL_PASSWORD:-} ]] && USER_PASS=$ANGELOS_INSTALL_PASSWORD
+  [[ -n ${ANGELOS_INSTALL_ROOT_PASSWORD:-} ]] && ROOT_PASS=$ANGELOS_INSTALL_ROOT_PASSWORD
+  [[ -n ${ANGELOS_INSTALL_BOOTLOADER:-} ]] && BOOTLOADER=$ANGELOS_INSTALL_BOOTLOADER
+  if [[ -n ${ANGELOS_INSTALL_UNATTENDED:-} ]]; then
+    bool_value "$ANGELOS_INSTALL_UNATTENDED" && UNATTENDED=1 || UNATTENDED=0
+  fi
+}
+
+find_config_file() {
+  local arg i
+  local -a args=("$@")
+  CONFIG_FILE=${ANGELOS_INSTALL_CONFIG:-}
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    arg=${args[i]}
+    case $arg in
+      --config)
+        CONFIG_FILE=${args[i + 1]:-}
+        i=$((i + 1))
+        ;;
+      --config=*) CONFIG_FILE=${arg#--config=} ;;
+    esac
+  done
+}
+
+parse_args() {
+  while (( $# > 0 )); do
+    case $1 in
+      --disk)
+        [[ $# -ge 2 ]] || die "--disk requires a device path."
+        DISK=$2; shift 2
+        ;;
+      --hostname)
+        [[ $# -ge 2 ]] || die "--hostname requires a name."
+        HOSTNAME=$2; shift 2
+        ;;
+      --user)
+        [[ $# -ge 2 ]] || die "--user requires a user name."
+        USERNAME=$2; USER_SET=1; shift 2
+        ;;
+      --filesystem)
+        [[ $# -ge 2 ]] || die "--filesystem requires a value."
+        FILESYSTEM=$2; shift 2
+        ;;
+      --encrypt) ENCRYPT=1; shift ;;
+      --timezone)
+        [[ $# -ge 2 ]] || die "--timezone requires a value."
+        TIMEZONE=$2; shift 2
+        ;;
+      --locale)
+        [[ $# -ge 2 ]] || die "--locale requires a value."
+        LOCALE=$2; shift 2
+        ;;
+      --keymap)
+        [[ $# -ge 2 ]] || die "--keymap requires a value."
+        KEYMAP=$2; shift 2
+        ;;
+      --bootloader)
+        [[ $# -ge 2 ]] || die "--bootloader requires a value."
+        BOOTLOADER=$2; shift 2
+        ;;
+      --extras)
+        [[ $# -ge 2 ]] || die "--extras requires a package list (see --help)."
+        EXTRAS_RAW+=" ${2}"
+        EXTRAS_MODE="explicit"
+        shift 2
+        ;;
+      --no-extras) EXTRAS_MODE="off"; EXTRAS_RAW=""; EXTRA_PACKAGES=(); shift ;;
+      --unattended) UNATTENDED=1; ASSUME_YES=1; shift ;;
+      --config)
+        [[ $# -ge 2 ]] || die "--config requires a file path."
+        CONFIG_FILE=$2; shift 2
+        ;;
+      --config=*) CONFIG_FILE=${1#--config=}; shift ;;
+      --yes) ASSUME_YES=1; shift ;;
+      --dry-run) DRY_RUN=1; shift ;;
+      --help|-h) usage; exit 0 ;;
+      *) die "Unknown option: $1 (see --help)" ;;
+    esac
+  done
+}
+
+prepare_configuration() {
+  apply_environment
+  find_config_file "$@"
+  if [[ -n $CONFIG_FILE ]]; then
+    load_config_file "$CONFIG_FILE"
+  fi
+  parse_args "$@"
+  if (( UNATTENDED )); then
+    ASSUME_YES=1
+    INTERACTIVE=0
+  fi
+}
+
+validate_unattended() {
+  (( UNATTENDED )) || return 0
+  [[ -n $DISK ]] ||
+    die "Unattended install requires a target disk (--disk, config DISK or ANGELOS_INSTALL_DISK)."
+  [[ -n $USER_PASS ]] ||
+    die "Unattended install requires a user password (config PASSWORD or ANGELOS_INSTALL_PASSWORD)."
+  [[ -n $ROOT_PASS ]] ||
+    die "Unattended install requires a root password (config ROOT_PASSWORD or ANGELOS_INSTALL_ROOT_PASSWORD)."
+  (( ENCRYPT == 0 )) ||
+    die "Unattended install does not support LUKS encryption (--encrypt needs an interactive passphrase)."
+}
+
+validate_password_policy() {
+  local user=$1 password=$2 label=$3
+  printf '%s\n' "$password" | "$ANGEL_PASSWD_BIN" --check --user "$user" ||
+    die "${label} password does not meet the AngelOS! password policy."
+}
 
 require_root() {
   (( EUID == 0 )) || die "The installer requires root rights (sudo angelos-install)."
@@ -182,6 +368,8 @@ check_prerequisites() {
   [[ -x /usr/local/bin/angel-passwd ]] || die "angel-passwd missing."
   [[ $FILESYSTEM == ext4 || $FILESYSTEM == btrfs ]] ||
     die "Filesystem must be ext4 or btrfs."
+  [[ $BOOTLOADER == systemd-boot ]] ||
+    die "Unsupported bootloader '$BOOTLOADER' (only systemd-boot is supported)."
   [[ $HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] || die "Invalid hostname."
   [[ $USERNAME =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Invalid user name."
   [[ -e /usr/share/zoneinfo/$TIMEZONE ]] || die "Unknown time zone: $TIMEZONE"
@@ -190,7 +378,7 @@ check_prerequisites() {
 }
 
 prompt_identity() {
-  (( USER_SET || DRY_RUN || ASSUME_YES || ! INTERACTIVE )) && return 0
+  (( USER_SET || DRY_RUN || ASSUME_YES || UNATTENDED || ! INTERACTIVE )) && return 0
   local answer
   while :; do
     if ! read -rp "User name [$USERNAME]: " answer; then
@@ -632,7 +820,7 @@ configure_system() {
 }
 
 configure_bootloader() {
-  step "Setting up systemd-boot"
+  step "Setting up $BOOTLOADER"
   run arch-chroot "$TARGET" bootctl --esp-path=/boot install
   (( DRY_RUN )) && return 0
 
@@ -714,22 +902,6 @@ create_layout() {
   chown "$uid:$gid" "$TARGET/home/$USERNAME/.config/angelos" "$TARGET/home/$USERNAME/.config/kitty" "$TARGET/home/$USERNAME/.config/hypr" 2>/dev/null || true
 }
 
-create_user() {
-  step "Creating user $USERNAME"
-  run arch-chroot "$TARGET" useradd --create-home --groups wheel \
-    --shell /usr/bin/zsh "$USERNAME"
-  if (( ! DRY_RUN )); then
-    printf '%s\n' "$USER_PASS" |
-      arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user "$USERNAME" --password-stdin
-    printf '%s\n' "$ROOT_PASS" |
-      arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user root --password-stdin
-    if [[ -x $TARGET/usr/local/bin/angel-firefox-theme ]]; then
-      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme install --user "$USERNAME"
-    fi
-  fi
-  unset USER_PASS ROOT_PASS
-}
-
 setup_vencord() {
   extra_selected vencord || return 0
   step "Preparing Vencord"
@@ -762,6 +934,13 @@ enable_services() {
 }
 
 prompt_passwords() {
+  if (( UNATTENDED )); then
+    step "Checking unattended credentials"
+    validate_password_policy "$USERNAME" "$USER_PASS" "User"
+    validate_password_policy root "$ROOT_PASS" "Root"
+    say "  Passwords were provided by the unattended configuration."
+    return 0
+  fi
   (( DRY_RUN )) && return 0
   step "Setting passwords (policy: at least 12 characters, 3 character classes)"
   say "  User account: $USERNAME"
@@ -812,6 +991,8 @@ finish() {
 }
 
 main() {
+  prepare_configuration "$@"
+  validate_unattended
   parse_extras "$EXTRAS_RAW"
   (( DRY_RUN )) || require_root
   show_banner
@@ -838,4 +1019,6 @@ main() {
   finish
 }
 
-main "$@"
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi
