@@ -83,7 +83,8 @@ brand-related words.
 | `angel preset [status\|install\|path]` | fastfetch and btop preset |
 | `angel boot timeline\|status\|mode\|splash\|sound` | AngelBoot state and options |
 | `angel history [query]` | searchable shell history |
-| `angel vd <URL>` | AngelVD media player |
+| `angel glass [file]` | Angel Player: transparent glass player (`angelvd`) |
+| `angel vd <URL>` | AngelVD TUI: terminal libVLC player |
 | `angel vlc [file]` | start VLC Media Player |
 | `angel files [dir]` | start Yazi file manager (aliases `files`, `y`) |
 | `angel firefox-theme [status\|install\|remove]` | Firefox theme integration |
@@ -165,7 +166,7 @@ opens the app launcher (`angel-launcher`).
 | `SUPER+E` | Yazi file manager in kitty (`angel files`) |
 | `Print`, `SUPER+Print`, `SUPER+Shift+Print` | screenshot: region, screen, window (`angel-shot`) |
 | `SUPER+Shift+R` | toggle screen recording (`angel-record toggle`) |
-| `SUPER+Alt+V` | AngelVD glass player (`angelvd`) |
+| `SUPER+Alt+V` | AngelTD glass player (`angelvd`) |
 | `SUPER+1..0`, `SUPER+Shift+1..0` | workspace, move window to workspace |
 | `SUPER+F`, `SUPER+V`, `SUPER+Q` | fullscreen, floating, close |
 | `SUPER+L`, `SUPER+M` | lock screen, exit Hyprland |
@@ -188,9 +189,13 @@ terminal: `angel media` (AngelPlayer, mpv with JSON IPC), `angel bt`
 TUI controls playback; `--audio` and `--terminal` run without a video window,
 `--fullscreen` starts video full screen, `--subtitle FILE` loads subtitles,
 `--volume` and `--speed` set start values. `angelVD stop` terminates the
-running instance. The graphical glass player `angelvd` (`SUPER+Alt+V`) uses the
-same libVLC binding in a GTK 3 window and reads `~/.config/angelvd/config.conf`;
-`angel vd` always starts the terminal player.
+running instance. The graphical glass player is `angelvd` or `angel glass`
+(`SUPER+Alt+V`); it uses the same libVLC binding in a GTK 3 window and reads
+`~/.config/angelvd/config.conf`. The app launcher lists `Angel Player`
+(`angelvd.desktop`, glass GUI) and `AngelVD TUI` (`angelvd-tui.desktop`,
+terminal player). `angel vd`, `angelVD` and `angel video` always start the
+terminal player; `angel media` / `angel player` start the separate mpv-based
+AngelPlayer.
 
 ## Preset and shell look
 
