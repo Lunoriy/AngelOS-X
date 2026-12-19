@@ -164,11 +164,23 @@ package_linux-angel-headers() {
   builddir="${pkgdir}/usr/lib/modules/${_kver}/build"
 
   install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
-    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+    vmlinux
+  # The vendored source has no localversion.* files. Install version only
+  # when the build generated it. The AngelOS fragment sets
+  # CONFIG_DEBUG_INFO_NONE, so vmlinux.h (BTF) and scripts/gdb/vmlinux-gdb.py
+  # (GDB scripts) are not generated; install them only when they exist.
+  local _file
+  for _file in localversion.* version tools/bpf/bpftool/vmlinux.h; do
+    if [[ -f $_file ]]; then
+      install -Dt "$builddir" -m644 "$_file"
+    fi
+  done
   install -Dt "$builddir/kernel" -m644 kernel/Makefile
   install -Dt "$builddir/arch/x86" -m644 arch/x86/Makefile
   cp -t "$builddir" -a scripts
-  ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+  if [[ -e "$builddir/scripts/gdb/vmlinux-gdb.py" ]]; then
+    ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+  fi
 
   if [[ $(scripts/config -s CONFIG_HAVE_STACK_VALIDATION) = y ]]; then
     install -Dt "$builddir/tools/objtool" tools/objtool/objtool
@@ -201,7 +213,7 @@ package_linux-angel-headers() {
     [[ $arch = */x86/ ]] && continue
     rm -r "$arch"
   done
-  rm -r "$builddir/Documentation"
+  rm -rf "$builddir/Documentation"
   find -L "$builddir" -type l -delete
   find "$builddir" -type f -name '*.o' -delete
 
