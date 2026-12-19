@@ -500,6 +500,7 @@ copy_live_assets() {
     /usr/local/bin/angel-ls \
     /usr/local/bin/angel-tree \
     /usr/local/bin/angel-wingline \
+    /usr/local/bin/angel-bar \
     /usr/share/doc/angelos; do
     [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
     run cp -a --parents "$path" "$TARGET"

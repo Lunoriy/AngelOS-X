@@ -794,6 +794,7 @@ cmd_help() {
 AngelOS! – System CLI
 
   angel center              Control center for all terminal apps
+  angel bar                 Top bar and control center (Hyprland)
   angel vd <URL>            AngelVD: video/audio via libVLC
   angel vencord             Set up Vencord for Discord
   angel firefox-theme [status|install|remove]  AngelOS Glass for Firefox
@@ -839,6 +840,7 @@ load_theme
 setup_colors
 
 case ${1:-help} in
+  bar | topbar) shift; exec angel-bar "$@" ;;
   center | apps) shift; exec angel-center "$@" ;;
   vd | video | angelvd | angelVD) shift; exec angelVD "$@" ;;
   vencord | venCord) shift; exec angel-vencord "$@" ;;

@@ -79,3 +79,16 @@ hl.window_rule({
   size   = "68% 68%",
   center = true,
 })
+
+-- AngelOS! Bar: liquid glass for the top bar (angelos-bar) and the two
+-- click-catching overlays (control center, calendar). Background alpha comes
+-- from GTK CSS; ignore_alpha keeps fully transparent pixels sharp.
+hl.layer_rule({
+  name  = "angelos-bar-glass",
+  match = { namespace = "^(angelos-bar|angelos-control|angelos-calendar)$" },
+
+  blur         = true,
+  blur_popups  = true,
+  ignore_alpha = 0.08,
+  no_anim      = true,
+})
