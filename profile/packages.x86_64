@@ -74,6 +74,12 @@ ripgrep
 zoxide
 wl-clipboard
 
+# Desktop capture and clipboard history (Hyprland/Wayland)
+grim
+slurp
+wf-recorder
+cliphist
+
 # AngelTerminal UI
 hyprland
 hyprlock

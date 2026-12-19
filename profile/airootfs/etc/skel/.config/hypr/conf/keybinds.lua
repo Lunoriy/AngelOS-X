@@ -18,6 +18,11 @@ hl.bind(mod .. " + D", hl.dsp.exec_cmd(term .. " --class angel-dashboard --title
 hl.bind(mod .. " + SHIFT + L", hl.dsp.exec_cmd(term .. " --title 'AngelLog' -e angel logs -f"))
 hl.bind(mod .. " + B", hl.dsp.exec_cmd("angelbg next"))
 hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Backgrounds' -e angelbg status"))
+-- Desktop capture: screenshots (PRINT) and screen recording toggle (SUPER+SHIFT+R)
+hl.bind("PRINT", hl.dsp.exec_cmd("angel-shot region"))
+hl.bind(mod .. " + PRINT", hl.dsp.exec_cmd("angel-shot screen"))
+hl.bind(mod .. " + SHIFT + PRINT", hl.dsp.exec_cmd("angel-shot window"))
+hl.bind(mod .. " + SHIFT + R", hl.dsp.exec_cmd("angel-record toggle"))
 -- File manager (Yazi in kitty)
 hl.bind(mod .. " + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Files' -e yazi"))
 

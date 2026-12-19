@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""AngelOS! launcher - loads the shared desktop tools from /usr/share/angelos/tools."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("ANGELOS_TOOLS_DIR", "/usr/share/angelos/tools"))
+from desktop_tools import main_record  # noqa: E402
+
+raise SystemExit(main_record())
