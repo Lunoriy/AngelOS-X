@@ -1,0 +1,207 @@
+# Usage
+
+## Booting the ISO
+
+The live ISO boots through systemd-boot in UEFI mode. The menu has five
+entries: Installer (default), Normal, Verbose, Recovery and Debug. Installer
+starts `angelos-install` on tty1; Normal starts the live session as user
+`angel`, whose login on tty1 launches `angel-session`. Recovery opens a rescue
+shell without Hyprland. Verbose and Debug raise the kernel log level.
+
+The active boot mode comes from the kernel parameter `angelos.boot=<mode>`.
+`angel boot mode` shows the current mode; to change it, edit the systemd-boot
+entry with `e` and add or change `angelos.boot=`. On an installed system the
+entries are `angelos.conf` and `angelos-fallback.conf` with
+`angelos.boot=normal`.
+
+## Installing to disk
+
+Start the installer from the Installer session or with `sudo angel install`
+(that is, `angelos-install`). It needs UEFI firmware, root rights and a whole
+disk of at least 20 GiB with no mounted partitions. All data on the disk is
+erased.
+
+The installer creates a GPT layout with a 1 GiB FAT32 EFI system partition and
+the rest as root, formats root as ext4 (default) or btrfs, optionally encrypts
+it with LUKS2, installs the base system and selected extra packages from the
+ISO's local repository, copies the AngelOS! configuration, installs
+systemd-boot, creates a user in group `wheel` with Zsh, and enables
+NetworkManager, Bluetooth, PipeWire, AngelBoot services and `fstrim.timer`. No
+network connection is used or required.
+
+| Option | Meaning |
+| --- | --- |
+| `--disk <device>` | target disk, for example `/dev/nvme0n1` |
+| `--hostname <name>` | host name (default `angelos`) |
+| `--user <name>` | user account (asked interactively by default) |
+| `--filesystem ext4\|btrfs` | root file system (default `ext4`) |
+| `--encrypt` | encrypt the root partition with LUKS2 |
+| `--timezone <zone>` | time zone (default `Europe/Berlin`) |
+| `--locale <locale>` | locale, must end in `.UTF-8` (default `de_DE.UTF-8`) |
+| `--keymap <map>` | console keymap (default `de`) |
+| `--extras <list>` | extra packages, comma or space separated |
+| `--no-extras` | do not offer extra packages |
+| `--yes` | skip the wipe confirmation and the user name / extra package prompts |
+| `--dry-run` | print the steps without changing anything |
+| `--help` | show all options |
+
+Without `--extras` and without `--yes`, the installer shows a checklist of
+optional packages: `firefox`, `discord`, `telegram-desktop`, `thunderbird`,
+`vencord`, `yazi`, `cava`, `neovim`, `zellij`, `tmux`, `htop`, `ncdu`,
+`ripgrep`, `fd`, `bat`, `lazygit`, `newsboat` and `w3m`. Selecting `vencord`
+adds `discord` and sets up the Vencord patch after the first Discord start with
+`angel vencord`; `vencord` itself is not a pacman package. The base system
+already includes `btop`, `fastfetch`, `eza` and `fzf`.
+
+The installer asks for the user name (unless given), the root and user
+passwords, and the LUKS passphrase when `--encrypt` is set. Passwords follow
+the policy of `angel-passwd` and `pam_pwquality`: 12 to 128 characters, no
+whitespace, at least three of lowercase, uppercase, digits and symbols, no more
+than three identical characters in a row, no user name and no common or
+brand-related words.
+
+> **Screenshot placeholder:** `docs/images/installer-extra-packages.png`
+
+## Commands
+
+`angel help` lists every subcommand. The most used ones:
+
+| Command | Purpose |
+| --- | --- |
+| `angel status [--brief]` | system overview: kernel, CPU, RAM, disk, GPU, network, theme |
+| `angel doctor` | checks kernel, DRM, overlay, Zsh, plugins, Hyprland, kitty, config and journal |
+| `angel monitor` | `btop` (falls back to a live `angel status --brief` loop) |
+| `angel logs [options]` | `angellog` journal frontend |
+| `angel install` | starts `angelos-install` |
+| `angel update` | `pacman -Syu` through the active channel |
+| `angel channel [list\|show\|set <name>]` | list or switch update channel |
+| `angel theme [list\|current\|set <name>]` | shell and kitty theme |
+| `angel transparency [0..1]` | terminal opacity |
+| `angel profile [list\|set <name>]` | shell profile |
+| `angel config show\|path\|get\|set\|edit` | settings |
+| `angel preset [status\|install\|path]` | fastfetch and btop preset |
+| `angel boot timeline\|status\|mode\|splash\|sound` | AngelBoot state and options |
+| `angel history [query]` | searchable shell history |
+| `angel vd <URL>` | AngelVD media player |
+| `angel vencord` | set up Vencord for Discord |
+| `angel media`, `bt`, `net`, `audio`, `settings`, `center` | terminal apps |
+| `angel version` | version and kernel identity |
+
+`angel logs` passes its options to `angellog`: `-f`, `-n <lines>`, `-p
+<priority>`, `-u <unit>`, `-b`, `-s/--since`, `--until`, `--source
+all|kernel|system`, `-g <text>`, `--json`, `--no-color`, `-v`.
+
+`angel boot splash <theme>` writes the splash theme to `/etc/angelos/boot.conf`
+and needs root. `angel boot sound on|off` writes the user settings.
+
+## Configuration
+
+Settings are read in this order, later files override earlier ones:
+`/etc/angelos/terminal.conf`, `/etc/angelos/boot.conf`,
+`~/.config/angelos/settings.conf`.
+
+`angel config show` prints the effective values. Common keys:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `THEME` | `preset` | theme under `/usr/share/angelos/themes/` |
+| `TRANSPARENCY` | `0.82` | kitty background opacity (0 to 1) |
+| `BACKGROUND_MODE` | `jpeg` | `jpeg` (hyprpaper) or `video` (mpvpaper) |
+| `SHELL_PROFILE` | `development` | `development`, `admin`, `monitoring`, `recovery` |
+| `GUARD` | `on` | command guard; `off` disables it |
+| `SPLASH_THEME` | `dark-angel` | `minimal`, `dark-angel`, `technical-hud` |
+| `STARTSOUND` | `off` | start sound on session start |
+| `PRESET_ICONS` | `1` | Nerd Font icons, `0` for text labels |
+| `PRESET_FETCH` | `on` | fastfetch on first interactive shell |
+| `ANGELVD_VOLUME`, `ANGELVD_SPEED`, `ANGELVD_MODE` | `80`, `1.0`, `graphical` | AngelVD start values |
+
+`angel config set <KEY> <VALUE>` writes to the user settings. Changing `THEME`
+or `TRANSPARENCY` also updates kitty; changing `PRESET_ICONS` switches the
+fastfetch config between `config.jsonc` and `config-plain.jsonc`.
+`angel config edit [settings|shell|boot|hypr]` opens the matching file.
+`angel theme` and `angel profile` changes apply to new shells; run `exec zsh`
+in existing shells.
+
+Useful paths:
+
+| Path | Content |
+| --- | --- |
+| `/etc/angelos/terminal.conf`, `boot.conf` | system defaults |
+| `/etc/angelos/channels/*.conf` | update channel definitions |
+| `/etc/angelos/release` | release identity in the live system |
+| `/etc/zsh/zshrc` | AngelShell entry point |
+| `/usr/share/angelos/shell/` | AngelShell modules |
+| `~/.config/hypr/hyprland.lua` | Hyprland configuration |
+| `~/.config/kitty/kitty.conf` | kitty configuration |
+| `/usr/share/angelos/themes/` | shell, kitty and TUI themes |
+| `/usr/share/angelos/preset/` | fastfetch, btop and zsh preset sources |
+| `/usr/share/angelos/install/` | package lists, extras catalog, pacman templates |
+| `/usr/share/angelos/repo/` | offline repository in the live system |
+| `/run/angelos/boot.timeline` | AngelBoot timing |
+| `/var/log/angelos-install.log` | installer log |
+
+## Terminal session and shortcuts
+
+On tty1 the user in `/etc/angelos/session-user` (`angel` on the live system)
+gets the session through `/etc/zsh/zprofile`. Normal mode starts Hyprland;
+other TTYs, SSH sessions and root keep a plain shell. Hyprland opens kitty and
+starts `angelbg`.
+
+| Shortcut | Action |
+| --- | --- |
+| `SUPER+Return` | new kitty window |
+| `SUPER+D` | `angel monitor` |
+| `SUPER+Shift+L` | `angel logs -f` |
+| `SUPER+Shift+C` | `angel center` |
+| `SUPER+Alt+M/B/N/A/E` | media, Bluetooth, network, audio, settings |
+| `SUPER+Alt+F/D/T` | Firefox, Discord, Telegram Desktop |
+| `SUPER+B` | next background |
+| `SUPER+1..0`, `SUPER+Shift+1..0` | workspace, move window to workspace |
+| `SUPER+F`, `SUPER+V`, `SUPER+Q` | fullscreen, floating, close |
+| `SUPER+L`, `SUPER+M` | lock screen, exit Hyprland |
+
+`angelbg start` selects the background for `BACKGROUND_MODE`; `angelbg next`
+picks a random image from `/usr/share/angelos/backgrounds/`; `angelbg status`
+shows the current state. Video backgrounds need `mpvpaper` from the AUR; if it
+is missing, `angelbg` falls back to a static image.
+
+## Terminal apps
+
+`angel center` lists the five terminal apps and starts them in the current
+terminal: `angel media` (AngelPlayer, mpv with JSON IPC), `angel bt`
+(Bluetooth via bluetoothctl), `angel net` (NetworkManager via nmcli),
+`angel audio` (PipeWire via wpctl) and `angel settings`.
+
+`angelVD` plays URLs and local files through libVLC loaded with `ctypes`. The
+TUI controls playback; `--audio` and `--terminal` run without a video window,
+`--fullscreen` starts video full screen, `--subtitle FILE` loads subtitles,
+`--volume` and `--speed` set start values. `angelVD stop` terminates the
+running instance.
+
+> **Screenshot placeholder:** `docs/images/control-center.png`
+
+> **Screenshot placeholder:** `docs/images/angelplayer.png`
+
+> **Screenshot placeholder:** `docs/images/angelvd.png`
+
+## Preset and shell look
+
+The preset uses grayscale colors only, so the terminal background stays
+visible. `angel preset install` copies the fastfetch configs and the btop theme
+`angelos` into `~/.config` (existing fastfetch files are kept as
+`.bak-<timestamp>`) and sets `color_theme = "angelos"` and
+`theme_background = False` in btop. The shell prompt and icons come from
+`/usr/share/angelos/shell/` and are controlled by `ANGELOS_ICONS`,
+`PRESET_ICONS`, `PRESET_FETCH` and `ANGELOS_NO_FETCH`. A Nerd Font is required
+for icons; for example `ttf-jetbrains-mono-nerd` is part of the image.
+
+## Update channels and signing
+
+`/etc/angelos/channels/` defines `stable`, `preview` and `nightly`. Each file
+contains `CHANNEL_SERVER` and `CHANNEL_SIGLEVEL`. `sudo angel channel set
+<name>` writes the active channel and regenerates
+`/etc/pacman.d/angelos-repo.conf`, which `/etc/pacman.conf` includes as
+`[angelos]`. `angel update` then runs `pacman -Syu`. Make sure
+`CHANNEL_SERVER` points at your repository.
+
+To build signed packages and the keyring, see [keyring/README.md](../keyring/README.md).

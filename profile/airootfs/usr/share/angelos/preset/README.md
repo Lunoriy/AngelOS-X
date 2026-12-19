@@ -1,29 +1,28 @@
-# AngelOS Preset — built in
+# AngelOS! Preset
 
-The bundled preset is the default look of AngelOS!: **black/white,
-transparent, video-friendly**. It consists of fastfetch, the btop theme, and the
-Zsh prompt with Nerd Font icons. All files are also available under
-`/usr/share/angelos/preset` and are copied from `/etc/skel` when a user is
-created.
+The bundled preset is the default look of AngelOS!: black background, light
+grayscale foreground, no colored surfaces. It consists of fastfetch, the btop
+theme `angelos`, and the Zsh prompt with Nerd Font icons. The files are
+installed under `/etc/skel/.config` and copied to new users; sources live in
+`/usr/share/angelos/preset`.
 
-## What is active at first login
+## Active at first login
 
 | Location | Content |
 | --- | --- |
-| `~/.config/fastfetch/` | text logo, image logo, three configurations |
+| `~/.config/fastfetch/` | text logo, image logo, and four configurations |
 | `~/.config/btop/` | `angelos` theme, transparent background |
-| `/usr/share/angelos/preset/zsh/` | reference prompt (the system prompt is built in) |
-| `/usr/share/angelos/preset/ICONS.md` | complete icon table |
+| `/usr/share/angelos/preset/zsh/` | reference prompt (the system prompt is built into AngelShell) |
+| `/usr/share/angelos/preset/ICONS.md` | icon table and Nerd Font notes |
 
-`fastfetch` appears automatically in the first interactive shell
-(`SHLVL=1`). Disable it:
+fastfetch runs in the first interactive shell (`SHLVL=1`). Disable it:
 
 ```bash
 export ANGELOS_NO_FETCH=1          # current session only
 angel config set PRESET_FETCH off  # permanently
 ```
 
-Disable icons (for terminals without a Nerd Font):
+Disable icons for terminals without a Nerd Font:
 
 ```bash
 export ANGELOS_ICONS=0             # current session only
@@ -34,20 +33,21 @@ angel config set PRESET_ICONS 0    # permanently
 
 ```bash
 angel preset status
-angel preset install              # copies fastfetch/btop to ~/.config again
+angel preset install     # copy fastfetch and btop files to ~/.config again
 ```
 
-`angel preset install` creates timestamped backups before overwriting. The shell
-itself is not overwritten: the prompt and icons come from
+`angel preset install` creates timestamped backups of existing fastfetch files
+before overwriting them and sets the btop theme in `~/.config/btop/btop.conf`.
+The shell itself is not overwritten; prompt and icons come from
 `/usr/share/angelos/shell` and are controlled through `angel config`.
 
 ## Customizing
 
-- Color: light grayscale only (xterm 245–255), no background colors. This keeps
-  the video or transparent background visible.
+- Colors: light grayscale only (xterm 245 to 255), no background colors.
 - fastfetch: `~/.config/fastfetch/config.jsonc` (text),
   `config-image.jsonc` (Kitty/Sixel/Chafa), or `config-plain.jsonc`.
-- btop: `Esc → Options → Color theme: angelos`, `theme_background = False`.
+- btop: `Esc` → Options → Color theme: `angelos`,
+  `theme_background = False`.
 - The system prompt reads `PRESET_ICONS` and `PRESET_FETCH` from
   `~/.config/angelos/settings.conf`.
 
