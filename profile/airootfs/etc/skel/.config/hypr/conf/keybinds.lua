@@ -1,5 +1,5 @@
 -- AngelOS! - global key bindings
--- Terminal-first: SUPER + Return opens a terminal, SUPER + D opens the dashboard.
+-- Terminal-first: SUPER + Return opens a terminal, SUPER + Space opens the launcher, SUPER + D opens the dashboard.
 
 local mod = "SUPER"
 local term = "kitty"
@@ -7,6 +7,7 @@ local term = "kitty"
 -- Terminal and session
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd(term))
 hl.bind(mod .. " + SHIFT + Return", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Shell'"))
+hl.bind(mod .. " + Space", hl.dsp.exec_cmd("angel-launcher"))
 hl.bind(mod .. " + Q", hl.dsp.window.close())
 hl.bind(mod .. " + M", hl.dsp.exit())
 hl.bind(mod .. " + R", hl.dsp.reload_config())

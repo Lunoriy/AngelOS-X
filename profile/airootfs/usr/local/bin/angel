@@ -805,6 +805,7 @@ AngelOS! – System CLI
   angel net                 WLAN/LAN manager
   angel audio               Audio input/output and streams
   angel settings            Settings
+  angel launcher            App launcher and overview (SUPER+Space)
   angel preset [status|install]  Check or repair the preset (fastfetch/btop)
   angel status [--brief]    System overview
   angel monitor             Live monitoring (btop)
@@ -841,6 +842,7 @@ setup_colors
 
 case ${1:-help} in
   bar | topbar) shift; exec angel-bar "$@" ;;
+  launcher) shift; exec angel-launcher "$@" ;;
   center | apps) shift; exec angel-center "$@" ;;
   vd | video | angelvd | angelVD) shift; exec angelVD "$@" ;;
   vencord | venCord) shift; exec angel-vencord "$@" ;;
