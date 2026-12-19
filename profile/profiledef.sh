@@ -33,6 +33,7 @@ file_permissions=(
   ["/usr/local/bin/angelos-install"]="0:0:755"
   ["/usr/local/bin/angelos-extra-packages"]="0:0:755"
   ["/usr/local/bin/angel-vencord"]="0:0:755"
+  ["/usr/local/bin/angel-firefox-theme"]="0:0:755"
   ["/usr/local/bin/angel-passwd"]="0:0:755"
   ["/usr/local/bin/angelVD"]="0:0:755"
   ["/usr/local/bin/angel-media"]="0:0:755"

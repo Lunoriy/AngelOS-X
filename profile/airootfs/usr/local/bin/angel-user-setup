@@ -14,4 +14,8 @@ if [[ -d /etc/skel ]]; then
 fi
 chown -R angel:angel /home/angel
 
+if [[ -x /usr/local/bin/angel-firefox-theme ]]; then
+  /usr/local/bin/angel-firefox-theme install --user angel >/dev/null 2>&1 || true
+fi
+
 echo "AngelOS!: Benutzer 'angel' angelegt."

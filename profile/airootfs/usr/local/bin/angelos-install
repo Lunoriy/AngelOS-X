@@ -484,6 +484,7 @@ copy_live_assets() {
     /usr/local/bin/angelos-install \
     /usr/local/bin/angelos-extra-packages \
     /usr/local/bin/angel-vencord \
+    /usr/local/bin/angel-firefox-theme \
     /usr/local/bin/angelVD \
     /usr/local/bin/angel-media \
     /usr/local/bin/angel-bt \
@@ -603,6 +604,9 @@ create_user() {
       arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user "$USERNAME" --password-stdin
     printf '%s\n' "$ROOT_PASS" |
       arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user root --password-stdin
+    if [[ -x $TARGET/usr/local/bin/angel-firefox-theme ]]; then
+      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme install --user "$USERNAME"
+    fi
   fi
   unset USER_PASS ROOT_PASS
 }
