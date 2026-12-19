@@ -610,7 +610,11 @@ class UpdateChannelEndToEnd(unittest.TestCase):
     def test_system_integration_files(self) -> None:
         service = SERVICE.read_text(encoding="utf-8")
         timer = TIMER.read_text(encoding="utf-8")
-        installer = INSTALL_CORE.read_text(encoding="utf-8")
+        installer = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (INSTALL_CORE, INSTALL_CORE.with_name("angelos-install-helpers.sh"),
+                         INSTALL_CORE.with_name("angelos-install-steps.sh"))
+        )
         core = CORE.read_text(encoding="utf-8")
         self.assertIn("ExecStart=/usr/local/bin/angel update check", service)
         self.assertNotIn("--noconfirm", service)
@@ -618,7 +622,8 @@ class UpdateChannelEndToEnd(unittest.TestCase):
         self.assertIn("WantedBy=timers.target", timer)
         for unit in ("angelos-update-check.service", "angelos-update-check.timer"):
             self.assertIn(f"/etc/systemd/system/{unit}", installer)
-        self.assertIn("systemctl enable angelos-update-check.timer", installer)
+        self.assertRegex(installer, r"(?s)for unit in .*?angelos-update-check\.timer.*?; do")
+        self.assertIn('systemctl enable "$unit"', installer)
         self.assertIn("angel update [check|apply]", core)
         for conf in sorted(CHANNELS.glob("*.conf")):
             text = conf.read_text(encoding="utf-8")
