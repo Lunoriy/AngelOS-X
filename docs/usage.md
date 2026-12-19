@@ -250,3 +250,15 @@ contains `CHANNEL_SERVER` and `CHANNEL_SIGLEVEL` (`Required DatabaseRequired`).
 To build signed packages and the keyring, see
 [update-channels.md](update-channels.md) and
 [keyring/README.md](../keyring/README.md).
+
+## Mai
+
+Mai is a monochrome terminal pet and is hidden by default. `mai` and
+`mai status` print the short status; `mai on` shows the mono sprite,
+`mai off` / `mai hide` hide it. State is stored in
+`~/.config/angelos/mai.conf` (`MAI_VISIBLE=off` by default). `mai --help`
+lists all commands. Exit codes: 0 ok, 1 unknown command, 2 HOME/config
+error, 3 sprite missing. Mai is CLI only: it needs no display, GPU or
+network. The sprite atlas build script is
+`profile/airootfs/Wings/Mai/build-sprites.py` (needs Pillow offline); the
+live system uses `/Wings/Mai/assets/mai.mono`.
