@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angel-passwd – Passwort setzen und gegen die AngelOS!-Richtlinie prüfen
+#  angel-passwd - set a password and check it against the AngelOS! policy
 # ============================================================================
 set -uo pipefail
 
@@ -10,24 +10,23 @@ readonly MAXLEN=128
 
 usage() {
   cat <<'EOF'
-angel-passwd – Passwortrichtlinie von AngelOS!
+angel-passwd - AngelOS! password policy
 
-  angel-passwd                          eigenes Passwort ändern
-  angel-passwd --user <name>            Passwort für ein Konto setzen (root)
+  angel-passwd                          change your own password
+  angel-passwd --user <name>            set the password for an account (root)
   angel-passwd --user <name> --password-stdin
-                                        Passwort aus stdin (root, für Installer)
-  angel-passwd --check [--user <name>]  Passwort von stdin nur prüfen
+                                        read password from stdin (root, installer)
+  angel-passwd --check [--user <name>]  only check the password from stdin
 
-Richtlinie: mindestens 12 Zeichen, mindestens drei Zeichengruppen
-(Kleinbuchstaben, Großbuchstaben, Ziffern, Sonderzeichen), keine Wiederholung
-von mehr als drei gleichen Zeichen, kein Benutzername, keine gängigen
-Passwörter.
+Policy: at least 12 characters, at least three character classes
+(lowercase, uppercase, digits, special characters), no character repeated
+more than three times in a row, no username, no common passwords.
 EOF
 }
 
 check_policy() {
   local user=$1
-  # -c statt Heredoc: stdin bleibt die Pipe mit dem Passwort.
+  # -c instead of a heredoc: stdin stays the pipe carrying the password.
   python3 -c '
 import re
 import sys
@@ -37,21 +36,21 @@ password = sys.stdin.readline().rstrip("\n")
 errors = []
 
 if len(password) < minlen:
-    errors.append(f"mindestens {minlen} Zeichen")
+    errors.append(f"at least {minlen} characters")
 if len(password) > maxlen:
-    errors.append(f"höchstens {maxlen} Zeichen")
+    errors.append(f"at most {maxlen} characters")
 if any(ch.isspace() for ch in password):
-    errors.append("keine Leerzeichen")
+    errors.append("no whitespace")
 groups = sum(
     bool(re.search(pattern, password))
     for pattern in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]")
 )
 if groups < 3:
-    errors.append("mindestens drei Zeichengruppen (groß/klein/Ziffer/Sonderzeichen)")
+    errors.append("at least three character groups (upper/lower/digit/special)")
 if re.search(r"(.)\1{3,}", password):
-    errors.append("kein Zeichen häufiger als dreimal hintereinander")
+    errors.append("no character more than three times in a row")
 if user and user.lower() in password.lower():
-    errors.append("darf den Benutzernamen nicht enthalten")
+    errors.append("must not contain the username")
 common = {
     "password", "passwort", "angelos", "angel", "auriel", "123456789012",
     "qwertzuiop", "qwertyuiop", "letmein123", "adminadmin", "iloveyou123",
@@ -60,10 +59,10 @@ lowered = password.lower()
 if lowered in common or any(
     word in lowered for word in ("passwort", "password", "angelos", "auriel")
 ):
-    errors.append("kein gängiges Passwort oder Markenwort")
+    errors.append("no common password or brand word")
 
 if errors:
-    print("Passwort abgelehnt: " + "; ".join(errors), file=sys.stderr)
+    print("Password rejected: " + "; ".join(errors), file=sys.stderr)
     sys.exit(1)
 ' "$user" "$MINLEN" "$MAXLEN"
 }
@@ -73,10 +72,10 @@ read_password() {
   while :; do
     read -rsp "$prompt: " first
     printf '\n' >&2
-    read -rsp "Wiederholen: " second
+    read -rsp "Repeat: " second
     printf '\n' >&2
     if [[ $first != "$second" ]]; then
-      printf 'Passwörter stimmen nicht überein.\n' >&2
+      printf 'Passwords do not match.\n' >&2
       continue
     fi
     if printf '%s\n' "$first" | check_policy "${TARGET_USER:-$USER}"; then
@@ -96,7 +95,7 @@ while (( $# > 0 )); do
     --user) TARGET_USER=${2:-}; shift 2 ;;
     --password-stdin) STDIN_MODE=1; shift ;;
     --help|-h) usage; exit 0 ;;
-    *) printf 'Unbekannte Option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
@@ -106,8 +105,8 @@ if [[ $MODE == check ]]; then
 fi
 
 if (( STDIN_MODE )); then
-  [[ -n $TARGET_USER ]] || { printf -- '--password-stdin benötigt --user.\n' >&2; exit 2; }
-  [[ $EUID -eq 0 ]] || { printf 'Root-Rechte erforderlich.\n' >&2; exit 1; }
+  [[ -n $TARGET_USER ]] || { printf -- '--password-stdin requires --user.\n' >&2; exit 2; }
+  [[ $EUID -eq 0 ]] || { printf 'Root rights required.\n' >&2; exit 1; }
   password=$(head -n 1)
   if ! printf '%s\n' "$password" | check_policy "$TARGET_USER"; then
     unset password
@@ -115,27 +114,27 @@ if (( STDIN_MODE )); then
   fi
   if ! printf '%s:%s\n' "$TARGET_USER" "$password" | chpasswd; then
     unset password
-    printf 'chpasswd ist fehlgeschlagen.\n' >&2
+    printf 'chpasswd failed.\n' >&2
     exit 1
   fi
   unset password
-  printf 'Passwort für %s gesetzt.\n' "$TARGET_USER"
+  printf 'Password set for %s.\n' "$TARGET_USER"
   exit 0
 fi
 
 if [[ -n $TARGET_USER ]]; then
-  [[ $EUID -eq 0 ]] || { printf 'Root-Rechte erforderlich.\n' >&2; exit 1; }
-  password=$(read_password "Neues Passwort für $TARGET_USER")
+  [[ $EUID -eq 0 ]] || { printf 'Root rights required.\n' >&2; exit 1; }
+  password=$(read_password "New password for $TARGET_USER")
   if ! printf '%s:%s\n' "$TARGET_USER" "$password" | chpasswd; then
     unset password
-    printf 'chpasswd ist fehlgeschlagen.\n' >&2
+    printf 'chpasswd failed.\n' >&2
     exit 1
   fi
   unset password
-  printf 'Passwort für %s gesetzt.\n' "$TARGET_USER"
+  printf 'Password set for %s.\n' "$TARGET_USER"
   exit 0
 fi
 
-password=$(read_password "Neues Passwort")
+password=$(read_password "New password")
 unset password
 exec passwd
