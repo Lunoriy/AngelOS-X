@@ -13,7 +13,7 @@ url='https://github.com/Lunoriy/AngelOS-ArchISO'
 license=('MIT')
 depends=('gnupg')
 source=('angelos-repo.gpg')
-sha256sums=('b01414953f4e78b1ce8019136519d240796fa2016ff096a63c87ef756f90e29e')
+sha256sums=('87f33ca06fd2ce909462a2295cfa7695bcdc1da8a0dfa11b3e3ee9e6afac572f')
 install=angelos-keyring.install
 
 package() {
