@@ -5,7 +5,7 @@
 # ============================================================================
 set -euo pipefail
 
-ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ISO=$(find "$ROOT/out" -maxdepth 1 -name '*.iso' -print -quit 2>/dev/null || true)
 
 [[ -n $ISO ]] || { printf 'Keine ISO in %s – bitte make iso.\n' "$ROOT/out" >&2; exit 1; }
@@ -22,10 +22,8 @@ done
 [[ -n $FIRMWARE ]] || { printf 'Keine UEFI-Firmware (edk2-ovmf) gefunden.\n' >&2; exit 1; }
 
 args=(
-  -enable-kvm
   -m 4096
   -smp 4
-  -cpu host
   -drive "if=pflash,format=raw,readonly=on,file=$FIRMWARE"
   -drive "file=$ISO,media=cdrom,readonly=on"
   -device virtio-vga-gl
@@ -34,9 +32,11 @@ args=(
   -boot d
 )
 
-if [[ ! -r /dev/kvm ]]; then
+if [[ -r /dev/kvm ]]; then
+  args=(-enable-kvm -cpu host "${args[@]}")
+else
   printf 'Hinweis: /dev/kvm nicht verfügbar, starte ohne KVM (langsam).\n' >&2
-  args=("${args[@]/#-enable-kvm/}")
+  args=(-cpu max "${args[@]}")
 fi
 
 printf '>>> Starte %s\n' "$(basename "$ISO")"
