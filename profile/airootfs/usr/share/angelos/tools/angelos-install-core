@@ -665,6 +665,8 @@ copy_live_assets() {
     /etc/systemd/system/angelos-boot-video.service \
     /etc/systemd/system/angelbootd.service \
     /etc/systemd/system/angelos-bootmode.service \
+    /etc/systemd/system/angelos-update-check.service \
+    /etc/systemd/system/angelos-update-check.timer \
     /etc/systemd/system/angelos-phase-filesystem.service \
     /etc/systemd/system/angelos-phase-hardware.service \
     /etc/systemd/system/angelos-phase-services.service \
@@ -932,6 +934,7 @@ enable_services() {
   run arch-chroot "$TARGET" systemctl enable angelos-phase-hardware.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-filesystem.service
   run arch-chroot "$TARGET" systemctl enable angelos-phase-services.service
+  run arch-chroot "$TARGET" systemctl enable angelos-update-check.timer
   run arch-chroot "$TARGET" systemctl enable fstrim.timer
 }
 
