@@ -44,6 +44,18 @@ hl.window_rule({
   rounding = 12,
 })
 
+-- AngelOS! Files (angel-files): tiled glass window like the other kitty
+-- apps; Hyprland blurs the wallpaper behind the transparent terminal and
+-- rounds the corners.
+hl.window_rule({
+  name  = "angelos-angel-files-glass",
+  match = { class = "^angel-files$" },
+
+  float    = false,
+  blur     = true,
+  rounding = 12,
+})
+
 -- Desktop apps in the preset: transparent, opaque in fullscreen.
 -- Vencord runs in patched Discord and shares its window class.
 hl.window_rule({

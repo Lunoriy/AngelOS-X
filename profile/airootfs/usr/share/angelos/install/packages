@@ -58,7 +58,8 @@ btop
 fastfetch
 eza
 
-# Yazi file manager and preview/search helpers
+# Yazi file manager (optional: the system works without it; angel-files
+# falls back to a plain bash listing) and preview/search helpers
 yazi
 ffmpeg
 7zip
