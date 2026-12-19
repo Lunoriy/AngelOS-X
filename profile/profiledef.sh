@@ -35,6 +35,7 @@ file_permissions=(
   ["/Wings/Mai/mai"]="0:0:755"
   ["/Wings/Mai/assets/mai.png"]="0:0:644"
   ["/Wings/Mai/assets/mai-extra.png"]="0:0:644"
+  ["/Wings/Mai/assets/mai.mono"]="0:0:644"
   ["/usr/local/bin/angel-user-setup"]="0:0:755"
   ["/usr/local/bin/angelos-install"]="0:0:755"
   ["/usr/local/bin/angelos-extra-packages"]="0:0:755"
