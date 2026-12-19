@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# =============================================================================
+#  tools/ci-iso-build.sh - non-interactive full ISO build for AngelOS!
+#
+#  Modes:
+#    deps   install the required Arch packages (pacman -Syu)
+#    all    build the complete ISO (default)
+#
+#  Run as root on Arch Linux. The same script works in an archlinux:latest
+#  container, in CI and on a local Arch machine:
+#    sudo tools/ci-iso-build.sh deps
+#    sudo tools/ci-iso-build.sh all
+#
+#  The checkout is copied to WORK_ROOT (default /tmp/angelos-build) so no
+#  build artifact is written into the git working tree. The keyring signing
+#  key created here is a throwaway key that only lives in $WORK_ROOT.
+#
+#  Output:   $WORK_ROOT/out/angelos-*.iso
+#  Timings:  $WORK_ROOT/timings.tsv
+#  ISO info: $WORK_ROOT/iso-info.txt
+# =============================================================================
+set -Eeuo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+SRC_DIR=${SRC_DIR:-$(cd -- "$SCRIPT_DIR/.." && pwd)}
+WORK_ROOT=${WORK_ROOT:-/tmp/angelos-build}
+BUILD_USER=${BUILD_USER:-builduser}
+TIMINGS_FILE="$WORK_ROOT/timings.tsv"
+INFO_FILE="$WORK_ROOT/iso-info.txt"
+MODE=${1:-all}
+
+# Arch packages needed by the build chain:
+# archiso/mkarchiso, kernel makedepends, media generation, keyring and repo tools.
+DEPS=(
+  base-devel archiso pacman-contrib sudo git
+  python python-pillow python-numpy ffmpeg libdrm gnupg
+  squashfs-tools mtools dosfstools libisoburn grub efibootmgr
+  gptfdisk parted rsync
+  bc bison cpio file flex gettext kmod libelf pahole perl tar xz zstd openssl
+)
+
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+if [[ $MODE == deps ]]; then
+  [[ ${EUID} -eq 0 ]] || die "Run 'deps' as root."
+  printf '>>> Installing build dependencies ...\n'
+  pacman -Syu --noconfirm --needed "${DEPS[@]}"
+  exit 0
+fi
+[[ $MODE == all ]] || die "Usage: $0 [deps|all]"
+
+[[ ${EUID} -eq 0 ]] || die "Run as root (mkarchiso and pacman need root)."
+[[ -f $SRC_DIR/Makefile && -d $SRC_DIR/profile ]] ||
+  die "SRC_DIR is not an AngelOS! checkout: $SRC_DIR"
+for tool in make mkarchiso repo-add runuser rsync; do
+  command -v "$tool" >/dev/null 2>&1 || die "$tool is missing (run '$0 deps' first)."
+done
+
+declare -a TIMINGS=()
+CURRENT_PHASE=""
+PHASE_START=0
+
+flush_timings() {
+  mkdir -p "$WORK_ROOT"
+  : > "$TIMINGS_FILE"
+  local entry
+  for entry in "${TIMINGS[@]}"; do
+    [[ -n $entry ]] && printf '%s\n' "$entry" >> "$TIMINGS_FILE"
+  done
+}
+
+on_exit() {
+  local rc=$?
+  if (( rc != 0 )) && [[ -n $CURRENT_PHASE ]]; then
+    TIMINGS+=("${CURRENT_PHASE}	failed	$((SECONDS - PHASE_START))")
+    CURRENT_PHASE=""
+  fi
+  flush_timings
+  exit "$rc"
+}
+trap on_exit EXIT
+
+begin_phase() {
+  printf '\n================ [%s] %s ================\n' "$(date -u +%H:%M:%S)" "$1"
+  CURRENT_PHASE=$1
+  PHASE_START=$SECONDS
+  if [[ -d $WORK_ROOT ]]; then
+    df -h "$WORK_ROOT" | tail -n 1 || true
+  fi
+}
+
+end_phase() {
+  local secs=$((SECONDS - PHASE_START))
+  TIMINGS+=("${CURRENT_PHASE}	ok	${secs}")
+  printf '================ [%s] %s finished in %ss ================\n' \
+    "$(date -u +%H:%M:%S)" "$CURRENT_PHASE" "$secs"
+  CURRENT_PHASE=""
+  flush_timings
+}
+
+# --- 1. Workspace and non-root build user ------------------------------------
+begin_phase "prepare workspace and build user"
+mkdir -p "$WORK_ROOT"
+if ! id -u "$BUILD_USER" >/dev/null 2>&1; then
+  useradd --create-home --shell /bin/bash "$BUILD_USER"
+fi
+install -d -m 0755 /etc/sudoers.d
+printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$BUILD_USER" \
+  > /etc/sudoers.d/99-angelos-ci
+chmod 0440 /etc/sudoers.d/99-angelos-ci
+# Copy the checkout to WORK_ROOT; the git working tree stays untouched.
+rsync -a --exclude .git --exclude out --exclude work --exclude build \
+  --exclude profile/repo "$SRC_DIR"/ "$WORK_ROOT"/
+chown -R "$BUILD_USER:$BUILD_USER" "$WORK_ROOT"
+end_phase
+
+# --- 2. Branding assets, overlay daemon and media ----------------------------
+begin_phase "assets, angelbootd and media"
+cd "$WORK_ROOT"
+make assets
+make angelbootd
+test -x build/angelbootd || die "build/angelbootd was not built."
+make media
+test -s profile/airootfs/usr/share/angelos/backgrounds/angelos-auriel.mp4 ||
+  die "MP4 background missing after 'make media'."
+test -s profile/airootfs/usr/share/angelos/sounds/start.oga ||
+  die "Start sound missing after 'make media'."
+end_phase
+
+# --- 3. Kernel source assembly ------------------------------------------------
+begin_phase "kernel source assembly"
+cd "$WORK_ROOT"
+bash kernel/source/assemble.sh
+ls -lh kernel/linux-*.tar.xz
+end_phase
+
+# --- 4. Kernel packages (linux-angel + linux-angel-headers) -------------------
+begin_phase "kernel packages (makepkg)"
+cd "$WORK_ROOT"
+runuser -u "$BUILD_USER" -- bash -c \
+  "cd '$WORK_ROOT/kernel' && MAKEFLAGS='-j$(nproc)' makepkg -sf --cleanbuild --noconfirm"
+compgen -G "$WORK_ROOT/kernel/linux-angel-*.pkg.tar.zst" >/dev/null ||
+  die "Kernel package build produced no package."
+ls -lh "$WORK_ROOT"/kernel/*.pkg.tar.zst
+# Free the assembled 165 MB source archive; the packages are built.
+rm -f "$WORK_ROOT"/kernel/linux-*.tar.xz
+end_phase
+
+# --- 5. Keyring package (throwaway key, only in WORK_ROOT) --------------------
+begin_phase "keyring package (throwaway signing key)"
+cd "$WORK_ROOT"
+runuser -u "$BUILD_USER" -- bash -c \
+  "cd '$WORK_ROOT' && ./tools/sign-repo.sh init && ./tools/sign-repo.sh export && cp keys/angelos-repo.asc keyring/ && cd keyring && makepkg -sf --noconfirm"
+compgen -G "$WORK_ROOT/keyring/angelos-keyring-*.pkg.tar.zst" >/dev/null ||
+  die "Keyring package build produced no package."
+ls -lh "$WORK_ROOT"/keyring/*.pkg.tar.zst
+end_phase
+
+# --- 6. Offline repository ----------------------------------------------------
+begin_phase "offline repository (make-iso-repo)"
+cd "$WORK_ROOT"
+pacman -Scc --noconfirm >/dev/null 2>&1 || true
+./tools/make-iso-repo.sh
+# Also place the keyring package into the offline repository.
+install -m 0644 "$WORK_ROOT"/keyring/angelos-keyring-*.pkg.tar.zst \
+  "$WORK_ROOT/profile/repo/"
+(cd "$WORK_ROOT/profile/repo" &&
+  repo-add angelos-local.db.tar.zst angelos-keyring-*.pkg.tar.zst >/dev/null)
+end_phase
+
+# --- 7. ISO image -------------------------------------------------------------
+begin_phase "ISO image (mkarchiso)"
+cd "$WORK_ROOT"
+./build.sh
+mapfile -t isos < <(find "$WORK_ROOT/out" -maxdepth 1 -type f -name '*.iso' | sort)
+((${#isos[@]} > 0)) || die "mkarchiso produced no ISO."
+iso=${isos[0]}
+size=$(stat -c '%s' "$iso")
+sha=$(sha256sum "$iso" | awk '{print $1}')
+human=$(numfmt --to=iec --suffix=B "$size" 2>/dev/null || printf '%s B' "$size")
+{
+  printf 'ISO_PATH=%s\n' "$iso"
+  printf 'ISO_NAME=%s\n' "$(basename "$iso")"
+  printf 'ISO_SIZE_BYTES=%s\n' "$size"
+  printf 'ISO_SIZE_HUMAN=%s\n' "$human"
+  printf 'ISO_SHA256=%s\n' "$sha"
+} > "$INFO_FILE"
+printf '>>> ISO: %s\n>>> Size: %s (%s bytes)\n>>> SHA-256: %s\n' \
+  "$iso" "$human" "$size" "$sha"
+end_phase

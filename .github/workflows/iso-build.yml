@@ -1,0 +1,99 @@
+name: ISO build
+
+# Full, non-interactive ISO build in a real Arch Linux container.
+# This builds the kernel, the keyring package, the offline repository and the
+# ISO with mkarchiso. It is expensive (tens of minutes), so it only runs on
+# manual dispatch and on a weekly schedule. It does not run on push or PR.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iso-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  iso:
+    name: Build ISO on archlinux:latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    container:
+      image: archlinux:latest
+      # mkarchiso needs to mount bind mounts and use loop devices in its chroot.
+      options: --privileged
+    env:
+      WORK_ROOT: /tmp/angelos-build
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        shell: bash
+        run: bash tools/ci-iso-build.sh deps
+
+      - name: Build ISO
+        id: build
+        shell: bash
+        run: bash tools/ci-iso-build.sh all
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          {
+            echo "## AngelOS! ISO build"
+            echo
+            echo "- Ref: \`${GITHUB_REF_NAME}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Event: \`${GITHUB_EVENT_NAME}\`"
+            echo "- Build step: ${BUILD_OUTCOME:-unknown}"
+            echo
+            echo "### Step durations"
+            echo
+            if [[ -f "$WORK_ROOT/timings.tsv" ]]; then
+              echo "| Step | Status | Seconds |"
+              echo "| --- | --- | ---: |"
+              while IFS=$'\t' read -r name status secs; do
+                [[ -n "$name" ]] && echo "| ${name} | ${status} | ${secs} |"
+              done < "$WORK_ROOT/timings.tsv"
+            else
+              echo "No timings recorded."
+            fi
+            echo
+            if [[ -f "$WORK_ROOT/iso-info.txt" ]]; then
+              # shellcheck disable=SC1090
+              source "$WORK_ROOT/iso-info.txt"
+              echo "### ISO"
+              echo
+              echo "- File: \`${ISO_NAME}\`"
+              echo "- Size: ${ISO_SIZE_HUMAN} (${ISO_SIZE_BYTES} bytes)"
+              echo "- SHA-256: \`${ISO_SHA256}\`"
+              echo
+            fi
+            echo "### Notes"
+            echo
+            echo "- The ISO uses a throwaway repository signing key generated only inside the runner. Release signing is not done here."
+            echo "- Boot test in QEMU is not part of this workflow."
+            echo
+            echo "### Disk usage"
+            echo
+            echo '```text'
+            df -h / || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ISO artifact
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: angelos-x-iso
+          path: /tmp/angelos-build/out/*.iso
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
