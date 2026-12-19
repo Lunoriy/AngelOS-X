@@ -3,6 +3,12 @@
 # AngelOS! installer entry point. The installer logic lives in
 # /usr/share/angelos/tools/angelos-install-core; this front end runs it.
 ANGEL_INSTALL_CORE="${ANGELOS_INSTALL_CORE:-/usr/share/angelos/tools/angelos-install-core}"
+if [[ ! -r $ANGEL_INSTALL_CORE && -z ${ANGELOS_INSTALL_CORE:-} ]]; then
+  # Fall back to the repository layout when the installed path is missing.
+  self_dir=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+  candidate="$self_dir/../../../usr/share/angelos/tools/angelos-install-core"
+  [[ -r $candidate ]] && ANGEL_INSTALL_CORE=$candidate
+fi
 if [[ ! -r $ANGEL_INSTALL_CORE ]]; then
   printf 'angelos-install: missing installer core: %s\n' "$ANGEL_INSTALL_CORE" >&2
   exit 1
