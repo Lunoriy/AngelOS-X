@@ -6,8 +6,9 @@ Vendored clip: `angelos-boot.mp4` in this directory (H.264, yuv420p, 818x512,
 
 The clip is the Orbital boot animation from the old AngelOS repo
 (`scripts/boot-video.sh` -> `build/boot-video/angelos-boot.mp4`). It is
-committed here so the live boot plays it out of the box. `build.sh` replaces it
-from `build/boot-video/angelos-boot.mp4` when a local recording is present.
+committed here so the live boot and installed systems play it out of the box.
+`build.sh` replaces it from `build/boot-video/angelos-boot.mp4` when a local
+recording is present.
 
 
 AngelBoot uses one display path at a time. `angel-boot-video` is the single

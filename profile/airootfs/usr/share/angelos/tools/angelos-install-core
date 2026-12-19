@@ -524,6 +524,17 @@ copy_live_assets() {
   done
   run rm -rf "$TARGET/usr/share/angelos/repo"
 
+  # Start the boot video before getty on tty1, like the live system. Copy only
+  # this drop-in; the live autologin.conf is removed further below and must
+  # not reach the target system.
+  if [[ -r /etc/systemd/system/getty@tty1.service.d/boot-video.conf ]]; then
+    run install -Dm644 /etc/systemd/system/getty@tty1.service.d/boot-video.conf \
+      "$TARGET/etc/systemd/system/getty@tty1.service.d/boot-video.conf"
+  fi
+  if [[ -e $TARGET/usr/local/bin/angel-boot-video ]]; then
+    run chmod 0755 "$TARGET/usr/local/bin/angel-boot-video"
+  fi
+
   # Keep the target's own PAM stack when it already configures pam_pwquality.
   # Otherwise inject the quality check into the existing system-auth instead of
   # replacing target-specific modules with the live system file.
