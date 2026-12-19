@@ -51,18 +51,19 @@ fi
 install -Dm755 "$ROOT/build/angelbootd" \
   "$PROFILE/airootfs/usr/local/bin/angelbootd"
 
-# Boot video: the Orbital clip is vendored in the profile. A local recording at
-# build/boot-video/angelos-boot.mp4 overrides it. If neither exists, the
+# Boot video: the Orbital loop is vendored in the profile as
+# usr/share/angelos/boot/angelos-orbital-loop.mp4. A local recording at
+# build/boot-video/angelos-orbital-loop.mp4 overrides it. If neither exists, the
 # current boot splash stays.
-BOOT_VIDEO_SRC="$ROOT/build/boot-video/angelos-boot.mp4"
-BOOT_VIDEO_DST="$PROFILE/airootfs/usr/share/angelos/boot/angelos-boot.mp4"
+BOOT_VIDEO_SRC="$ROOT/build/boot-video/angelos-orbital-loop.mp4"
+BOOT_VIDEO_DST="$PROFILE/airootfs/usr/share/angelos/boot/angelos-orbital-loop.mp4"
 if [[ -s "$BOOT_VIDEO_SRC" ]]; then
   install -Dm644 "$BOOT_VIDEO_SRC" "$BOOT_VIDEO_DST"
   printf '>>> Boot video copied in: %s\n' "$BOOT_VIDEO_SRC"
 elif [[ -s "$BOOT_VIDEO_DST" ]]; then
   printf '>>> Boot video from profile: %s\n' "$BOOT_VIDEO_DST"
 else
-  printf '>>> Note: boot video missing (%s) - boot splash stays unchanged.\n' "$BOOT_VIDEO_SRC"
+  printf '>>> Note: boot video missing (%s) - boot splash stays unchanged.\n' "$BOOT_VIDEO_DST"
 fi
 
 # Put the complete offline repository into the live filesystem: contains

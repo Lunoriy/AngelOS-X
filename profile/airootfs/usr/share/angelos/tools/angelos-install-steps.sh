@@ -267,6 +267,7 @@ verify_copied_assets() {
     /usr/local/bin/angelos-install
     /usr/local/bin/angel-files
     /usr/local/bin/angel-boot-video
+    /usr/share/angelos/boot/angelos-orbital-loop.mp4
     /usr/share/angelos/tools/angelos-install-core
     /usr/share/angelos/tools/angelos-install-steps.sh
     /usr/share/angelos/tools/angelos-install-helpers.sh

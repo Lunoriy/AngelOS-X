@@ -701,6 +701,25 @@ test_installer_hardening() {
   fi
 }
 
+test_boot_video_asset() {
+  local asset="$SHARE/boot/angelos-orbital-loop.mp4" size digest
+  if [[ ! -s $asset ]]; then
+    bad "boot video asset" "missing: ${asset#"$ROOT"/}"
+    return
+  fi
+  size=$(wc -c < "$asset" | tr -d ' ')
+  check_eq "boot video asset size" "227479" "$size"
+  digest=$(sha256sum "$asset" | awk '{print $1}')
+  check_eq "boot video asset SHA-256" \
+    "46791b26913455009aab7c09aaf152b6f01f5de496c00c5f195a27473fd02de0" "$digest"
+  if find "$ROOT/profile/airootfs/Wings/Orbital" -maxdepth 1 -type f -name '*.mp4' 2>/dev/null | grep -q .; then
+    bad "boot video duplicate" "Wings/Orbital still contains an mp4 upload"
+  else
+    ok "boot video has no duplicate upload"
+  fi
+}
+
+test_boot_video_asset
 test_file_modes
 test_angel_frontend
 test_installer_frontend

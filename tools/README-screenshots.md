@@ -57,7 +57,7 @@ A scene that does not start is reported as FAIL, not replaced by a fake.
 The AngelOS VLC controller scene plays a real clip when one is found in the
 live profile (`/usr/share/angelos/**`, `/home/angel/Videos`,
 `/home/angel/Music`; for example `backgrounds/angelos-auriel.mp4` or
-`boot/angelos-boot.mp4`). If no clip exists, it starts `angel vlc` with an
+`boot/angelos-orbital-loop.mp4`). If no clip exists, it starts `angel vlc` with an
 empty playlist and says so in the report.
 
 The installer screen is captured without installing: the second boot only

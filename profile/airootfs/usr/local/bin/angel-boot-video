@@ -2,8 +2,8 @@
 # shellcheck shell=bash
 # ============================================================================
 #  angel-boot-video – AngelBoot boot video and boot display path selector
-#  The clip is the Orbital boot animation (H.264 yuv420p) vendored at
-#  /usr/share/angelos/boot/angelos-boot.mp4.
+#  The clip is the Orbital loop (H.264 yuv420p) vendored at
+#  /usr/share/angelos/boot/angelos-orbital-loop.mp4.
 #
 #  Single decision point for the boot display:
 #    * "video"  when BOOT_VIDEO=on, the asset exists, mpv is available and a
@@ -67,7 +67,7 @@ boot_mode_skips_video() {
 }
 
 enabled=$(get_conf BOOT_VIDEO on)
-asset=$(get_conf BOOT_VIDEO_FILE /usr/share/angelos/boot/angelos-boot.mp4)
+asset=$(get_conf BOOT_VIDEO_FILE /usr/share/angelos/boot/angelos-orbital-loop.mp4)
 fallback=$(get_conf BOOT_VIDEO_FALLBACK on)
 timeout=$(get_conf BOOT_VIDEO_TIMEOUT 20)
 audio=$(get_conf BOOT_VIDEO_AUDIO off)
