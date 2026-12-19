@@ -3,11 +3,20 @@
 
 import os
 import sys
+from pathlib import Path
 
 APP_DIR = os.environ.get("ANGELOS_APP_DIR", "/usr/share/angelos")
+if not (Path(APP_DIR) / "angelvlc" / "__main__.py").is_file():
+    repo = Path(__file__).resolve().parents[2] / "share/angelos"
+    if (repo / "angelvlc" / "__main__.py").is_file():
+        APP_DIR = str(repo)
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
-from angelvlc.__main__ import main  # noqa: E402
+try:
+    from angelvlc.__main__ import main  # noqa: E402
+except ImportError as exc:
+    print(f"angel-vlc: angelvlc package not found in {APP_DIR}: {exc}", file=sys.stderr)
+    raise SystemExit(1)
 
 raise SystemExit(main())
