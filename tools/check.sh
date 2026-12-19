@@ -107,7 +107,20 @@ fi
 section "Python"
 if command -v python3 >/dev/null 2>&1; then
   for file in tools/make-branding.py tools/make-media.py tools/splash-import.py \
-    profile/airootfs/usr/local/bin/angellog; do
+    profile/airootfs/usr/local/bin/angellog \
+    profile/airootfs/usr/local/bin/angel-ls \
+    profile/airootfs/usr/local/bin/angel-tree \
+    profile/airootfs/usr/local/bin/angel-wingline \
+    profile/airootfs/usr/share/angelos/shell/angel_colors.py \
+    profile/airootfs/usr/share/angelos/shell/wingline.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_base.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_model.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_view.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_track.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_bar.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_io.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_writer.py \
+    profile/airootfs/usr/share/angelos/shell/wingline_cli.py; do
     if python3 -m py_compile "$file" 2>/dev/null; then
       pass "py_compile ${file#"$ROOT"/}"
     else
@@ -438,7 +451,7 @@ if [[ -s profile/airootfs/usr/share/angelos/sounds/start.oga ]] &&
   [[ $(head -c 4 profile/airootfs/usr/share/angelos/sounds/start.oga) == "OggS" ]]; then
   pass "Startsound vorhanden"
 else
-  fail "Startsound fehlt oder ist kein Ogg"
+  fail "Startsound fehlt oder kein Ogg"
 fi
 
 # --- Preset und Terminal-Apps ---------------------------------------------
@@ -642,6 +655,98 @@ if grep -q 'PRESET_ICONS=1' profile/airootfs/etc/skel/.config/angelos/settings.c
   pass "Benutzer-Preset standardmäßig aktiv"
 else
   fail "Benutzer-Preset nicht aktiv"
+fi
+
+# --- Shell-Look, Wingline und Farbmodi ------------------------------------
+for bin in angel-ls angel-tree angel-wingline; do
+  if [[ -f profile/airootfs/usr/local/bin/$bin ]] && grep -q "$bin" profile/profiledef.sh &&
+    grep -q "$bin" profile/airootfs/usr/local/bin/angelos-install; then
+    pass "$bin ist eingebunden"
+  else
+    fail "$bin fehlt oder ist nicht eingebunden"
+  fi
+done
+
+if grep -q 'COLOR_MODE=color' profile/airootfs/etc/angelos/terminal.conf &&
+  grep -q 'COLOR_MODE=color' profile/airootfs/etc/skel/.config/angelos/settings.conf &&
+  grep -q 'cmd_color' profile/airootfs/usr/local/bin/angel &&
+  grep -q 'cmd_color set' profile/airootfs/usr/local/bin/angel; then
+  pass "Farbmodi (Color/Mono) in Config und angel-CLI"
+else
+  fail "Farbmodi nicht durchgehend eingebunden"
+fi
+
+if grep -q 'ANGEL_THEMES' profile/airootfs/usr/share/angelos/shell/themes.zsh &&
+  grep -q 'black-grayscale-white' profile/airootfs/usr/share/angelos/shell/themes.zsh &&
+  grep -q 'Dawn' profile/airootfs/usr/share/angelos/shell/themes.zsh &&
+  grep -q 'THEMES = {"color": DAWN, "mono": MONO}' profile/airootfs/usr/share/angelos/shell/angel_colors.py; then
+  pass "Theme-Objekt mit Dawn und Black-Grayscale-White"
+else
+  fail "Theme-Objekt unvollständig"
+fi
+
+if grep -q 'via' profile/airootfs/usr/share/angelos/shell/prompt.zsh &&
+  grep -q 'no write' profile/airootfs/usr/share/angelos/shell/prompt.zsh &&
+  grep -q '╭─' profile/airootfs/usr/share/angelos/shell/prompt.zsh &&
+  grep -q '_angelos_dir_writable' profile/airootfs/usr/share/angelos/shell/prompt.zsh &&
+  ! grep -q 'writable_as' profile/airootfs/usr/share/angelos/shell/prompt.zsh; then
+  pass "Prompt-Format und Verzeichnis-Schreibprüfung"
+else
+  fail "Prompt weicht von der Spezifikation ab"
+fi
+
+if grep -q 'listing' profile/airootfs/etc/zsh/zshrc &&
+  grep -q 'angel-ls' profile/airootfs/usr/share/angelos/shell/listing.zsh &&
+  grep -q 'angel-tree' profile/airootfs/usr/share/angelos/shell/listing.zsh; then
+  pass "ls/tree über die Terminal-Suite eingebunden"
+else
+  fail "ls/tree-Anbindung fehlt"
+fi
+
+for dir in boot/recovery system/bin system/share config/init config/trust \
+  apps libx/linux local/bin local/share srv/media srv/web share \
+  Wings/Orbital Wings/Mai data/services data/updates logs cache volumes; do
+  if [[ -d profile/airootfs/$dir ]]; then
+    pass "Layout-Verzeichnis /$dir"
+  else
+    fail "Layout-Verzeichnis fehlt: /$dir"
+  fi
+done
+
+for dir in Desktop Documents Downloads Music Pictures Videos .config .data .cache; do
+  if [[ -d profile/airootfs/etc/skel/$dir ]]; then
+    pass "Skel-Home /$dir"
+  else
+    fail "Skel-Home fehlt: $dir"
+  fi
+done
+
+if grep -q 'create_layout' profile/airootfs/usr/local/bin/angelos-install &&
+  grep -q '/Wings/Orbital' profile/airootfs/usr/local/bin/angelos-install; then
+  pass "Installer legt das Verzeichnislayout an"
+else
+  fail "Installer-Layout fehlt"
+fi
+
+if grep -q 'angel-wingline run' profile/airootfs/usr/local/bin/angel &&
+  grep -q 'FINISH_FLASH' profile/airootfs/usr/share/angelos/shell/wingline_base.py &&
+  grep -q 'STALL_ETA' profile/airootfs/usr/share/angelos/shell/wingline_base.py; then
+  pass "Wingline für Downloads/Updates eingebunden"
+else
+  fail "Wingline-Anbindung fehlt"
+fi
+
+if command -v python3 >/dev/null 2>&1; then
+  if PYTHONPATH="$ROOT/profile/airootfs/usr/share/angelos/shell" \
+    python3 profile/airootfs/usr/share/angelos/shell/tests/test_shell.py >/tmp/angel-shell-tests.log 2>&1; then
+    pass "Shell-Tests (ls/tree/Wingline/Farbmodi)"
+  else
+    fail "Shell-Tests (ls/tree/Wingline/Farbmodi)"
+    sed -n '1,12p' /tmp/angel-shell-tests.log | sed 's/^/      /'
+  fi
+  rm -f /tmp/angel-shell-tests.log
+else
+  skip "Shell-Tests" "python3 fehlt"
 fi
 
 # ---------------------------------------------------------------------------

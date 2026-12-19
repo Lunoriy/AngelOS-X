@@ -51,7 +51,7 @@ _angel_theme_read
 export ANGEL_THEME_NAME=${ANGEL_CFG[THEME]:-preset}
 
 # --- Module ----------------------------------------------------------------
-for _angel_module in themes profiles icons prompt plugins aliases history keys guard banner; do
+for _angel_module in themes profiles icons prompt plugins aliases history keys guard banner listing; do
   [[ -r /usr/share/angelos/shell/${_angel_module}.zsh ]] && \
     source /usr/share/angelos/shell/${_angel_module}.zsh
 done

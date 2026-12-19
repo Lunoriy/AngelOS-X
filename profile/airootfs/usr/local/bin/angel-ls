@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""angel-ls – AngelOS file listing (ls replacement).
+
+Implements the AngelOS listing contract: long columns mode/owner/group/size/
+modified/name, numeric IDs when no name exists, "-" for directory size,
+slash suffixes for directories in interactive mode, raw names when piped,
+combined flags, "--", and recursive sections without following dir symlinks.
+Uses the current session's real POSIX permissions (AngelFS owner/group/mode).
+"""
+
+from __future__ import annotations
+
+import grp
+import os
+import pwd
+import stat
+import sys
+import time
+
+try:
+    from angel_colors import Style, supports_unicode
+except ImportError:  # pragma: no cover - deployment fallback
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                    "..", "..", "share", "angelos", "shell"))
+    from angel_colors import Style, supports_unicode
+
+USAGE = """Usage: ls [OPTION]... [FILE]...
+List directory contents (AngelOS).
+
+  -a            include hidden entries (with . and ..)
+  -A            include hidden entries (without . and ..)
+  -l            long format: mode owner group size modified name
+  -1            one entry per line
+  -h            human-readable sizes (where sizes are shown)
+  -d            list the directory itself, not its contents
+  -F            append type characters (/ * @ | =)
+  -t            sort by modification time, newest first
+  -S            sort by size, largest first
+  -r            reverse sort order
+  -R            recurse into subdirectories (dir symlinks are not followed)
+  --            end of options
+"""
+
+
+def human_size(n: int) -> str:
+    if n < 1024:
+        return str(n)
+    units = ["K", "M", "G", "T", "P"]
+    v = float(n)
+    for u in units:
+        v /= 1024.0
+        if v < 1024.0 or u == units[-1]:
+            return f"{v:.1f}{u}"
+    return str(n)
+
+
+def owner_name(st: os.stat_result) -> str:
+    try:
+        return pwd.getpwuid(st.st_uid).pw_name
+    except (KeyError, OverflowError):
+        return str(st.st_uid)
+
+
+def group_name(st: os.stat_result) -> str:
+    try:
+        return grp.getgrgid(st.st_gid).gr_name
+    except (KeyError, OverflowError):
+        return str(st.st_gid)
+
+
+def type_char(st: os.stat_result, full: bool) -> str:
+    m = st.st_mode
+    if stat.S_ISDIR(m):
+        return "/"
+    if not full:
+        return ""
+    if stat.S_ISLNK(m):
+        return "@"
+    if stat.S_ISFIFO(m):
+        return "|"
+    if stat.S_ISSOCK(m):
+        return "="
+    if m & 0o111:
+        return "*"
+    return ""
+
+
+def entry_style(st: os.stat_result, name: str, style: Style, interactive: bool) -> tuple[str, bool]:
+    """Return (role, bold) for colored terminals. Mono stays grayscale."""
+    m = st.st_mode
+    if stat.S_ISDIR(m):
+        return "sky", True
+    if stat.S_ISLNK(m):
+        return "halo", False
+    if m & 0o111:
+        return "ok", True
+    if name.startswith(".") and name not in (".", ".."):
+        return "dim", False
+    if stat.S_ISFIFO(m) or stat.S_ISSOCK(m) or stat.S_ISBLK(m) or stat.S_ISCHR(m):
+        return "warn", False
+    return "fg", False
+
+
+def modified_str(st: os.stat_result) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))
+
+
+class Entry:
+    __slots__ = ("name", "path", "st", "is_link", "link_to_dir")
+
+    def __init__(self, name: str, path: str, st: os.stat_result, is_link: bool = False):
+        self.name = name
+        self.path = path
+        self.st = st
+        self.is_link = is_link
+        self.link_to_dir = False
+
+
+def collect(dir_path: str, show_hidden: bool, include_dots: bool, follow_symlink: bool = False) -> list[Entry]:
+    entries: list[Entry] = []
+    if include_dots:
+        for name in (".", ".."):
+            p = os.path.join(dir_path, name)
+            try:
+                entries.append(Entry(name, p, os.lstat(p)))
+            except OSError:
+                pass
+    with os.scandir(dir_path) as it:
+        for dent in it:
+            if dent.name.startswith(".") and not show_hidden:
+                continue
+            try:
+                if follow_symlink:
+                    st = dent.stat()
+                else:
+                    st = dent.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            e = Entry(dent.name, dent.path, st, dent.is_symlink())
+            if e.is_link:
+                try:
+                    e.link_to_dir = stat.S_ISDIR(dent.stat().st_mode)
+                except OSError:
+                    e.link_to_dir = False
+            entries.append(e)
+    return entries
+
+
+def sort_entries(entries: list[Entry], key: str, reverse: bool, dirs_first: bool) -> list[Entry]:
+    def is_dir(e: Entry) -> bool:
+        return stat.S_ISDIR(e.st.st_mode) or e.link_to_dir
+
+    def base_key(e: Entry):
+        if key == "time":
+            return (-e.st.st_mtime, e.name)
+        if key == "size":
+            return (-(0 if stat.S_ISDIR(e.st.st_mode) else e.st.st_size), e.name)
+        return (e.name,)
+
+    if dirs_first:
+        dirs = [e for e in entries if is_dir(e)]
+        files = [e for e in entries if not is_dir(e)]
+        dirs.sort(key=base_key)
+        files.sort(key=base_key)
+        out = dirs + files
+    else:
+        out = sorted(entries, key=base_key)
+    if reverse:
+        out.reverse()
+    return out
+
+
+def long_lines(entries: list[Entry], opts, style: Style, interactive: bool, suffixes: bool) -> list[str]:
+    rows = []
+    for e in entries:
+        st = e.st
+        mode = stat.filemode(st.st_mode)
+        size = "-" if stat.S_ISDIR(st.st_mode) else (human_size(st.st_size) if opts["human"] else str(st.st_size))
+        suffix = type_char(st, full=suffixes) if suffixes else ""
+        rows.append((mode, owner_name(st), group_name(st), size, modified_str(st), e.name + suffix, e))
+    w_mode = max(len(r[0]) for r in rows)
+    w_owner = max(len(r[1]) for r in rows)
+    w_group = max(len(r[2]) for r in rows)
+    w_size = max(len(r[3]) for r in rows)
+    out = []
+    for mode, owner, group, size, mtime, name, e in rows:
+        role, bold = entry_style(e.st, e.name, style, interactive)
+        painted = style.paint(role, name, bold) if interactive else name
+        line = (f"{mode:<{w_mode}} {owner:<{w_owner}} {group:<{w_group}} "
+                f"{size:>{w_size}} {mtime} {painted}")
+        out.append(line)
+    return out
+
+
+def format_columns(names: list[str], width: int) -> list[str]:
+    if not names:
+        return []
+    col_w = max(len(n) for n in names) + 2
+    cols = max(1, width // col_w)
+    if cols == 1:
+        return names
+    rows = (len(names) + cols - 1) // cols
+    lines = []
+    for r in range(rows):
+        parts = []
+        for c in range(cols):
+            idx = c * rows + r
+            if idx >= len(names):
+                continue
+            item = names[idx]
+            if c < cols - 1 and idx + rows < len(names):
+                # Visible length without ANSI escapes.
+                import re
+                visible = len(re.sub(r"\x1b\[[0-9;]*m", "", item))
+                parts.append(item + " " * max(1, col_w - visible))
+            else:
+                parts.append(item)
+        lines.append("".join(parts).rstrip())
+    return lines
+
+
+def parse_args(argv: list[str]):
+    opts = {"all": False, "almost": False, "long": False, "one": False,
+            "human": False, "dir": False, "classify": False, "time": False,
+            "size": False, "reverse": False, "recursive": False}
+    mapping = {"a": "all", "A": "almost", "l": "long", "1": "one", "h": "human",
+               "d": "dir", "F": "classify", "t": "time", "S": "size",
+               "r": "reverse", "R": "recursive"}
+    operands: list[str] = []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            operands.extend(argv[i + 1:])
+            break
+        if arg == "--help":
+            print(USAGE, end="")
+            raise SystemExit(0)
+        if arg.startswith("--"):
+            sys.stderr.write(f"ls: unrecognized option '{arg}'\nTry 'ls --help' for more information.\n")
+            raise SystemExit(2)
+        if arg.startswith("-") and arg != "-":
+            for ch in arg[1:]:
+                if ch not in mapping:
+                    sys.stderr.write(f"ls: invalid option -- '{ch}'\nTry 'ls --help' for more information.\n")
+                    raise SystemExit(2)
+                opts[mapping[ch]] = True
+        else:
+            operands.append(arg)
+        i += 1
+    if opts["all"]:
+        opts["almost"] = False
+    return opts, operands
+
+
+def render_dir(path: str, display: str, opts, style: Style, interactive: bool,
+               header: bool, out, recurse_queue: list[tuple[str, str]], suffixes: bool) -> bool:
+    show_hidden = opts["all"] or opts["almost"]
+    try:
+        entries = collect(path, show_hidden, opts["all"])
+    except OSError as exc:
+        msg = exc.strerror or str(exc)
+        sys.stderr.write(f"ls: cannot open directory '{display}': {msg}\n")
+        return False
+    key = "time" if opts["time"] else "size" if opts["size"] else "name"
+    entries = sort_entries(entries, key, opts["reverse"], dirs_first=interactive)
+    if opts["long"]:
+        lines = long_lines(entries, opts, style, interactive, suffixes)
+    elif opts["one"] or not interactive:
+        lines = []
+        for e in entries:
+            suffix = type_char(e.st, full=False) if interactive and (suffixes or stat.S_ISDIR(e.st.st_mode)) else ""
+            name = e.name + suffix
+            if interactive:
+                role, bold = entry_style(e.st, e.name, style, interactive)
+                name = style.paint(role, name, bold)
+            lines.append(name)
+    else:
+        cols = []
+        for e in entries:
+            suffix = ""
+            if stat.S_ISDIR(e.st.st_mode) or (suffixes and e.link_to_dir):
+                suffix = "/"
+            elif suffixes:
+                suffix = type_char(e.st, full=True)
+            name = e.name + suffix
+            role, bold = entry_style(e.st, e.name, style, interactive)
+            cols.append(style.paint(role, name, bold))
+        try:
+            width = os.get_terminal_size(sys.stdout.fileno()).columns
+        except OSError:
+            width = 80
+        lines = format_columns(cols, width)
+    if header:
+        out.write(f"{display}:\n")
+    for line in lines:
+        out.write(line + "\n")
+    if opts["recursive"]:
+        for e in entries:
+            if e.name in (".", ".."):
+                continue
+            if stat.S_ISDIR(e.st.st_mode) and not stat.S_ISLNK(e.st.st_mode):
+                recurse_queue.append((e.path, os.path.join(display, e.name) if display != "." else e.name))
+    return True
+
+
+def main(argv: list[str]) -> int:
+    opts, operands = parse_args(argv)
+    interactive = sys.stdout.isatty()
+    style = Style.create(tty=interactive and sys.stderr.isatty())
+    unicode_ok = supports_unicode(stream=sys.stdout)
+    suffixes = opts["classify"] or (opts["long"] and interactive)
+    out = sys.stdout
+
+    if not operands:
+        operands = ["."]
+
+    files: list[tuple[str, str]] = []
+    dirs: list[tuple[str, str]] = []
+    status = 0
+    for op in operands:
+        try:
+            st = os.lstat(op)
+        except OSError as exc:
+            sys.stderr.write(f"ls: cannot access '{op}': {exc.strerror or exc}\n")
+            status = 1
+            continue
+        if opts["dir"] or not stat.S_ISDIR(st.st_mode):
+            files.append((op, op))
+        else:
+            dirs.append((op, op))
+
+    # Files listed first (with operands), then directories.
+    if files:
+        entries = []
+        for path, display in files:
+            try:
+                entries.append(Entry(display, path, os.lstat(path), os.path.islink(path)))
+            except OSError:
+                status = 1
+        key = "time" if opts["time"] else "size" if opts["size"] else "name"
+        entries = sort_entries(entries, key, opts["reverse"], dirs_first=False)
+        if opts["long"]:
+            for line in long_lines(entries, opts, style, interactive, suffixes):
+                out.write(line + "\n")
+        else:
+            for e in entries:
+                suffix = type_char(e.st, full=interactive and suffixes) if interactive else ""
+                name = e.name + suffix
+                if interactive:
+                    role, bold = entry_style(e.st, e.name, style, interactive)
+                    name = style.paint(role, name, bold)
+                out.write(name + "\n")
+
+    multiple = len(dirs) > 1 or bool(files)
+    queue = list(dirs)
+    first = True
+    while queue:
+        path, display = queue.pop(0)
+        if multiple or opts["recursive"]:
+            if not first:
+                out.write("\n")
+            header = True
+        else:
+            header = False
+        first = False
+        if not render_dir(path, display, opts, style, interactive, header, out, queue, suffixes):
+            status = 1
+    return status
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        sys.exit(0)
+    except KeyboardInterrupt:
+        sys.exit(130)
