@@ -9,14 +9,16 @@
 set -Eeuo pipefail
 
 readonly VERSION="1.0"
-readonly LOG="/var/log/angelos-install.log"
-readonly TARGET="/mnt"
-readonly PACKAGE_LIST="/usr/share/angelos/install/packages"
-readonly EXTRA_CATALOG="/usr/share/angelos/install/extra-packages.tsv"
-readonly EXTRA_PICKER="/usr/local/bin/angelos-extra-packages"
-readonly MKINITCPIO_TEMPLATE="/usr/share/angelos/install/mkinitcpio.conf"
-readonly PACMAN_TEMPLATE="/usr/share/angelos/install/pacman.conf"
-readonly PACMAN_LIVE="/usr/share/angelos/install/pacman-live.conf"
+# Live paths. The environment overrides exist for offline tests only; on the
+# live system the defaults apply.
+LOG="${ANGELOS_INSTALL_LOG:-/var/log/angelos-install.log}"
+TARGET="${ANGELOS_INSTALL_TARGET:-/mnt}"
+PACKAGE_LIST="${ANGELOS_INSTALL_PACKAGE_LIST:-/usr/share/angelos/install/packages}"
+EXTRA_CATALOG="${ANGELOS_INSTALL_EXTRA_CATALOG:-/usr/share/angelos/install/extra-packages.tsv}"
+EXTRA_PICKER="/usr/local/bin/angelos-extra-packages"
+MKINITCPIO_TEMPLATE="${ANGELOS_INSTALL_MKINITCPIO_TEMPLATE:-/usr/share/angelos/install/mkinitcpio.conf}"
+PACMAN_TEMPLATE="${ANGELOS_INSTALL_PACMAN_TEMPLATE:-/usr/share/angelos/install/pacman.conf}"
+PACMAN_LIVE="${ANGELOS_INSTALL_PACMAN_LIVE:-/usr/share/angelos/install/pacman-live.conf}"
 readonly LUKS_NAME="cryptangel"
 readonly -a DESIGN_PATHS=(
   /etc/skel/.config/hypr/hyprland.lua
@@ -25,6 +27,10 @@ readonly -a DESIGN_PATHS=(
   /usr/share/angelos/themes/preset/theme.conf
   /usr/share/angelos/splash/dark-angel/banner.rgba
 )
+
+# Exit codes: 1 generic error, 2 usage/configuration, 3 prerequisite check,
+# 4 target disk rejected, 5 installation step failed.
+readonly E_USAGE=2 E_ENV=3 E_DISK=4 E_STEP=5
 
 DISK=""
 HOSTNAME="angelos"
@@ -55,6 +61,12 @@ LUKS_UUID=""
 USER_PASS=""
 ROOT_PASS=""
 
+# Cleanup state: lets an error or signal unmount the target again.
+TARGET_MOUNTED=0
+ESP_MOUNTED=0
+LUKS_OPENED=0
+CLEANUP_DONE=0
+
 if [[ -t 1 ]]; then
   C_ACCENT=$'\e[38;5;255m'
   C_OK=$'\e[38;5;255m'
@@ -75,7 +87,53 @@ log() {
 say() { printf '%s\n' "$*"; }
 step() { printf '\n%s==>%s %s\n' "$C_ACCENT" "$C_RESET" "$*"; log "==> $*"; }
 warn() { printf '%s!%s %s\n' "$C_WARN" "$C_RESET" "$*" >&2; log "WARN: $*"; }
-die() { printf '%s✗%s %s\n' "$C_ERR" "$C_RESET" "$*" >&2; log "ERROR: $*"; exit 1; }
+
+cleanup_target() {
+  # Best effort: unmount the target again after a failed or interrupted run.
+  (( DRY_RUN )) && return 0
+  (( CLEANUP_DONE )) && return 0
+  CLEANUP_DONE=1
+  set +e
+  if (( ESP_MOUNTED )); then
+    umount "$TARGET/boot" 2>/dev/null || true
+    ESP_MOUNTED=0
+  fi
+  if (( TARGET_MOUNTED )); then
+    umount -R "$TARGET" 2>/dev/null || true
+    TARGET_MOUNTED=0
+  fi
+  if (( LUKS_OPENED )); then
+    cryptsetup close "$LUKS_NAME" 2>/dev/null || true
+    LUKS_OPENED=0
+  fi
+}
+
+_die() {
+  local code=$1
+  shift
+  printf '%s✗%s %s\n' "$C_ERR" "$C_RESET" "$*" >&2
+  log "ERROR: $*"
+  cleanup_target
+  exit "$code"
+}
+die() { _die "${DIE_CODE:-1}" "$@"; }
+die_usage() { _die "$E_USAGE" "$@"; }
+die_env() { _die "$E_ENV" "$@"; }
+die_disk() { _die "$E_DISK" "$@"; }
+die_step() { _die "$E_STEP" "$@"; }
+
+on_error() {
+  # Last safety net: report the failed command and exit status instead of a
+  # silent `set -e` abort, and release the target mounts.
+  local rc=$? line=${1:-?} cmd=${2:-?}
+  trap - ERR
+  printf '%s✗%s Unexpected failure at line %s (exit %s): %s\n' \
+    "$C_ERR" "$C_RESET" "$line" "$rc" "$cmd" >&2
+  log "ERROR: unexpected failure at line $line (exit $rc): $cmd"
+  cleanup_target
+  exit "$rc"
+}
+trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 
 run() {
   log "+ $*"
@@ -86,78 +144,23 @@ run() {
   "$@"
 }
 
-show_banner() {
-  (( INTERACTIVE )) || return 0
-  local codename=${ANGELOS_CODENAME:-Auriel}
-  printf '\n'
-  printf '%s  ✦  AngelOS!%s  %s · %s\n' "$C_ACCENT" "$C_RESET" "$VERSION" "$codename"
-  printf '%s     Terminal installation · UEFI · GPT · systemd-boot%s\n' "$C_DIM" "$C_RESET"
-  printf '%s     ─────────────────────────────────────────────%s\n\n' "$C_DIM" "$C_RESET"
-}
-
-usage() {
-  cat <<'EOF'
-angelos-install – install AngelOS! to a disk
-
-  angelos-install [options]
-
-  --disk <device>       Target device, e.g. /dev/nvme0n1 (will be fully erased)
-  --hostname <name>     Hostname (default: angelos)
-  --user <name>         User account (asked interactively otherwise)
-  --filesystem <fs>     ext4 (default) or btrfs
-  --encrypt             Encrypt the root partition with LUKS2
-  --timezone <zone>     Time zone (default: Europe/Berlin)
-  --locale <locale>     Locale (default: de_DE.UTF-8)
-  --keymap <map>        Console keyboard layout (default: de)
-  --extras <list>       Extra packages, e.g. 'yazi,cava' or 'firefox,vencord'
-                        (comma/space separated; vencord adds discord automatically)
-  --no-extras           Do not ask for extra packages
-  --bootloader <name>   Bootloader to install (only: systemd-boot)
-  --unattended          Never prompt. Require target disk and passwords from
-                        --config or ANGELOS_INSTALL_* environment variables
-  --config <file>       Read KEY=VALUE settings from a file (CLI wins)
-  --yes                 Confirm erasing, skip user/package prompts
-  --dry-run             Only show what would be done
-  --help                This help
-
-Unattended configuration keys: DISK, HOSTNAME, USER (or USERNAME), FILESYSTEM,
-ENCRYPT, TIMEZONE, LOCALE, KEYMAP, EXTRAS, NO_EXTRAS, PASSWORD,
-ROOT_PASSWORD, BOOTLOADER, UNATTENDED. Environment variables use the same
-names with the ANGELOS_INSTALL_ prefix (for example ANGELOS_INSTALL_DISK).
-Passwords are written only to the target system and never logged.
-
-Without --extras and without --yes, the installer opens a checklist
-for optional packages in the terminal (yazi, cava, firefox, discord, vencord, …).
-btop, fastfetch, eza and fzf are always part of the base installation. Firefox,
-Discord, Telegram and Thunderbird get transparent windows in the preset.
-Vencord is patched after the first Discord start with `angel vencord`,
-because it is not an official Arch package. NVIDIA Open (`nvidia-open-dkms`)
-automatically pulls in the matching kernel headers (`linux-angel-headers`).
-
-The device is repartitioned with GPT: 1 GiB ESP (FAT32) and the rest as
-root. The installer sets up systemd-boot, the AngelOS! Kernel 1.0 (Fable),
-NetworkManager, AngelShell and the password policy. All packages are already on the
-ISO; the installation needs neither an existing system nor a network.
-EOF
-}
-
 bool_value() {
   case ${1:-} in
     1|yes|true|on) return 0 ;;
     0|no|false|off) return 1 ;;
-    *) die "Invalid boolean value: $1 (use 1/0, yes/no, true/false or on/off)." ;;
+    *) die_usage "Invalid boolean value: $1 (use 1/0, yes/no, true/false or on/off)." ;;
   esac
 }
 
 load_config_file() {
   local file=$1 line key value lineno=0
-  [[ -r $file ]] || die "Configuration file is not readable: $file"
+  [[ -r $file ]] || die_usage "Configuration file is not readable: $file"
   while IFS= read -r line || [[ -n $line ]]; do
     lineno=$((lineno + 1))
     line=${line%$'\r'}
     [[ $line =~ ^[[:space:]]*($|#) ]] && continue
     if [[ ! $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ ]]; then
-      die "Invalid line $lineno in $file (expected KEY=VALUE)."
+      die_usage "Invalid line $lineno in $file (expected KEY=VALUE)."
     fi
     key=${BASH_REMATCH[1]}
     value=${BASH_REMATCH[2]}
@@ -202,7 +205,7 @@ load_config_file() {
       UNATTENDED)
         bool_value "$value" && UNATTENDED=1 || UNATTENDED=0
         ;;
-      *) die "Unknown key '$key' in $file (line $lineno)." ;;
+      *) die_usage "Unknown key '$key' in $file (line $lineno)." ;;
     esac
   done <"$file"
 }
@@ -253,40 +256,40 @@ parse_args() {
   while (( $# > 0 )); do
     case $1 in
       --disk)
-        [[ $# -ge 2 ]] || die "--disk requires a device path."
+        [[ $# -ge 2 ]] || die_usage "--disk requires a device path."
         DISK=$2; shift 2
         ;;
       --hostname)
-        [[ $# -ge 2 ]] || die "--hostname requires a name."
+        [[ $# -ge 2 ]] || die_usage "--hostname requires a name."
         HOSTNAME=$2; shift 2
         ;;
       --user)
-        [[ $# -ge 2 ]] || die "--user requires a user name."
+        [[ $# -ge 2 ]] || die_usage "--user requires a user name."
         USERNAME=$2; USER_SET=1; shift 2
         ;;
       --filesystem)
-        [[ $# -ge 2 ]] || die "--filesystem requires a value."
+        [[ $# -ge 2 ]] || die_usage "--filesystem requires a value."
         FILESYSTEM=$2; shift 2
         ;;
       --encrypt) ENCRYPT=1; shift ;;
       --timezone)
-        [[ $# -ge 2 ]] || die "--timezone requires a value."
+        [[ $# -ge 2 ]] || die_usage "--timezone requires a value."
         TIMEZONE=$2; shift 2
         ;;
       --locale)
-        [[ $# -ge 2 ]] || die "--locale requires a value."
+        [[ $# -ge 2 ]] || die_usage "--locale requires a value."
         LOCALE=$2; shift 2
         ;;
       --keymap)
-        [[ $# -ge 2 ]] || die "--keymap requires a value."
+        [[ $# -ge 2 ]] || die_usage "--keymap requires a value."
         KEYMAP=$2; shift 2
         ;;
       --bootloader)
-        [[ $# -ge 2 ]] || die "--bootloader requires a value."
+        [[ $# -ge 2 ]] || die_usage "--bootloader requires a value."
         BOOTLOADER=$2; shift 2
         ;;
       --extras)
-        [[ $# -ge 2 ]] || die "--extras requires a package list (see --help)."
+        [[ $# -ge 2 ]] || die_usage "--extras requires a package list (see --help)."
         EXTRAS_RAW+=" ${2}"
         EXTRAS_MODE="explicit"
         shift 2
@@ -294,14 +297,14 @@ parse_args() {
       --no-extras) EXTRAS_MODE="off"; EXTRAS_RAW=""; EXTRA_PACKAGES=(); shift ;;
       --unattended) UNATTENDED=1; ASSUME_YES=1; shift ;;
       --config)
-        [[ $# -ge 2 ]] || die "--config requires a file path."
+        [[ $# -ge 2 ]] || die_usage "--config requires a file path."
         CONFIG_FILE=$2; shift 2
         ;;
       --config=*) CONFIG_FILE=${1#--config=}; shift ;;
       --yes) ASSUME_YES=1; shift ;;
       --dry-run) DRY_RUN=1; shift ;;
       --help|-h) usage; exit 0 ;;
-      *) die "Unknown option: $1 (see --help)" ;;
+      *) die_usage "Unknown option: $1 (see --help)" ;;
     esac
   done
 }
@@ -322,332 +325,28 @@ prepare_configuration() {
 validate_unattended() {
   (( UNATTENDED )) || return 0
   [[ -n $DISK ]] ||
-    die "Unattended install requires a target disk (--disk, config DISK or ANGELOS_INSTALL_DISK)."
+    die_usage "Unattended install requires a target disk (--disk, config DISK or ANGELOS_INSTALL_DISK)."
+  [[ $DISK == /dev/* ]] ||
+    die_usage "Target disk must be a device path under /dev (got '$DISK')."
   [[ -n $USER_PASS ]] ||
-    die "Unattended install requires a user password (config PASSWORD or ANGELOS_INSTALL_PASSWORD)."
+    die_usage "Unattended install requires a user password (config PASSWORD or ANGELOS_INSTALL_PASSWORD)."
   [[ -n $ROOT_PASS ]] ||
-    die "Unattended install requires a root password (config ROOT_PASSWORD or ANGELOS_INSTALL_ROOT_PASSWORD)."
+    die_usage "Unattended install requires a root password (config ROOT_PASSWORD or ANGELOS_INSTALL_ROOT_PASSWORD)."
   (( ENCRYPT == 0 )) ||
-    die "Unattended install does not support LUKS encryption (--encrypt needs an interactive passphrase)."
+    die_usage "Unattended install does not support LUKS encryption (--encrypt needs an interactive passphrase)."
 }
 
 validate_password_policy() {
   local user=$1 password=$2 label=$3
   printf '%s\n' "$password" | "$ANGEL_PASSWD_BIN" --check --user "$user" ||
-    die "${label} password does not meet the AngelOS! password policy."
+    die_usage "${label} password does not meet the AngelOS! password policy."
 }
 
 require_root() {
-  (( EUID == 0 )) || die "The installer requires root rights (sudo angelos-install)."
-  mkdir -p "$(dirname "$LOG")"
-  touch "$LOG"
-}
-
-check_prerequisites() {
-  local missing=() cmd design
-  for cmd in pacman sgdisk partprobe mkfs.fat mkfs.ext4 mkfs.btrfs pacstrap arch-chroot \
-    genfstab blkid lsblk wipefs bootctl mkinitcpio; do
-    command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
-  done
-  (( ENCRYPT == 0 )) || command -v cryptsetup >/dev/null 2>&1 || missing+=("cryptsetup")
-  ((${#missing[@]} == 0)) || die "Missing tools: ${missing[*]}"
-  [[ -d /sys/firmware/efi ]] || die "No UEFI system detected – AngelOS! installs only in UEFI mode."
-  [[ -r $PACKAGE_LIST ]] || die "Package list missing: $PACKAGE_LIST"
-  [[ -r $MKINITCPIO_TEMPLATE ]] || die "mkinitcpio template missing: $MKINITCPIO_TEMPLATE"
-  [[ -r $PACMAN_TEMPLATE ]] || die "pacman template missing: $PACMAN_TEMPLATE"
-  [[ -r $PACMAN_LIVE ]] || die "Live pacman configuration missing: $PACMAN_LIVE"
-  [[ -r /usr/share/angelos/repo/angelos-local.db.tar.zst ]] ||
-    die "Offline repository missing in the live system – ISO incomplete."
-  [[ -r /boot/vmlinuz-linux-angel || -r /boot/x86_64/vmlinuz-linux-angel ]] ||
-    die "AngelOS! kernel missing in the live system – ISO incomplete."
-  [[ -r /etc/mkinitcpio.d/linux-angel.preset ]] ||
-    die "mkinitcpio preset for linux-angel missing in the live system."
-  for design in "${DESIGN_PATHS[@]}"; do
-    [[ -r $design ]] || die "Design file missing in the live system: $design"
-  done
-  [[ -x /usr/local/bin/angel-passwd ]] || die "angel-passwd missing."
-  [[ $FILESYSTEM == ext4 || $FILESYSTEM == btrfs ]] ||
-    die "Filesystem must be ext4 or btrfs."
-  [[ $BOOTLOADER == systemd-boot ]] ||
-    die "Unsupported bootloader '$BOOTLOADER' (only systemd-boot is supported)."
-  [[ $HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] || die "Invalid hostname."
-  [[ $USERNAME =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Invalid user name."
-  [[ -e /usr/share/zoneinfo/$TIMEZONE ]] || die "Unknown time zone: $TIMEZONE"
-  [[ " ${LOCALE} " =~ [[:space:]][A-Za-z_]+\.UTF-8[[:space:]] ]] ||
-    die "Locale must end with .UTF-8."
-}
-
-prompt_identity() {
-  (( USER_SET || DRY_RUN || ASSUME_YES || UNATTENDED || ! INTERACTIVE )) && return 0
-  local answer
-  while :; do
-    if ! read -rp "User name [$USERNAME]: " answer; then
-      die "Cancelled."
-    fi
-    answer=${answer:-$USERNAME}
-    if [[ ! $answer =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
-      warn "Invalid: lowercase letters, digits, _ and -; maximum 32 characters."
-      continue
-    fi
-    if [[ $answer == root || $answer == toor ]]; then
-      warn "root is not a valid login user account."
-      continue
-    fi
-    USERNAME=$answer
-    return 0
-  done
-}
-
-valid_extra_name() {
-  [[ ${1:-} =~ ^[a-z0-9@._+][a-z0-9@._+-]*$ ]]
-}
-
-add_extra() {
-  local package=${1:-} existing
-  valid_extra_name "$package" || die "Invalid package name: $package"
-  if ((${#EXTRA_PACKAGES[@]})); then
-    for existing in "${EXTRA_PACKAGES[@]}"; do
-      [[ $existing == "$package" ]] && return 0
-    done
-  fi
-  EXTRA_PACKAGES+=("$package")
-  if [[ $package == vencord ]]; then
-    # Vencord patches the official Discord client; never selectable without it.
-    add_extra discord
-  fi
-  if [[ $package == nvidia-open-dkms ]]; then
-    # NVIDIA Open DKMS builds its kernel module at install time and needs the
-    # matching headers package for linux-angel in the target system.
-    add_extra linux-angel-headers
-  fi
-}
-
-is_pseudo_extra() {
-  [[ ${1:-} == vencord ]]
-}
-
-extra_selected() {
-  local wanted=${1:-} package
-  ((${#EXTRA_PACKAGES[@]})) || return 1
-  for package in "${EXTRA_PACKAGES[@]}"; do
-    [[ $package == "$wanted" ]] && return 0
-  done
-  return 1
-}
-
-parse_extras() {
-  local raw=${1:-}
-  local -a names=()
-  [[ -n $raw ]] || return 0
-  raw=${raw//,/ }
-  read -r -a names <<<"$raw"
-  local package
-  for package in "${names[@]}"; do
-    add_extra "$package"
-  done
-}
-
-extras_summary() {
-  if ((${#EXTRA_PACKAGES[@]})); then
-    printf '%s' "${EXTRA_PACKAGES[*]}"
-  else
-    printf 'none'
-  fi
-}
-
-choose_extras() {
-  if [[ $EXTRAS_MODE == off ]]; then
-    return 0
-  fi
-  if [[ $EXTRAS_MODE == explicit ]]; then
-    say "  Extra packages: $(extras_summary)"
-    return 0
-  fi
-  if (( DRY_RUN || ASSUME_YES || ! INTERACTIVE )); then
-    say "  Extra packages: no selection (non-interactive)"
-    return 0
-  fi
-  if [[ ! -r $EXTRA_CATALOG || ! -x $EXTRA_PICKER ]] ||
-    ! command -v python3 >/dev/null 2>&1; then
-    warn "Package selection not available – no extra packages will be installed."
-    return 0
-  fi
-
-  local output initial package
-  output=$(mktemp "${TMPDIR:-/tmp}/angelos-extras.XXXXXX") ||
-    die "Could not create a temporary file for package selection."
-  initial=""
-  if ((${#EXTRA_PACKAGES[@]})); then
-    initial=$(IFS=,; printf '%s' "${EXTRA_PACKAGES[*]}")
-  fi
-  if ! python3 "$EXTRA_PICKER" --catalog "$EXTRA_CATALOG" \
-    --selected "$initial" --output "$output"; then
-    rm -f "$output"
-    die "Package selection cancelled."
-  fi
-  EXTRA_PACKAGES=()
-  while IFS= read -r package; do
-    [[ -n $package ]] && add_extra "$package"
-  done <"$output"
-  rm -f "$output"
-  say "  Extra packages: $(extras_summary)"
-}
-
-choose_disk() {
-  local candidates
-  if [[ -z $DISK ]]; then
-    say ""
-    say "Available disks:"
-    lsblk -dpno NAME,SIZE,MODEL | sed 's/^/  /'
-    say ""
-    read -rp "Target device (full path, e.g. /dev/nvme0n1): " DISK
-  fi
-  [[ -b $DISK ]] || die "Not a block device: $DISK"
-  [[ $(lsblk -no TYPE "$DISK") == disk ]] || die "$DISK is not a whole disk."
-
-  candidates=$(lsblk -no MOUNTPOINT "$DISK" | grep -v '^$' || true)
-  [[ -z $candidates ]] || die "$DISK has mounted partitions – please unmount them first."
-
-  local size_gib
-  size_gib=$(( $(lsblk -bno SIZE "$DISK") / 1024 / 1024 / 1024 ))
-  (( size_gib >= 20 )) || die "Disk is too small (${size_gib} GiB, at least 20 GiB)."
-
-  say ""
-  say "  Device:     $DISK (${size_gib} GiB)"
-  say "  Hostname:   $HOSTNAME"
-  say "  User:       $USERNAME"
-  say "  Filesystem: $FILESYSTEM"
-  say "  Encryption: $([[ $ENCRYPT == 1 ]] && printf 'LUKS2' || printf 'no')"
-  say "  Extra packages: $(extras_summary)"
-  say "  Time zone:  $TIMEZONE"
-  say ""
-  warn "All data on $DISK will be erased irreversibly."
-  if (( ! ASSUME_YES )); then
-    local answer
-    read -rp "Type 'ERASE' to continue: " answer
-    [[ $answer == ERASE ]] || die "Cancelled."
-  fi
-}
-
-partition_disk() {
-  step "Partitioning $DISK"
-  run wipefs -a "$DISK"
-  run sgdisk --zap-all "$DISK"
-  run sgdisk -n 1:0:+1G -t 1:ef00 -c 1:ANGELOS-ESP "$DISK"
-  run sgdisk -n 2:0:0 -t 2:8300 -c 2:ANGELOS-ROOT "$DISK"
-  run partprobe "$DISK"
-  (( DRY_RUN )) && return 0
-
-  local attempt
-  for (( attempt = 0; attempt < 20; attempt++ )); do
-    if [[ $DISK =~ [0-9]$ ]]; then
-      ESP="${DISK}p1"
-      ROOT_PART="${DISK}p2"
-    else
-      ESP="${DISK}1"
-      ROOT_PART="${DISK}2"
-    fi
-    [[ -b $ESP && -b $ROOT_PART ]] && return 0
-    sleep 0.25
-  done
-  die "Partitions did not appear (${ESP}, ${ROOT_PART})."
-}
-
-prepare_crypto() {
-  [[ $ENCRYPT == 1 ]] || { ROOT_DEV=$ROOT_PART; return 0; }
-  step "Encrypting ${ROOT_PART} with LUKS2"
-  local first second
-  while :; do
-    read -rsp "LUKS passphrase: " first >&2
-    printf '\n' >&2
-    read -rsp "Repeat: " second >&2
-    printf '\n' >&2
-    [[ $first == "$second" ]] || { warn "Passphrases do not match."; continue; }
-    ((${#first} >= 8)) || { warn "At least 8 characters."; continue; }
-    break
-  done
-  if (( ! DRY_RUN )); then
-    printf '%s' "$first" | cryptsetup luksFormat --batch-mode --type luks2 \
-      --key-file - "$ROOT_PART"
-    printf '%s' "$first" | cryptsetup open --key-file - "$ROOT_PART" "$LUKS_NAME"
-    ROOT_DEV="/dev/mapper/$LUKS_NAME"
-    LUKS_UUID=$(blkid -s UUID -o value "$ROOT_PART")
-  else
-    say "  + cryptsetup luksFormat --type luks2 $ROOT_PART"
-    ROOT_DEV="/dev/mapper/$LUKS_NAME"
-  fi
-  unset first second
-}
-
-make_filesystems() {
-  step "Creating filesystems"
-  run mkfs.fat -F32 -n ANGELOS-ESP "$ESP"
-  if [[ $FILESYSTEM == btrfs ]]; then
-    run mkfs.btrfs -f -L ANGELOS "$ROOT_DEV"
-  else
-    run mkfs.ext4 -F -L ANGELOS "$ROOT_DEV"
-  fi
-  (( DRY_RUN )) || ROOT_UUID=$(blkid -s UUID -o value "$ROOT_DEV")
-}
-
-mount_target() {
-  step "Mounting target system at $TARGET"
-  run mount "$ROOT_DEV" "$TARGET"
-  run mkdir -p "$TARGET/boot"
-  run mount "$ESP" "$TARGET/boot"
-}
-
-refresh_package_databases() {
-  step "Refreshing package databases for all dependencies"
-  # The ISO contains the full target repository including
-  # AngelOS! Kernel 1.0 (Fable). The sync reads only [angelos-local]; the
-  # installation needs no network.
-  run pacman -Sy --noconfirm --config "$PACMAN_LIVE"
-  if (( ! DRY_RUN )); then
-    pacman -Si --config "$PACMAN_LIVE" linux-angel >/dev/null 2>&1 ||
-      die "linux-angel missing in the offline repository – ISO incomplete."
-  fi
-}
-
-install_packages() {
-  step "Installing base system (pacstrap)"
-  local -a packages=() all=()
-  local -A seen=()
-  local line package
-  while IFS= read -r line; do
-    line=${line%%#*}
-    line=${line//[[:space:]]/}
-    [[ -z $line ]] && continue
-    packages+=("$line")
-  done <"$PACKAGE_LIST"
-  ((${#packages[@]} > 0)) || die "Package list is empty."
-
-  for package in "${packages[@]}" "${EXTRA_PACKAGES[@]}"; do
-    [[ -n ${seen[$package]:-} ]] && continue
-    seen[$package]=1
-    # vencord is an upstream installer, not a pacman package.
-    is_pseudo_extra "$package" && continue
-    all+=("$package")
-  done
-  ((${#all[@]} > 0)) || die "Package list is empty."
-  say "  ${#all[@]} packages, of which ${#EXTRA_PACKAGES[@]} extra packages"
-  run pacstrap -C "$PACMAN_LIVE" -K "$TARGET" "${all[@]}"
-  if (( DRY_RUN )); then
-    say "  + genfstab -U $TARGET > $TARGET/etc/fstab"
-  else
-    genfstab -U "$TARGET" >"$TARGET/etc/fstab"
-    log "+ genfstab -U $TARGET > $TARGET/etc/fstab"
-  fi
-}
-
-verify_design() {
-  (( DRY_RUN )) && return 0
-  step "Checking copied AngelOS! design"
-  local design
-  for design in "${DESIGN_PATHS[@]}"; do
-    [[ -r "$TARGET$design" ]] || die "Design was not copied to the target system: $design"
-  done
-  say "  Preset, Hyprland, Kitty and fastfetch design exist in the target system."
+  (( EUID == 0 )) || die_env "The installer requires root rights (sudo angelos-install)."
+  mkdir -p "$(dirname "$LOG")" 2>/dev/null || die_env "Cannot create the log directory: $(dirname "$LOG")"
+  touch "$LOG" 2>/dev/null || die_env "Cannot write the installer log: $LOG"
+  [[ -w $LOG ]] || die_env "Cannot write the installer log: $LOG"
 }
 
 copy_live_assets() {
@@ -707,7 +406,7 @@ copy_live_assets() {
     /usr/share/applications/angelvd-tui.desktop \
     /usr/share/doc/angelos; do
     [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
-    run cp -a --parents "$path" "$TARGET"
+    run cp -a --parents "$path" "$TARGET" || die_step "Could not copy $path to the target (exit $?)."
   done
 
   # The offline repository is not copied to the target system; it is only
@@ -715,7 +414,8 @@ copy_live_assets() {
   for angelos_item in /usr/share/angelos/*; do
     [[ -e $angelos_item ]] || continue
     [[ ${angelos_item##*/} == repo ]] && continue
-    run cp -a --parents "$angelos_item" "$TARGET"
+    run cp -a --parents "$angelos_item" "$TARGET" ||
+      die_step "Could not copy $angelos_item to the target (exit $?)."
   done
   run rm -rf "$TARGET/usr/share/angelos/repo"
 
@@ -724,10 +424,12 @@ copy_live_assets() {
   # not reach the target system.
   if [[ -r /etc/systemd/system/getty@tty1.service.d/boot-video.conf ]]; then
     run install -Dm644 /etc/systemd/system/getty@tty1.service.d/boot-video.conf \
-      "$TARGET/etc/systemd/system/getty@tty1.service.d/boot-video.conf"
+      "$TARGET/etc/systemd/system/getty@tty1.service.d/boot-video.conf" ||
+      die_step "Could not copy the boot-video getty drop-in (exit $?)."
   fi
   if [[ -e $TARGET/usr/local/bin/angel-boot-video ]]; then
-    run chmod 0755 "$TARGET/usr/local/bin/angel-boot-video"
+    run chmod 0755 "$TARGET/usr/local/bin/angel-boot-video" ||
+      die_step "Could not set the mode of angel-boot-video (exit $?)."
   fi
 
   # Keep the target's own PAM stack when it already configures pam_pwquality.
@@ -737,19 +439,22 @@ copy_live_assets() {
   target_pam="$TARGET/etc/pam.d/system-auth"
   if [[ -r $live_pam ]]; then
     if [[ ! -e $target_pam ]]; then
-      run install -Dm644 "$live_pam" "$target_pam"
+      run install -Dm644 "$live_pam" "$target_pam" ||
+        die_step "Could not install the PAM configuration (exit $?)."
     elif cmp -s "$live_pam" "$target_pam"; then
       say "  PAM system-auth: already matches the live system"
     elif grep -q 'pam_pwquality\.so' "$target_pam"; then
       say "  PAM system-auth: target already configures pam_pwquality, kept"
     elif grep -qE '^[[:space:]]*password[[:space:]].*pam_unix\.so' "$target_pam"; then
-      pam_tmp=$(mktemp)
+      pam_tmp=$(mktemp) || die_step "Could not create a temporary file for PAM."
       awk '/^[[:space:]]*password[[:space:]].*pam_unix\.so/ && !done {
              print "password   requisite                   pam_pwquality.so     retry=3"
              done=1
            }
-           { print }' "$target_pam" > "$pam_tmp"
-      run install -m 644 "$pam_tmp" "$target_pam"
+           { print }' "$target_pam" > "$pam_tmp" ||
+        die_step "Could not render the PAM configuration (exit $?)."
+      run install -m 644 "$pam_tmp" "$target_pam" ||
+        die_step "Could not update the PAM configuration (exit $?)."
       rm -f "$pam_tmp"
       say "  PAM system-auth: added pam_pwquality, target modules kept"
     else
@@ -764,7 +469,9 @@ copy_live_assets() {
     return 0
   fi
 
-  install -Dm440 /dev/stdin "$TARGET/etc/sudoers.d/90-angelos" <<'EOF'
+  verify_copied_assets "$TARGET"
+
+  install -Dm440 /dev/stdin "$TARGET/etc/sudoers.d/90-angelos" <<'EOF' ||
 # Installed AngelOS!: members of the wheel group with password.
 %wheel ALL=(ALL:ALL) ALL
 # Network and Bluetooth helpers used by the TUI run without a password
@@ -772,17 +479,25 @@ copy_live_assets() {
 %wheel ALL=(root) NOPASSWD: /usr/bin/nmcli, /usr/bin/bluetoothctl
 %wheel ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now bluetooth.service, /usr/bin/systemctl start bluetooth.service, /usr/bin/systemctl enable bluetooth.service
 EOF
-  printf '%s\n' "$USERNAME" >"$TARGET/etc/angelos/session-user"
-  printf 'KEYMAP=%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf"
-  install -Dm644 "$MKINITCPIO_TEMPLATE" "$TARGET/etc/mkinitcpio.conf"
-  install -Dm644 "$PACMAN_TEMPLATE" "$TARGET/etc/pacman.conf"
-  printf '%s\n' "$HOSTNAME" >"$TARGET/etc/hostname"
-  cat >"$TARGET/etc/hosts" <<EOF
+  die_step "Could not write the sudoers drop-in (exit $?)."
+  verify_target_permissions "$TARGET"
+  printf '%s\n' "$USERNAME" >"$TARGET/etc/angelos/session-user" ||
+    die_step "Could not write /etc/angelos/session-user (exit $?)."
+  printf 'KEYMAP=%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf" ||
+    die_step "Could not write /etc/vconsole.conf (exit $?)."
+  install -Dm644 "$MKINITCPIO_TEMPLATE" "$TARGET/etc/mkinitcpio.conf" ||
+    die_step "Could not install the mkinitcpio configuration (exit $?)."
+  install -Dm644 "$PACMAN_TEMPLATE" "$TARGET/etc/pacman.conf" ||
+    die_step "Could not install the pacman configuration (exit $?)."
+  printf '%s\n' "$HOSTNAME" >"$TARGET/etc/hostname" ||
+    die_step "Could not write /etc/hostname (exit $?)."
+  cat >"$TARGET/etc/hosts" <<EOF || die_step "Could not write /etc/hosts (exit $?)."
 127.0.0.1   localhost
 ::1         localhost
 127.0.1.1   ${HOSTNAME}.localdomain ${HOSTNAME}
 EOF
-  printf 'LANG=%s\n' "$LOCALE" >"$TARGET/etc/locale.conf"
+  printf 'LANG=%s\n' "$LOCALE" >"$TARGET/etc/locale.conf" ||
+    die_step "Could not write /etc/locale.conf (exit $?)."
   rm -f "$TARGET/etc/sudoers.d/angel"
   if [[ -e "$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf" ]]; then
     run rm -f "$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf"
@@ -792,209 +507,19 @@ EOF
   fi
 }
 
-configure_system() {
-  step "Configuring time zone, locale and initramfs"
-  run arch-chroot "$TARGET" ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
-  run arch-chroot "$TARGET" hwclock --systohc
-
-  if (( ! DRY_RUN )) && [[ -r /usr/share/angelos/keys/angelos-repo.asc ]]; then
-    install -Dm644 /usr/share/angelos/keys/angelos-repo.asc \
-      "$TARGET/usr/share/pacman/keyrings/angelos-repo.asc"
-    local key
-    key=$(gpg --with-colons --import-options show-only \
-      --import /usr/share/angelos/keys/angelos-repo.asc 2>/dev/null |
-      awk -F: '/^fpr:/ { print $10; exit }')
-    if [[ -n $key ]]; then
-      run arch-chroot "$TARGET" pacman-key --init
-      run arch-chroot "$TARGET" pacman-key --add /usr/share/pacman/keyrings/angelos-repo.asc
-      run arch-chroot "$TARGET" pacman-key --lsign-key "$key"
-    fi
+# Functions for the interactive and system steps live next to this script and
+# are copied to the target system with /usr/share/angelos.
+INSTALL_LIB_DIR=${BASH_SOURCE[0]%/*}
+for _angelos_lib in angelos-install-helpers.sh angelos-install-steps.sh; do
+  if [[ ! -r $INSTALL_LIB_DIR/$_angelos_lib ]]; then
+    printf '✗ Installer library missing: %s/%s (ISO incomplete).\n' \
+      "$INSTALL_LIB_DIR" "$_angelos_lib" >&2
+    exit 3
   fi
-
-  if (( ! DRY_RUN )); then
-    sed -i "s/^#\\(${LOCALE}[[:space:]]\\)/\\1/" "$TARGET/etc/locale.gen"
-    grep -q "^${LOCALE}" "$TARGET/etc/locale.gen" ||
-      printf '%s UTF-8\n' "$LOCALE" >>"$TARGET/etc/locale.gen"
-    if [[ $ENCRYPT == 1 ]]; then
-      sed -i 's/^HOOKS=.*/HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)/' \
-        "$TARGET/etc/mkinitcpio.conf"
-    fi
-  fi
-  run arch-chroot "$TARGET" locale-gen
-  run arch-chroot "$TARGET" mkinitcpio -P
-}
-
-configure_bootloader() {
-  step "Setting up $BOOTLOADER"
-  run arch-chroot "$TARGET" bootctl --esp-path=/boot install
-  (( DRY_RUN )) && return 0
-
-  install -d "$TARGET/boot/loader/entries"
-  cat >"$TARGET/boot/loader/loader.conf" <<'EOF'
-default  angelos.conf
-timeout  4
-console-mode max
-editor   no
-EOF
-
-  local root_arg entry
-  if [[ $ENCRYPT == 1 ]]; then
-    root_arg="rd.luks.name=${LUKS_UUID}=${LUKS_NAME} root=/dev/mapper/${LUKS_NAME}"
-  else
-    root_arg="root=UUID=${ROOT_UUID}"
-  fi
-  for entry in angelos angelos-fallback; do
-    local initrd="/initramfs-linux-angel.img"
-    local title="AngelOS! Kernel 1.0 (Fable)"
-    [[ $entry == *fallback ]] && { initrd="/initramfs-linux-angel-fallback.img"; title="AngelOS! Kernel 1.0 (Fable) Fallback"; }
-    cat >"$TARGET/boot/loader/entries/${entry}.conf" <<EOF
-title   ${title}
-linux   /vmlinuz-linux-angel
-initrd  ${initrd}
-options ${root_arg} rw quiet loglevel=6 angelos.boot=normal
-EOF
-  done
-}
-
-create_user() {
-  step "Creating user $USERNAME"
-  run arch-chroot "$TARGET" useradd --create-home --groups wheel \
-    --shell /usr/bin/zsh "$USERNAME"
-  if (( ! DRY_RUN )); then
-    local group
-    for group in networkmanager bluetooth; do
-      if arch-chroot "$TARGET" getent group "$group" >/dev/null 2>&1; then
-        run arch-chroot "$TARGET" usermod -aG "$group" "$USERNAME"
-      fi
-    done
-    printf '%s\n' "$USER_PASS" |
-      arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user "$USERNAME" --password-stdin
-    printf '%s\n' "$ROOT_PASS" |
-      arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user root --password-stdin
-    if [[ -x $TARGET/usr/local/bin/angel-firefox-theme ]]; then
-      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme install --user "$USERNAME"
-    fi
-  fi
-  unset USER_PASS ROOT_PASS
-}
-
-create_layout() {
-  step "Creating the AngelOS directory layout"
-  local dir uid gid
-  local -a layout=(
-    /boot/recovery
-    /system/bin /system/lib /system/drivers /system/firmware /system/share
-    /config/init /config/syscalls /config/network /config/services /config/trust
-    /apps /libx/linux /local/bin /local/lib /local/share
-    /srv/media /srv/web /share /Wings/Orbital /Wings/Mai
-    /data/services /data/packages /data/containers /data/updates
-    /logs /cache /run /tmp /volumes
-  )
-  if (( DRY_RUN )); then
-    say "  + directory layout under $TARGET (${#layout[@]} system paths + home layout)"
-    return 0
-  fi
-  for dir in "${layout[@]}"; do
-    mkdir -p "$TARGET$dir"
-  done
-  # Runtime and temporary directories need mode 1777 in the target system.
-  chmod 1777 "$TARGET/run" "$TARGET/tmp"
-  mkdir -p "$TARGET/home/$USERNAME"/{Desktop,Documents,Downloads,Music,Pictures,Videos,.config,.data,.cache}
-  uid=$(arch-chroot "$TARGET" id -u "$USERNAME")
-  gid=$(arch-chroot "$TARGET" id -g "$USERNAME")
-  chown "$uid:$gid" "$TARGET/home/$USERNAME"
-  chown "$uid:$gid" "$TARGET/home/$USERNAME"/{Desktop,Documents,Downloads,Music,Pictures,Videos,.config,.data,.cache}
-  chown "$uid:$gid" "$TARGET/home/$USERNAME/.config/angelos" "$TARGET/home/$USERNAME/.config/kitty" "$TARGET/home/$USERNAME/.config/hypr" 2>/dev/null || true
-}
-
-setup_vencord() {
-  extra_selected vencord || return 0
-  step "Preparing Vencord"
-  if (( DRY_RUN )); then
-    say "  + Vencord helper for the first Discord start: angel vencord"
-    return 0
-  fi
-  if [[ ! -x $TARGET/usr/local/bin/angel-vencord ]]; then
-    warn "angel-vencord missing in the target system; Vencord must be installed manually."
-    return 0
-  fi
-  say "  Discord is installed. Vencord needs the first Discord start,"
-  say "  so that Discord creates its app files."
-  say "  Then run in a terminal: angel vencord"
-  say "  The official Vencord installer will be downloaded (internet + sudo)."
-}
-
-enable_services() {
-  step "Enabling services"
-  run arch-chroot "$TARGET" systemctl enable NetworkManager.service
-  run arch-chroot "$TARGET" systemctl enable bluetooth.service
-  run arch-chroot "$TARGET" systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service
-  run arch-chroot "$TARGET" systemctl enable angelbootd.service
-  run arch-chroot "$TARGET" systemctl enable angelos-boot-video.service
-  run arch-chroot "$TARGET" systemctl enable angelos-bootmode.service
-  run arch-chroot "$TARGET" systemctl enable angelos-phase-hardware.service
-  run arch-chroot "$TARGET" systemctl enable angelos-phase-filesystem.service
-  run arch-chroot "$TARGET" systemctl enable angelos-phase-services.service
-  run arch-chroot "$TARGET" systemctl enable angelos-update-check.timer
-  run arch-chroot "$TARGET" systemctl enable fstrim.timer
-}
-
-prompt_passwords() {
-  if (( UNATTENDED )); then
-    step "Checking unattended credentials"
-    validate_password_policy "$USERNAME" "$USER_PASS" "User"
-    validate_password_policy root "$ROOT_PASS" "Root"
-    say "  Passwords were provided by the unattended configuration."
-    return 0
-  fi
-  (( DRY_RUN )) && return 0
-  step "Setting passwords (policy: at least 12 characters, 3 character classes)"
-  say "  User account: $USERNAME"
-  ROOT_PASS=$(prompt_password "root" "Password for root")
-  USER_PASS=$(prompt_password "$USERNAME" "Password for $USERNAME")
-}
-
-prompt_password() {
-  local user=$1 prompt=$2 first second
-  while :; do
-    read -rsp "$prompt: " first
-    printf '\n' >&2
-    read -rsp "Repeat: " second
-    printf '\n' >&2
-    [[ $first == "$second" ]] || { warn "Passwords do not match."; continue; }
-    if printf '%s\n' "$first" | /usr/local/bin/angel-passwd --check --user "$user"; then
-      printf '%s' "$first"
-      return 0
-    fi
-  done
-}
-
-finish() {
-  step "Finishing installation"
-  run umount -R "$TARGET"
-  if [[ $ENCRYPT == 1 ]]; then
-    run cryptsetup close "$LUKS_NAME"
-  fi
-  if (( DRY_RUN )); then
-    say ""
-    say "${C_WARN}Dry run finished – nothing was changed.${C_RESET}"
-    return 0
-  fi
-  say ""
-  say "${C_OK}AngelOS! is installed.${C_RESET}"
-  say "  User:      $USERNAME"
-  say "  Hostname:  $HOSTNAME"
-  say "  Extras:    $(extras_summary)"
-  if extra_selected vencord; then
-    say "  Vencord:   after the first Discord start run `angel vencord`"
-  fi
-  say "  Kernel:    AngelOS! Kernel 1.0 (Fable)"
-  say "  Autologin: disabled (log in manually as $USERNAME on tty1)"
-  say "  Log:       $LOG"
-  say ""
-  say "  After reboot: log in as $USERNAME on tty1 – the terminal session starts automatically."
-  say ""
-}
+  # shellcheck source=/dev/null
+  source "$INSTALL_LIB_DIR/$_angelos_lib"
+done
+unset _angelos_lib
 
 main() {
   prepare_configuration "$@"
