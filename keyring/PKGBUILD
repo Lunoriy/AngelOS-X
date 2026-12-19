@@ -1,6 +1,8 @@
 # Maintainer: AngelOS! Kernel Team <kernel@angelos-os.org>
 # Builds the keyring package from the committed public repository key.
-# The key is copied from ../keys/angelos-repo.asc by `make keyring`.
+# The key is copied from ../keys/angelos-repo.asc by `make keyring` to
+# keyring/angelos-repo.gpg. The .gpg name keeps makepkg from treating the
+# source as a detached signature.
 
 pkgname=angelos-keyring
 pkgver=2026.12.19
@@ -10,11 +12,11 @@ arch=('any')
 url='https://github.com/Lunoriy/AngelOS-ArchISO'
 license=('MIT')
 depends=('gnupg')
-source=('angelos-repo.asc')
-sha256sums=('SKIP')
+source=('angelos-repo.gpg')
+sha256sums=('b01414953f4e78b1ce8019136519d240796fa2016ff096a63c87ef756f90e29e')
 install=angelos-keyring.install
 
 package() {
-  install -Dm644 "${srcdir}/angelos-repo.asc" \
-    "${pkgdir}/usr/share/pacman/keyrings/angelos-repo.asc"
+  install -Dm644 "${srcdir}/angelos-repo.gpg" \
+    "${pkgdir}/usr/share/pacman/keyrings/angelos-repo.gpg"
 }

@@ -30,11 +30,16 @@ tools/sign-repo.sh backup [file]    # encrypted backup of build/gnupg
 3. `tools/sign-repo.sh sign` exports the key, writes a detached `.sig` for
    every `*.pkg.tar.zst` in `profile/repo` (or `ANGELOS_REPO`) and signs
    `angelos.db.tar.zst` with `repo-add --sign`.
-4. `keyring/PKGBUILD` builds `angelos-keyring` from `keys/angelos-repo.asc`.
-   Its install script adds the key to the pacman keyring and locally signs it.
-5. `angelos-install` copies `/usr/share/angelos/keys/angelos-repo.asc` into the
-   target and runs `pacman-key --add` and `pacman-key --lsign-key` when the file
-   exists. `build.sh` puts the key on the live ISO.
+4. `make keyring` copies `keys/angelos-repo.asc` to
+   `keyring/angelos-repo.gpg`, and `keyring/PKGBUILD` builds
+   `angelos-keyring` from that file. The `.gpg` name is required because
+   makepkg treats `*.asc` sources as detached signatures. The package installs
+   `/usr/share/pacman/keyrings/angelos-repo.gpg`; its install script adds the
+   key to the pacman keyring and locally signs it.
+5. `angelos-install` copies `/usr/share/angelos/keys/angelos-repo.asc` into
+   the target as `/usr/share/pacman/keyrings/angelos-repo.gpg` and runs
+   `pacman-key --add` and `pacman-key --lsign-key` when the file exists.
+   `build.sh` puts the key on the live ISO.
 6. `tools/sign-repo.sh backup [file]` stores an AES-256 encrypted tarball of
    `GNUPGHOME` (default `build/backup/angelos-gnupg-<timestamp>.tar.gz.gpg`).
    Keep it offline and restore it to `build/gnupg/` before signing again.
@@ -42,7 +47,7 @@ tools/sign-repo.sh backup [file]    # encrypted backup of build/gnupg
 On an installed system:
 
 ```bash
-sudo pacman-key --add /usr/share/pacman/keyrings/angelos-repo.asc
+sudo pacman-key --add /usr/share/pacman/keyrings/angelos-repo.gpg
 sudo pacman-key --lsign-key 5258EFEEBB6518994D35D1CBE8CE93FB87EB4F43
 sudo pacman -Syu
 ```

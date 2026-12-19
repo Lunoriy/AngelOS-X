@@ -15,7 +15,7 @@
 /profile/airootfs/usr/share/angelos/splash/*/banner.rgba
 
 # Signierung: privater Schlüssel bleibt in build/, Keyring-Kopie in keyring/
-/keyring/angelos-repo.asc
+/keyring/angelos-repo.gpg
 
 # Python
 __pycache__/

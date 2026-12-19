@@ -70,7 +70,8 @@ repo: kernel
 
 keyring:
 	mkdir -p profile/repo
-	cp keys/angelos-repo.asc keyring/
+	rm -f keyring/angelos-repo.asc
+	cp keys/angelos-repo.asc keyring/angelos-repo.gpg
 	cd keyring && makepkg -sf --noconfirm
 	cp keyring/angelos-keyring-*.pkg.tar.zst profile/repo/ 2>/dev/null || true
 	cd profile/repo && repo-add angelos.db.tar.zst angelos-keyring-*.pkg.tar.zst 2>/dev/null || true

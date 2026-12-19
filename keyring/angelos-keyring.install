@@ -8,9 +8,9 @@ post_upgrade() {
 
 _angelos_import_key() {
   local key
-  pacman-key --add /usr/share/pacman/keyrings/angelos-repo.asc || return 0
+  pacman-key --add /usr/share/pacman/keyrings/angelos-repo.gpg || return 0
   key=$(gpg --with-colons --import-options show-only \
-    --import /usr/share/pacman/keyrings/angelos-repo.asc 2>/dev/null |
+    --import /usr/share/pacman/keyrings/angelos-repo.gpg 2>/dev/null |
     awk -F: '/^fpr:/ { print $10; exit }')
   [[ -n $key ]] && pacman-key --lsign-key "$key"
 }
