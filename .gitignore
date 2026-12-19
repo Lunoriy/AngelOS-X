@@ -1,4 +1,4 @@
-# Build-Artefakte
+# Build artifacts
 /build/
 /out/
 /work/
@@ -13,8 +13,9 @@
 /profile/airootfs/usr/local/bin/angelbootd
 /profile/airootfs/usr/share/angelos/splash/*/logo.rgba
 /profile/airootfs/usr/share/angelos/splash/*/banner.rgba
+/Angelos preset.zip
 
-# Signierung: privater Schlüssel bleibt in build/, Keyring-Kopie in keyring/
+# Signing: private key stays in build/, keyring copy in keyring/
 /keyring/angelos-repo.asc
 
 # Python
