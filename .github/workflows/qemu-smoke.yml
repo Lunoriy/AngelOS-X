@@ -1,0 +1,157 @@
+name: QEMU smoke test
+
+# Boots the AngelOS! live ISO in QEMU (OVMF UEFI) and checks how far it gets.
+# The ISO comes from the ISO build artifact `angelos-x-iso` (built by the
+# iso-build workflow on branch feat/iso-ci, or any run in this repository).
+# If no ISO artifact exists yet, the job writes a clear SKIP summary.
+#
+# Triggers:
+#   * workflow_run after "iso-build" finishes (uses that run's artifact)
+#   * workflow_dispatch with optional run_id / iso_artifact / iso_url
+#   * push to feat/qemu-smoke and pull requests to main
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of the ISO build that holds the ISO artifact (empty = latest artifact)"
+        required: false
+        type: string
+        default: ""
+      iso_artifact:
+        description: "Name of the ISO artifact"
+        required: false
+        type: string
+        default: "angelos-x-iso"
+      iso_url:
+        description: "Direct URL to an ISO file (optional, overrides the artifact lookup)"
+        required: false
+        type: string
+        default: ""
+      boot_timeout:
+        description: "Boot timeout in seconds (QEMU, adaptive wait)"
+        required: false
+        type: string
+        default: "1500"
+  workflow_run:
+    workflows: ["iso-build", "ISO build"]
+    types: [completed]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [feat/qemu-smoke]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: qemu-smoke-${{ github.ref }}-${{ github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  qemu-smoke:
+    name: Boot ISO in QEMU
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out workflow scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve ISO artifact
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RUN_ID: ${{ github.event.inputs.run_id }}
+          INPUT_ARTIFACT: ${{ github.event.inputs.iso_artifact }}
+          INPUT_URL: ${{ github.event.inputs.iso_url }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          OUT_DIR: qemu-smoke-out
+        run: bash tools/qemu-smoke-resolve.sh
+
+      - name: Write SKIP summary
+        if: steps.resolve.outputs.skip == 'true'
+        run: |
+          mkdir -p qemu-smoke-out
+          cat qemu-smoke-out/skip-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download ISO artifact
+        if: steps.resolve.outputs.mode == 'artifact'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.resolve.outputs.artifact }}
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: qemu-smoke-out/iso
+
+      - name: Download ISO from URL
+        if: steps.resolve.outputs.mode == 'url'
+        env:
+          ISO_URL: ${{ steps.resolve.outputs.iso_url }}
+        run: |
+          mkdir -p qemu-smoke-out/iso
+          curl -fL --retry 3 --retry-delay 5 -o qemu-smoke-out/iso/angelos.iso "$ISO_URL"
+
+      - name: Install QEMU and helpers
+        if: steps.resolve.outputs.skip != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf mtools dosfstools xorriso \
+            netpbm imagemagick python3 jq
+
+      - name: Boot ISO in QEMU
+        if: steps.resolve.outputs.skip != 'true'
+        env:
+          BOOT_TIMEOUT: ${{ github.event.inputs.boot_timeout || '1500' }}
+        run: |
+          set +e
+          mkdir -p qemu-smoke-out
+          find qemu-smoke-out/iso -maxdepth 2 -type f -printf '%p %s bytes\n'
+          ISO=$(find qemu-smoke-out/iso -maxdepth 2 -type f \( -name '*.iso' -o -name '*.img' \) | head -n1)
+          if [ -z "$ISO" ]; then
+            echo "## QEMU smoke test - FAIL" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Result:** FAIL - the downloaded artifact does not contain an .iso file." >> "$GITHUB_STEP_SUMMARY"
+            echo "FAIL iso file: no .iso/.img found in artifact" > qemu-smoke-out/serial.log
+            exit 1
+          fi
+          python3 tools/qemu-smoke.py --iso "$ISO" --out qemu-smoke-out \
+            --mode normal --timeout "${BOOT_TIMEOUT:-1500}"
+          rc=$?
+          if [ -f qemu-smoke-out/summary.md ]; then
+            cat qemu-smoke-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
+
+      - name: Ensure log files exist
+        if: always()
+        run: |
+          mkdir -p qemu-smoke-out/screens
+          touch qemu-smoke-out/serial.log
+
+      - name: Upload serial log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-serial-log
+          path: qemu-smoke-out/serial.log
+          retention-days: 5
+          if-no-files-found: warn
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-screens
+          path: qemu-smoke-out/screens/
+          retention-days: 5
+          if-no-files-found: ignore
