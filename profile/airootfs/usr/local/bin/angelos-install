@@ -117,7 +117,8 @@ Checkliste für optionale Pakete (yazi, cava, firefox, discord, vencord, …).
 btop, fastfetch, eza und fzf sind immer Teil der Basisinstallation. Firefox,
 Discord, Telegram und Thunderbird erhalten im Preset transparente Fenster.
 Vencord wird nach dem ersten Discord-Start mit `angel vencord` gepatcht,
-weil es kein offizielles Arch-Paket ist.
+weil es kein offizielles Arch-Paket ist. NVIDIA Open (`nvidia-open-dkms`) zieht
+die passenden Kernel-Header (`linux-angel-headers`) automatisch mit.
 
 Das Gerät wird mit GPT neu partitioniert: 1 GiB ESP (FAT32) und der Rest als
 Root. Der Installer richtet systemd-boot, den AngelOS! Kernel 1.0 (Fable),
@@ -185,7 +186,7 @@ check_prerequisites() {
   [[ $HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] || die "Ungültiger Hostname."
   [[ $USERNAME =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Ungültiger Benutzername."
   [[ -e /usr/share/zoneinfo/$TIMEZONE ]] || die "Unbekannte Zeitzone: $TIMEZONE"
-  [[ " ${LOCALE} " =~ [[:space:]][A-Za-z_]+\.UTF-8[[:space:]] ]] ||
+  [[ " ${LOCALE} " =~ [[:space:]][A-Za-z_]+\\.UTF-8[[:space:]] ]] ||
     die "Locale muss auf .UTF-8 enden."
 }
 
@@ -224,8 +225,13 @@ add_extra() {
   fi
   EXTRA_PACKAGES+=("$package")
   if [[ $package == vencord ]]; then
-    # Vencord patcht den offiziellen Discord-Client; nie ohne ihn auswählbar.
+    # Vencord patches the official Discord client; never selectable without it.
     add_extra discord
+  fi
+  if [[ $package == nvidia-open-dkms ]]; then
+    # NVIDIA Open DKMS builds its kernel module at install time and needs the
+    # matching headers package for linux-angel in the target system.
+    add_extra linux-angel-headers
   fi
 }
 
