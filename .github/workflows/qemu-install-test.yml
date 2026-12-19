@@ -1,0 +1,176 @@
+name: QEMU install test
+
+# Boots the AngelOS! X live ISO in QEMU (OVMF UEFI), runs the installer
+# unattended on a second disk, powers the live system off, then boots the
+# installed disk and checks the installed system through the serial console.
+# The ISO comes from the ISO build artifact `angelos-x-iso`. If no ISO
+# artifact exists yet, the job writes a clear SKIP summary and stays green.
+#
+# Triggers:
+#   * workflow_run after "iso-build" finishes (uses that run's artifact)
+#   * workflow_dispatch with optional run_id / iso_artifact / iso_url
+#   * pull requests to main and pushes to feat/qemu-install-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of the ISO build that holds the ISO artifact (empty = latest artifact)"
+        required: false
+        type: string
+        default: ""
+      iso_artifact:
+        description: "Name of the ISO artifact"
+        required: false
+        type: string
+        default: "angelos-x-iso"
+      iso_url:
+        description: "Direct URL to an ISO file (optional, overrides the artifact lookup)"
+        required: false
+        type: string
+        default: ""
+      boot_timeout:
+        description: "Live/target boot timeout in seconds"
+        required: false
+        type: string
+        default: "1500"
+      install_timeout:
+        description: "Unattended install timeout in seconds"
+        required: false
+        type: string
+        default: "3600"
+      target_timeout:
+        description: "Installed system boot timeout in seconds"
+        required: false
+        type: string
+        default: "1200"
+  workflow_run:
+    workflows: ["iso-build", "ISO build"]
+    types: [completed]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [feat/qemu-install-test]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: qemu-install-test-${{ github.ref }}-${{ github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  qemu-install-test:
+    name: Install ISO in QEMU and boot target
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out workflow scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve ISO artifact
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RUN_ID: ${{ github.event.inputs.run_id }}
+          INPUT_ARTIFACT: ${{ github.event.inputs.iso_artifact }}
+          INPUT_URL: ${{ github.event.inputs.iso_url }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          OUT_DIR: qemu-install-out
+          SUMMARY_TITLE: "AngelOS! X install test"
+          SKIP_LABEL: SKIP install test
+        run: bash tools/qemu-smoke-resolve.sh
+
+      - name: Write SKIP summary
+        if: steps.resolve.outputs.skip == 'true'
+        run: |
+          mkdir -p qemu-install-out
+          cat qemu-install-out/skip-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download ISO artifact
+        if: steps.resolve.outputs.mode == 'artifact'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.resolve.outputs.artifact }}
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: qemu-install-out/iso
+
+      - name: Download ISO from URL
+        if: steps.resolve.outputs.mode == 'url'
+        env:
+          ISO_URL: ${{ steps.resolve.outputs.iso_url }}
+        run: |
+          mkdir -p qemu-install-out/iso
+          curl -fL --retry 3 --retry-delay 5 -o qemu-install-out/iso/angelos.iso "$ISO_URL"
+
+      - name: Install QEMU and helpers
+        if: steps.resolve.outputs.skip != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf mtools dosfstools xorriso \
+            netpbm imagemagick python3 jq
+
+      - name: Run QEMU unattended install test
+        if: steps.resolve.outputs.skip != 'true'
+        env:
+          BOOT_TIMEOUT: ${{ github.event.inputs.boot_timeout || '1500' }}
+          INSTALL_TIMEOUT: ${{ github.event.inputs.install_timeout || '3600' }}
+          TARGET_TIMEOUT: ${{ github.event.inputs.target_timeout || '1200' }}
+        run: |
+          set +e
+          mkdir -p qemu-install-out
+          find qemu-install-out/iso -maxdepth 2 -type f -printf '%p %s bytes\n'
+          ISO=$(find qemu-install-out/iso -maxdepth 2 -type f \( -name '*.iso' -o -name '*.img' \) | head -n1)
+          if [ -z "$ISO" ]; then
+            {
+              echo "## AngelOS! X install test - FAIL"
+              echo ""
+              echo "**Result:** FAIL - the downloaded artifact does not contain an .iso file."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "FAIL iso file: no .iso/.img found in artifact" > qemu-install-out/serial.log
+            exit 1
+          fi
+          python3 tools/qemu-install-test.py --iso "$ISO" --out qemu-install-out \
+            --boot-timeout "${BOOT_TIMEOUT:-1500}" \
+            --install-timeout "${INSTALL_TIMEOUT:-3600}" \
+            --target-timeout "${TARGET_TIMEOUT:-1200}"
+          rc=$?
+          if [ -f qemu-install-out/summary.md ]; then
+            cat qemu-install-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
+
+      - name: Ensure log files exist
+        if: always()
+        run: |
+          mkdir -p qemu-install-out/live qemu-install-out/target
+          touch qemu-install-out/live/serial.log qemu-install-out/target/serial.log
+
+      - name: Upload install test logs and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-install-test
+          path: |
+            qemu-install-out/summary.md
+            qemu-install-out/skip-summary.md
+            qemu-install-out/serial.log
+            qemu-install-out/live/serial.log
+            qemu-install-out/target/serial.log
+            qemu-install-out/live/qemu.log
+            qemu-install-out/target/qemu.log
+            qemu-install-out/target/screens/
+          retention-days: 5
+          if-no-files-found: warn
