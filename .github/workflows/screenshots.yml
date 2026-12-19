@@ -8,7 +8,7 @@ name: Screenshots
 # Triggers:
 #   * workflow_run after "iso-build" finishes (uses that run's artifact)
 #   * workflow_dispatch with optional run_id / iso_artifact / iso_url
-#   * push to feat/screenshot-ci and pull requests to main
+#   * pull requests to main
 
 on:
   workflow_dispatch:
@@ -39,8 +39,6 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
-  push:
-    branches: [feat/screenshot-ci]
 
 permissions:
   contents: read
