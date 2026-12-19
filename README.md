@@ -81,14 +81,13 @@ VLC and the GPU userspace stack are part of the base system; optional
 `nvidia-open-dkms` automatically adds `linux-angel-headers`. All options are in
 [docs/usage.md](docs/usage.md).
 
-> **Screenshot placeholder:** `docs/images/shell.png`
-
 ## Documentation
 
 | Document | Content |
 | --- | --- |
 | [docs/usage.md](docs/usage.md) | Installation, boot modes, commands, terminal apps, configuration |
 | [docs/architecture.md](docs/architecture.md) | Components, boot flow, installer, channels, repository layout |
+| [docs/update-channels.md](docs/update-channels.md) | Update channels, repository signing and publishing |
 | [kernel/README.md](kernel/README.md) | Kernel packages, vendored source, configuration, patches, identity module |
 | [branding/README.md](branding/README.md) | Brand assets and boot banner workflow |
 | [keyring/README.md](keyring/README.md) | Repository signing and keyring package |

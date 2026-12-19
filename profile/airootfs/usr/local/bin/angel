@@ -452,6 +452,17 @@ cmd_channel() {
       [[ $EUID -eq 0 ]] || { printf 'Root-Rechte erforderlich (sudo angel channel set %s).\n' "$name" >&2; return 1; }
       # shellcheck source=/dev/null
       source "$file"
+      if [[ -z ${CHANNEL_SERVER:-} || $CHANNEL_SERVER == *angelos.invalid* ||
+            $CHANNEL_SERVER == *example.com* || $CHANNEL_SERVER == *example.org* ||
+            $CHANNEL_SERVER == *placeholder* || $CHANNEL_SERVER == *PLACEHOLDER* ||
+            $CHANNEL_SERVER == *'<'* || $CHANNEL_SERVER == *'>'* ]]; then
+        printf 'Channel %s still has a placeholder repository URL; refusing to write configuration.\n' "$name" >&2
+        return 1
+      fi
+      if [[ ${CHANNEL_SIGLEVEL:-} != "Required DatabaseRequired" ]]; then
+        printf 'Channel %s must use SigLevel Required DatabaseRequired.\n' "$name" >&2
+        return 1
+      fi
       printf '%s\n' "$name" >"$ANGEL_ETC/channel"
       {
         printf '# AngelOS!-Repository – erzeugt von `angel channel set %s`.\n' "$name"
@@ -471,9 +482,36 @@ cmd_channel() {
 }
 
 cmd_update() {
-  local current
+  local current file repo_conf=/etc/pacman.d/angelos-repo.conf
   current=$(cat "$ANGEL_ETC/channel" 2>/dev/null || printf 'stable')
-  printf 'Update-Kanal: %s%s%s\n' "$C_ACCENT" "$current" "$C_RESET"
+  printf 'Update channel: %s%s%s\n' "$C_ACCENT" "$current" "$C_RESET"
+  file="$ANGEL_ETC/channels/$current.conf"
+  if [[ ! -r $file ]]; then
+    printf 'Unknown update channel: %s (%s missing).\n' "$current" "$file" >&2
+    return 1
+  fi
+  # shellcheck source=/dev/null
+  source "$file"
+  if [[ -z ${CHANNEL_SERVER:-} || $CHANNEL_SERVER == *angelos.invalid* ||
+        $CHANNEL_SERVER == *example.com* || $CHANNEL_SERVER == *example.org* ||
+        $CHANNEL_SERVER == *placeholder* || $CHANNEL_SERVER == *PLACEHOLDER* ||
+        $CHANNEL_SERVER == *'<'* || $CHANNEL_SERVER == *'>'* ||
+        ${CHANNEL_SIGLEVEL:-} != "Required DatabaseRequired" ]]; then
+    printf 'Update channel %s is not configured for a real signed repository.\n' "$current" >&2
+    printf 'Edit %s before running angel update.\n' "$file" >&2
+    return 1
+  fi
+  if [[ ! -r $repo_conf ]]; then
+    printf 'Repository configuration missing: %s\n' "$repo_conf" >&2
+    printf 'Run: sudo angel channel set %s\n' "$current" >&2
+    return 1
+  fi
+  if grep -qE 'angelos\.invalid|example\.(com|org|net)|placeholder|PLACEHOLDER|<[^>]+>' "$repo_conf" ||
+     ! grep -qE '^[[:space:]]*SigLevel[[:space:]]*=[[:space:]]*Required DatabaseRequired([[:space:]]|$)' "$repo_conf"; then
+    printf 'Invalid repository configuration: %s\n' "$repo_conf" >&2
+    printf 'Contains a placeholder or does not require signatures. Run: sudo angel channel set %s\n' "$current" >&2
+    return 1
+  fi
   local -a pac
   if [[ $EUID -eq 0 ]]; then
     pac=(pacman -Syu "$@")

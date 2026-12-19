@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
 #
-# archiso-Profil für AngelOS! 1.0 (Auriel)
-# Erzeugt ein UEFI-bootfähiges, offline installierbares Live-System mit
-# AngelOS! Kernel 1.0 (Fable) und terminal-only Oberfläche (Hyprland + kitty + Zsh).
+# archiso profile for AngelOS! 1.0 (Auriel)
+# Builds a UEFI-bootable, offline-installable live system with
+# AngelOS! Kernel 1.0 (Fable) and a terminal-only desktop (Hyprland + kitty + Zsh).
 
 iso_name="angelos"
 iso_label="ANGELOS_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
 iso_publisher="AngelOS! Project <https://angelos.invalid>"
-iso_application="AngelOS! 1.0 (Auriel) – Live-System"
+iso_application="AngelOS! 1.0 (Auriel) – Live system"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
 install_dir="arch"
 buildmodes=('iso')

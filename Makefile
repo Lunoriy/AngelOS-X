@@ -68,7 +68,7 @@ repo: kernel
 	cd profile/repo && repo-add angelos.db.tar.zst linux-angel-*.pkg.tar.zst
 	./tools/sign-repo.sh sign
 
-keyring: keys
+keyring:
 	mkdir -p profile/repo
 	cp keys/angelos-repo.asc keyring/
 	cd keyring && makepkg -sf --noconfirm

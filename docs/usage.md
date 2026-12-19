@@ -63,8 +63,6 @@ whitespace, at least three of lowercase, uppercase, digits and symbols, no more
 than three identical characters in a row, no user name and no common or
 brand-related words.
 
-> **Screenshot placeholder:** `docs/images/installer-extra-packages.png`
-
 ## Commands
 
 `angel help` lists every subcommand. The most used ones:
@@ -187,12 +185,6 @@ TUI controls playback; `--audio` and `--terminal` run without a video window,
 `--volume` and `--speed` set start values. `angelVD stop` terminates the
 running instance.
 
-> **Screenshot placeholder:** `docs/images/control-center.png`
-
-> **Screenshot placeholder:** `docs/images/angelplayer.png`
-
-> **Screenshot placeholder:** `docs/images/angelvd.png`
-
 ## Preset and shell look
 
 The preset uses grayscale colors only, so the terminal background stays
@@ -207,10 +199,12 @@ for icons; for example `ttf-jetbrains-mono-nerd` is part of the image.
 ## Update channels and signing
 
 `/etc/angelos/channels/` defines `stable`, `preview` and `nightly`. Each file
-contains `CHANNEL_SERVER` and `CHANNEL_SIGLEVEL`. `sudo angel channel set
-<name>` writes the active channel and regenerates
+contains `CHANNEL_SERVER` and `CHANNEL_SIGLEVEL` (`Required DatabaseRequired`).
+`sudo angel channel set <name>` writes the active channel and regenerates
 `/etc/pacman.d/angelos-repo.conf`, which `/etc/pacman.conf` includes as
-`[angelos]`. `angel update` then runs `pacman -Syu`. Make sure
-`CHANNEL_SERVER` points at your repository.
+`[angelos]`. `angel update` validates the configuration and then runs
+`pacman -Syu`. Placeholder URLs are rejected.
 
-To build signed packages and the keyring, see [keyring/README.md](../keyring/README.md).
+To build signed packages and the keyring, see
+[update-channels.md](update-channels.md) and
+[keyring/README.md](../keyring/README.md).
