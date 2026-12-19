@@ -37,9 +37,10 @@ class Result:
     def verdict(self) -> str:
         return "FAIL" if self.has_fail() else "PASS"
 
-    def summary(self, title: str, verdict: str) -> str:
+    def summary(self, title: str, verdict: str,
+                heading: str = "QEMU smoke test") -> str:
         out: list[str] = []
-        out.append(f"# QEMU smoke test - {verdict}")
+        out.append(f"# {heading} - {verdict}")
         out.append("")
         out.append(f"**Result:** {verdict} - {title}")
         out.append("")
