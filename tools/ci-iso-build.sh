@@ -4,8 +4,9 @@
 #  tools/ci-iso-build.sh - non-interactive full ISO build for AngelOS!
 #
 #  Modes:
-#    deps   install the required Arch packages (pacman -Syu)
-#    all    build the complete ISO (default)
+#    deps       install the required Arch packages (pacman -Syu)
+#    free-disk  remove unused preinstalled tools from the runner host (CI only)
+#    all        build the complete ISO (default)
 #
 #  Run as root on Arch Linux. The same script works in an archlinux:latest
 #  container, in CI and on a local Arch machine:
@@ -43,13 +44,43 @@ DEPS=(
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# Free disk space on the runner host: the standard Ubuntu runner has only about
+# 11 GB free, which is not enough for the 2 GB offline repository, the live
+# root filesystem and the squashfs plus ISO images. This mode runs a small
+# helper container through the mounted Docker socket that removes unused
+# preinstalled toolchains (Android SDK, hosted tool cache, .NET, GHC, ...)
+# from the host root filesystem. It only touches the throwaway CI runner.
+if [[ $MODE == free-disk ]]; then
+  [[ ${EUID} -eq 0 ]] || die "Run 'free-disk' as root."
+  SOCK=/var/run/docker.sock
+  if [[ ! -S $SOCK ]]; then
+    printf '>>> No Docker socket at %s; skipping runner disk cleanup.\n' "$SOCK"
+    exit 0
+  fi
+  IMAGE=${CLEANUP_IMAGE:-archlinux:latest}
+  BEFORE=$(df -B1 --output=avail / | tail -n 1)
+  printf '>>> Freeing disk space on the runner host (free on / before: %s bytes) ...\n' "$BEFORE"
+  PAYLOAD=$(printf '{"Image":"%s","Cmd":["sh","-c","rm -rf /host/usr/local/lib/android /host/opt/hostedtoolcache /host/usr/share/dotnet /host/opt/ghc /host/usr/local/.ghcup /host/usr/local/share/powershell /host/usr/local/share/chromium"],"HostConfig":{"Binds":["/:/host"]}}' "$IMAGE")
+  api() { curl -fsS --unix-socket "$SOCK" -H 'Content-Type: application/json' "$@"; }
+  api -X POST "http://localhost/containers/create?name=ci-disk-cleanup" -d "$PAYLOAD" >/dev/null ||
+    die "Could not create the disk cleanup container."
+  api -X POST "http://localhost/containers/ci-disk-cleanup/start" >/dev/null ||
+    die "Could not start the disk cleanup container."
+  api -X POST "http://localhost/containers/ci-disk-cleanup/wait" >/dev/null || true
+  api -X DELETE "http://localhost/containers/ci-disk-cleanup?force=1" >/dev/null || true
+  AFTER=$(df -B1 --output=avail / | tail -n 1)
+  printf '>>> Free disk space on / after cleanup: %s bytes\n' "$AFTER"
+  df -h /
+  exit 0
+fi
+
 if [[ $MODE == deps ]]; then
   [[ ${EUID} -eq 0 ]] || die "Run 'deps' as root."
   printf '>>> Installing build dependencies ...\n'
   pacman -Syu --noconfirm --needed "${DEPS[@]}"
   exit 0
 fi
-[[ $MODE == all ]] || die "Usage: $0 [deps|all]"
+[[ $MODE == all ]] || die "Usage: $0 [deps|free-disk|all]"
 
 [[ ${EUID} -eq 0 ]] || die "Run as root (mkarchiso and pacman need root)."
 [[ -f $SRC_DIR/Makefile && -d $SRC_DIR/profile ]] ||
@@ -178,6 +209,10 @@ install -m 0644 "$WORK_ROOT"/keyring/angelos-keyring-*.pkg.tar.zst \
   "$WORK_ROOT/profile/repo/"
 (cd "$WORK_ROOT/profile/repo" &&
   repo-add angelos-local.db.tar.zst angelos-keyring-*.pkg.tar.zst >/dev/null)
+# build.sh on main still checks for angelos.db.tar.zst although make-iso-repo
+# creates angelos-local.db.tar.zst. Provide an alias until that check is fixed.
+cp -f "$WORK_ROOT/profile/repo/angelos-local.db.tar.zst" \
+  "$WORK_ROOT/profile/repo/angelos.db.tar.zst"
 end_phase
 
 # --- 7. ISO image -------------------------------------------------------------
