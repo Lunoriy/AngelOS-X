@@ -66,6 +66,24 @@ whitespace, at least three of lowercase, uppercase, digits and symbols, no more
 than three identical characters in a row, no user name and no common or
 brand-related words.
 
+Before partitioning, the installer checks the target: it must be a whole disk
+under `/dev`, at least 20 GiB, with no mounted partitions and must not hold the
+running live system. Without a target disk, or without `--yes` in a
+non-interactive shell, it stops before erasing anything. Invalid options or
+configuration exit with 2, failed prerequisite checks with 3, a rejected disk
+with 4 and a failed installation step with 5, each with a clear message; a
+failed or interrupted run unmounts the target again. `--dry-run` prints every
+step without a disk, and the log is written to `/var/log/angelos-install.log`.
+`/etc/fstab` and both systemd-boot entries use the filesystem UUID; the
+installer verifies the copied timer, keyring, wrapper, yazi configuration and
+file modes (755/644, sudoers 440) before it finishes.
+
+Offline tests: `python3 tools/test-qemu-install.py`. A real run needs an ISO and
+QEMU/OVMF: `python3 tools/qemu-install-test.py --dry-run` shows the plan;
+`python3 tools/qemu-install-test.py --iso out/angelos-*.iso` installs
+unattended into a QEMU disk, boots the installed disk and checks it up to the
+login prompt.
+
 ## Commands
 
 `angel help` lists every subcommand. The most used ones:

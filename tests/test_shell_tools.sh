@@ -691,6 +691,16 @@ test_mai_cli() {
   fi
 }
 
+test_installer_hardening() {
+  local out rc
+  out=$(bash "$ROOT/tests/test_installer_hardening.sh" 2>&1); rc=$?
+  check_rc "installer hardening suite exit" 0 "$rc"
+  check_contains "installer hardening suite summary" "0 failed" "$out"
+  if (( rc != 0 )); then
+    printf '%s\n' "$out" | grep '^FAIL' >&2 || true
+  fi
+}
+
 test_file_modes
 test_angel_frontend
 test_installer_frontend
@@ -705,6 +715,7 @@ test_angel_files_wrapper
 test_update_command
 test_boot_verify_tool
 test_angel_vlc_offline
+test_installer_hardening
 
 printf '\n%d passed, %d failed, %d skipped\n' "$passed" "$failed" "$skipped"
 if ((passed == 0)); then
