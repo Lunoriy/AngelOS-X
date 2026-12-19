@@ -661,6 +661,8 @@ AngelOS! – System-CLI
   angel vd <URL>            AngelVD: Video/Audio über libVLC
   angel vencord             Vencord für Discord einrichten
   angel media               Medienplayer (VLC-Umbau, mpv)
+  angel vlc [datei]         VLC Media Player starten
+  angel files [ordner]      Dateimanager (Yazi) starten
   angel bt                  Bluetooth-Manager
   angel net                 WLAN-/LAN-Manager
   angel audio               Audio-Eingabe/-Ausgabe und Streams
@@ -702,6 +704,8 @@ case ${1:-help} in
   vd | video | angelvd | angelVD) shift; exec angelVD "$@" ;;
   vencord | venCord) shift; exec angel-vencord "$@" ;;
   media | player) shift; exec angel-media "$@" ;;
+  vlc) shift; exec vlc "$@" ;;
+  files | yazi) shift; exec yazi "$@" ;;
   bt | bluetooth) shift; exec angel-bt "$@" ;;
   net | network | wlan) shift; exec angel-net "$@" ;;
   audio | sound | mixer) shift; exec angel-audio "$@" ;;
