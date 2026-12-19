@@ -1,5 +1,5 @@
-# AngelOS! 1.0 (Auriel) – Paketauswahl des Live-Systems
-# AngelOS! Kernel 1.0 (Fable), gebaut aus der Arch-Konfiguration
+# AngelOS! 1.0 (Auriel) - package selection for the live system
+# AngelOS! Kernel 1.0 (Fable), built from the Arch configuration
 linux-angel
 linux-firmware
 intel-ucode
@@ -7,7 +7,7 @@ amd-ucode
 mkinitcpio
 mkinitcpio-archiso
 
-# Basis
+# Base
 base
 systemd
 arch-install-scripts
@@ -57,14 +57,14 @@ kitty
 hyprpaper
 mpv
 
-# AngelVD – libVLC-Engine und Plugins
+# AngelVD - libVLC engine and plugins
 libvlc
 vlc-plugins-base
 vlc-plugins-extra
 vlc-plugins-video-output
 vlc-plugin-pulse
 
-# Netzwerk, Bluetooth & Audio
+# Network, Bluetooth & audio
 networkmanager
 bluez
 bluez-utils
@@ -75,10 +75,10 @@ alsa-utils
 alsa-ucm-conf
 sof-firmware
 
-# Portale für Desktop-Apps
+# Portals for desktop apps
 xdg-desktop-portal
 
-# Schriften
+# Fonts
 ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji

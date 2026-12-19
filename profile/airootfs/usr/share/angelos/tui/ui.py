@@ -1,9 +1,9 @@
-"""Gemeinsame Terminal-Oberfläche für die AngelOS!-Apps.
+"""Shared terminal interface for the AngelOS! apps.
 
-Design: schwarz/weiß, helle Graustufen (xterm 245–255), keine eigenen
-Hintergrundfarben. Auf einem transparenten Terminal oder über dem Video
-bleibt der Hintergrund sichtbar. Nerd-Font-Icons sind optional und fallen
-automatisch auf Textkürzel zurück (ANGELOS_ICONS=0).
+Design: black/white, light grayscale (xterm 245-255), no custom background
+colors. The background stays visible in a transparent terminal or over video.
+Nerd Font icons are optional and fall back to text labels automatically
+(ANGELOS_ICONS=0).
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ ASCII = {
     "volume": "VOL",
     "mute": "MUTE",
     "bt": "BT",
-    "wifi": "WLAN",
+    "wifi": "WIFI",
     "lan": "LAN",
     "network": "NET",
     "audio": "AUDIO",
@@ -203,7 +203,7 @@ def bar(percent: float, width: int = 12) -> str:
 
 
 class Palette:
-    """Graustufen-Paare ohne Hintergrundfarbe (transparent)."""
+    """Grayscale pairs without a background color (transparent)."""
 
     def __init__(self):
         self.enabled = curses.has_colors()
@@ -257,7 +257,7 @@ class Screen:
         self.body_top = 2
         self.body_bottom = max(3, self.h - 2)
 
-    # -- Grundzeichen -----------------------------------------------------
+    # -- Basic drawing ----------------------------------------------------
     def resize(self):
         self.h, self.w = self.stdscr.getmaxyx()
         self.body_top = 2
@@ -305,7 +305,7 @@ class Screen:
             self.put(y + row, x, "\u2502", "dim")
             self.put(y + row, x + width - 1, "\u2502", "dim")
 
-    # -- Rahmen -----------------------------------------------------------
+    # -- Frame ------------------------------------------------------------
     def header(self, title: str, subtitle: str = "", status: str = ""):
         self.resize()
         left = f"{icon('logo')} {title}"
@@ -365,7 +365,7 @@ class Screen:
         except curses.error:
             pass
 
-    # -- Dialoge ----------------------------------------------------------
+    # -- Dialogs ----------------------------------------------------------
     def _modal_rect(self, want_h: int, want_w: int) -> tuple[int, int, int, int]:
         height = max(4, min(self.h - 2, want_h))
         width = max(30, min(self.w - 2, want_w))
@@ -386,7 +386,7 @@ class Screen:
         self.put(y + 1, x + 2, f"{glyph} {title}", "strong", width - 4)
         for index, line in enumerate(lines[: height - 4]):
             self.put(y + 2 + index, x + 2, line, "text", width - 4)
-        self.put(y + height - 2, x + 2, "Enter / Esc schließen", "dim", width - 4)
+        self.put(y + height - 2, x + 2, "Enter / Esc to close", "dim", width - 4)
         self.end()
         if wait:
             while True:
@@ -394,7 +394,7 @@ class Screen:
                 if ch in (10, 13, 27, curses.KEY_ENTER, ord("q"), ord(" ")):
                     break
 
-    def confirm(self, question: str, danger: bool = False, yes: str = "Ja", no: str = "Nein") -> bool:
+    def confirm(self, question: str, danger: bool = False, yes: str = "Yes", no: str = "No") -> bool:
         width = max(40, min(self.w - 6, 74))
         lines = wrap_text(question, width - 4)
         height = len(lines) + 6
@@ -402,7 +402,7 @@ class Screen:
         selected = 0 if not danger else 1
         while True:
             self.panel(y, x, height, width, "")
-            self.put(y + 1, x + 2, f"{icon('warn')} Bestätigung", "strong", width - 4)
+            self.put(y + 1, x + 2, f"{icon('warn')} Confirmation", "strong", width - 4)
             for index, line in enumerate(lines):
                 self.put(y + 2 + index, x + 2, line, "text", width - 4)
             buttons = [f"[ {yes} ]", f"[ {no} ]"]
@@ -412,7 +412,7 @@ class Screen:
                 attr = "reverse" if index == selected else "muted"
                 self.put(by, bx, button, attr)
                 bx += text_width(button) + 2
-            self.put(y + height - 2, x + 2, "\u2190\u2192 wählen · Enter bestätigen · Esc abbrechen", "dim", width - 4)
+            self.put(y + height - 2, x + 2, "\u2190\u2192 choose · Enter confirm · Esc cancel", "dim", width - 4)
             self.end()
             ch = self.getch()
             if ch in (curses.KEY_LEFT, curses.KEY_RIGHT, ord("h"), ord("l"), ord("\t")):
@@ -449,10 +449,10 @@ class Screen:
                 shown = "\u2022" * len(value) if secret else "".join(value)
                 shown = shown[-field_width:]
                 if not shown:
-                    self.put(y + 3, x + 3, hint or "Eingabe …", "dim", field_width)
+                    self.put(y + 3, x + 3, hint or "Input ...", "dim", field_width)
                 else:
                     self.put(y + 3, x + 3, shown, "text", field_width)
-                self.put(y + height - 2, x + 3, "Enter übernehmen · Esc abbrechen", "dim", width - 6)
+                self.put(y + height - 2, x + 3, "Enter apply · Esc cancel", "dim", width - 6)
                 cursor_x = x + 3 + min(text_width("".join(value[-field_width:]) if not secret else "\u2022" * len(value[-field_width:])), field_width - 1)
                 try:
                     self.stdscr.move(y + 3, cursor_x)
@@ -516,7 +516,7 @@ class Screen:
 
     def choose(self, title: str, items: list[str], current: int = 0, descriptions: list[str] | None = None) -> int | None:
         if not items:
-            self.message(title, "Keine Einträge vorhanden.", "warn")
+            self.message(title, "No entries available.", "warn")
             return None
         selected = max(0, min(current, len(items) - 1))
         offset = 0
@@ -542,7 +542,7 @@ class Screen:
                 if descriptions and index < len(descriptions) and descriptions[index]:
                     self.put(y + 2 + row, x + 2 + 2 + text_width(items[index]) + 2,
                             clip(descriptions[index], max(0, width - 8 - text_width(items[index]))), "dim")
-            self.put(y + height - 2, x + 2, "\u2191\u2193 wählen · Enter übernehmen · Esc abbrechen", "dim", width - 4)
+            self.put(y + height - 2, x + 2, "\u2191\u2193 choose · Enter apply · Esc cancel", "dim", width - 4)
             self.end()
             ch = self.getch()
             if ch == -1:
