@@ -1,0 +1,15 @@
+# AngelOS! - Yazi file manager configuration
+# Theme and key bindings live in theme.toml and keymap.toml.
+
+[mgr]
+ratio = [1, 4, 3]
+sort_dir_first = true
+show_hidden = false
+show_symlink = true
+
+[opener]
+
+# Media files open with VLC, which is part of the base installation.
+play = [
+	{ run = "vlc %s1", desc = "VLC", orphan = true },
+]

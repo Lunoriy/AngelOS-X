@@ -1,5 +1,5 @@
-# AngelShell – Preset-Aliase
-# eza ist im Live-System und in installierten Systemen vorinstalliert.
+# AngelShell - preset aliases
+# eza is preinstalled in the live system and in installed systems.
 
 if (( $+commands[eza] )); then
   _angel_eza='--icons=never'
@@ -8,6 +8,12 @@ if (( $+commands[eza] )); then
   alias ll="eza -lah --group-directories-first $_angel_eza"
   alias la="eza -lah --group-directories-first $_angel_eza"
   alias tree="eza --tree $_angel_eza"
+fi
+
+# Yazi file manager (installed in the base system)
+if (( $+commands[yazi] )); then
+  alias files='yazi'
+  alias y='yazi'
 fi
 
 alias grep='grep --color=auto'

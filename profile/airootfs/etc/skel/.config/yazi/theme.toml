@@ -1,0 +1,35 @@
+# AngelOS! - Yazi theme (black and white, transparent-friendly)
+
+[flavor]
+dark = ""
+light = ""
+
+[mgr]
+cwd = { fg = "#ffffff", bold = true }
+find_keyword = { fg = "#ffffff", bold = true, underline = true }
+find_position = { fg = "#9e9e9e", bold = true }
+symlink_target = { fg = "#9e9e9e", italic = true }
+border_symbol = "│"
+border_style = { fg = "#9e9e9e" }
+marker_copied = { fg = "#ffffff", bg = "#ffffff" }
+marker_cut = { fg = "#9e9e9e", bg = "#9e9e9e" }
+marker_marked = { fg = "#d0d0d0", bg = "#d0d0d0" }
+marker_selected = { fg = "#ffffff", bg = "#ffffff" }
+marker_symbol = "│"
+
+[tabs]
+active = { fg = "#000000", bg = "#ffffff", bold = true }
+inactive = { fg = "#9e9e9e", bg = "reset" }
+
+[mode]
+normal_main = { fg = "#000000", bg = "#ffffff", bold = true }
+normal_alt = { fg = "#ffffff", bg = "#3a3a3a" }
+select_main = { fg = "#000000", bg = "#d0d0d0", bold = true }
+select_alt = { fg = "#ffffff", bg = "#3a3a3a" }
+unset_main = { fg = "#000000", bg = "#9e9e9e", bold = true }
+unset_alt = { fg = "#ffffff", bg = "#3a3a3a" }
+
+[indicator]
+parent = { reversed = true }
+current = { reversed = true }
+preview = { underline = true }
