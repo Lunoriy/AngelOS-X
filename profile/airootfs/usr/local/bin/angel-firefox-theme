@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angel-firefox-theme – installiert/entfernt das AngelOS-Glass-Profiltheme
-#  für das offizielle Arch-Paket `firefox` (kein Fork, kein Custom-Build).
+#  angel-firefox-theme - installs/removes the AngelOS Glass profile theme
+#  for the official Arch package `firefox` (no fork, no custom build).
 # ============================================================================
 set -uo pipefail
 
@@ -11,16 +11,16 @@ readonly PROFILE_NAME="angelos-glass"
 
 usage() {
   cat <<'EOF'
-angel-firefox-theme – AngelOS Glass für Firefox
+angel-firefox-theme - AngelOS Glass for Firefox
 
   angel-firefox-theme status [--user <name>]
   angel-firefox-theme install [--user <name>]
   angel-firefox-theme remove [--user <name>]
 
-Install legt ~/.mozilla/firefox/angelos-glass mit user.js und
-chrome/userChrome.css an und setzt profiles.ini auf dieses Profil.
-Remove löscht die kopierten Dateien; Firefox startet dann wieder
-mit seinem Standard-Look. Standardbenutzer ist der aufrufende Benutzer.
+Install creates ~/.mozilla/firefox/angelos-glass with user.js and
+chrome/userChrome.css and points profiles.ini at this profile.
+Remove deletes the copied files; Firefox then starts again
+with its default look. The default user is the calling user.
 EOF
 }
 
@@ -40,13 +40,13 @@ while (( $# > 0 )); do
     status | install | remove) action=$1; shift ;;
     --user) user=${2:-}; shift 2 ;;
     -h | --help) usage; exit 0 ;;
-    *) printf 'Unbekannte Option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
 home_dir=$(target_home "$user")
 if [[ -z $home_dir || ! -d $home_dir ]]; then
-  printf 'angel-firefox-theme: Benutzer oder Home nicht gefunden: %s\n' "${user:-$USER}" >&2
+  printf 'angel-firefox-theme: user or home not found: %s\n' "${user:-$USER}" >&2
   exit 1
 fi
 
@@ -60,14 +60,14 @@ ini="$ff_dir/profiles.ini"
 case $action in
   status)
     if [[ -r $user_js && -r $chrome_css ]]; then
-      printf 'AngelOS Glass: aktiv (%s)\n' "$profile_dir"
+      printf 'AngelOS Glass: active (%s)\n' "$profile_dir"
     else
-      printf 'AngelOS Glass: nicht installiert (%s)\n' "$profile_dir"
+      printf 'AngelOS Glass: not installed (%s)\n' "$profile_dir"
     fi
     ;;
   install)
     if [[ ! -r $THEME_SRC/user.js || ! -r $THEME_SRC/chrome/userChrome.css ]]; then
-      printf 'angel-firefox-theme: Theme-Dateien fehlen: %s\n' "$THEME_SRC" >&2
+      printf 'angel-firefox-theme: theme files missing: %s\n' "$THEME_SRC" >&2
       exit 1
     fi
     if [[ ! -d $ff_dir ]]; then
@@ -90,10 +90,10 @@ case $action in
       if [[ $user ]]; then
         chown "$user:" "$ini" 2>/dev/null || true
       fi
-      printf 'Profil als Standard eingetragen: %s\n' "$ini"
+      printf 'Profile set as default: %s\n' "$ini"
     fi
-    printf 'AngelOS Glass installiert: %s\n' "$profile_dir"
-    printf 'Firefox vollständig neu starten. Entfernen: angel-firefox-theme remove\n'
+    printf 'AngelOS Glass installed: %s\n' "$profile_dir"
+    printf 'Restart Firefox completely. Remove: angel-firefox-theme remove\n'
     ;;
   remove)
     rm -f "$user_js" "$chrome_css"
@@ -117,8 +117,8 @@ if not any(block.lstrip().startswith("[Profile") for block in kept):
     result = re.sub(r"\[General\][^\[]*", "[General]\nStartWithLastProfile=1\nVersion=2\n\n", result)
 open(path, "w", encoding="utf-8").write(result)
 PY
-      printf 'Profil aus %s entfernt.\n' "$ini"
+      printf 'Profile removed from %s.\n' "$ini"
     fi
-    printf 'AngelOS Glass entfernt. Firefox startet wieder mit Standard-Look.\n'
+    printf 'AngelOS Glass removed. Firefox starts again with the default look.\n'
     ;;
 esac

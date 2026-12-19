@@ -1,4 +1,4 @@
-# AngelShell – Shell-Profile
+# AngelShell - shell profiles
 
 typeset -ga ANGEL_PROFILES
 ANGEL_PROFILES=(development admin monitoring recovery)
@@ -34,7 +34,7 @@ _angel_profile_apply() {
       alias fsckroot='sudo fsck -f /dev/'
       ;;
     *)
-      print -r -- "Unbekanntes Profil: $profile" >&2
+      print -r -- "Unknown profile: $profile" >&2
       ;;
   esac
 }
@@ -43,7 +43,7 @@ _angel_profile_apply
 
 angel_profiles() {
   local profile
-  print -r -- "AngelShell-Profile:"
+  print -r -- "AngelShell profiles:"
   for profile in "${ANGEL_PROFILES[@]}"; do
     if [[ $profile == ${ANGEL_CFG[SHELL_PROFILE]:-development} ]]; then
       print -r -- "  * $profile"
@@ -52,5 +52,5 @@ angel_profiles() {
     fi
   done
   print -r -- ""
-  print -r -- "Wechseln mit: angel profile <name>  (danach `exec zsh`)"
+  print -r -- "Switch with: angel profile <name>  (then `exec zsh`)"
 }

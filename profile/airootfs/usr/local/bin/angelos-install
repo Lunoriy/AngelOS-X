@@ -667,7 +667,7 @@ create_user() {
 }
 
 create_layout() {
-  step "Lege AngelOS-Verzeichnislayout an"
+  step "Creating AngelOS directory layout"
   local dir uid gid
   local -a layout=(
     /boot/recovery

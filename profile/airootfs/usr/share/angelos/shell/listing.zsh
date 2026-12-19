@@ -1,6 +1,6 @@
-# AngelShell – Dateilisten (ls, tree) über die AngelOS-Terminal-Suite.
-# Die Logik liegt in angel-ls / angel-tree (Python, gleiche Rechteprüfung wie
-# die Sitzung). Hier nur die Shell-Anbindung, damit ls/tree überall greifen.
+# AngelShell - file listings (ls, tree) through the AngelOS terminal suite.
+# The logic lives in angel-ls / angel-tree (Python, same permission check as
+# the session). Only the shell binding is here so ls/tree work everywhere.
 
 if (( $+commands[angel-ls] )); then
   ls() { command angel-ls "$@" }

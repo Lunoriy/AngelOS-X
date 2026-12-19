@@ -1,14 +1,14 @@
 # ============================================================================
-#  AngelShell – globale interaktive Zsh-Konfiguration für AngelOS!
-#  Module liegen unter /usr/share/angelos/shell/*.zsh
-#  Standard-Look: das mitgelieferte Preset (schwarz/weiß, transparent).
+#  AngelShell - global interactive zsh config for AngelOS!
+#  Modules live in /usr/share/angelos/shell/*.zsh
+#  Default look: the bundled preset (black/white, transparent).
 # ============================================================================
 
 [[ -o interactive ]] || return 0
 
 [[ -r /etc/angelos/release ]] && source /etc/angelos/release
 
-# --- Konfiguration (System -> Benutzer) ------------------------------------
+# --- Config (system -> user) -----------------------------------------------
 typeset -gA ANGEL_CFG
 typeset -gA ANGEL_THEME
 
@@ -28,10 +28,10 @@ _angel_cfg_read /etc/angelos/terminal.conf
 _angel_cfg_read /etc/angelos/boot.conf
 _angel_cfg_read "$HOME/.config/angelos/settings.conf"
 
-# Preset-Schalter (Icons / fastfetch); können per Umgebung überschrieben werden.
+# Preset switches (icons / fastfetch); can be overridden by environment.
 export ANGELOS_ICONS=${ANGELOS_ICONS:-${ANGEL_CFG[PRESET_ICONS]:-1}}
 
-# --- Theme einlesen --------------------------------------------------------
+# --- Read theme ------------------------------------------------------------
 _angel_theme_read() {
   local name=${ANGEL_CFG[THEME]:-preset}
   local file="/usr/share/angelos/themes/${name}/theme.conf"
@@ -50,14 +50,14 @@ _angel_theme_read() {
 _angel_theme_read
 export ANGEL_THEME_NAME=${ANGEL_CFG[THEME]:-preset}
 
-# --- Module ----------------------------------------------------------------
+# --- Modules ----------------------------------------------------------------
 for _angel_module in themes profiles icons prompt plugins aliases history keys guard banner listing; do
   [[ -r /usr/share/angelos/shell/${_angel_module}.zsh ]] && \
     source /usr/share/angelos/shell/${_angel_module}.zsh
 done
 unset _angel_module
 
-# --- Grundverhalten --------------------------------------------------------
+# --- Base behavior ---------------------------------------------------------
 setopt AUTO_CD AUTO_PUSHD PUSHD_IGNORE_DUPS INTERACTIVE_COMMENTS
 setopt NO_BEEP NO_FLOW_CONTROL
 setopt PROMPT_SUBST

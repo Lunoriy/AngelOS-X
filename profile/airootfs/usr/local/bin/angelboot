@@ -105,7 +105,7 @@ cmd_phase() {
   delta=$(( ms - prev ))
 
   printf '%s|%s|%s\n' "$name" "$label" "$ms" >> "$TIMELINE"
-  kmsg "AngelBoot: [${n}/5] ${label} – ${ms} ms (+${delta} ms)"
+  kmsg "AngelBoot: [${n}/5] ${label} - ${ms} ms (+${delta} ms)"
   printf '%s[%d/5]%s %-22s %6d ms  %s(+%d ms)%s\n' \
     "$C_ACCENT" "$n" "$C_RESET" "$label" "$ms" "$C_DIM" "$delta" "$C_RESET"
 
@@ -154,7 +154,7 @@ cmd_timeline() {
     "$C_DIM" "$C_RESET"
 
   if command -v systemd-analyze >/dev/null 2>&1; then
-    printf '\n  %sFirmware/Kernel (systemd-analyze):%s\n' "$C_DIM" "$C_RESET"
+    printf '\n  %sFirmware/kernel (systemd-analyze):%s\n' "$C_DIM" "$C_RESET"
     systemd-analyze 2>/dev/null | sed 's/^/  /'
   fi
   printf '\n'

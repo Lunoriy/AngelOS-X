@@ -1,7 +1,7 @@
-# AngelShell – Theme-Objekt mit zwei Definitionen
-#   color : Dawn-Palette (dunkel, einheitlich für Prompt, ls, tree, Wingline, Kitty)
-#   mono  : Black-Grayscale-White (nur Schwarz/Grau/Weiß, Ergebnis über ✓ ✗ –)
-# Auswahl: ANGELOS_COLOR_MODE (color|mono) > COLOR_MODE in settings.conf/terminal.conf.
+# AngelShell - theme object with two definitions
+#   color : Dawn palette (dark, same for prompt, ls, tree, Wingline, kitty)
+#   mono  : black-gray-white (only black/gray/white, results via ✓ ✗ -)
+# Select: ANGELOS_COLOR_MODE (color|mono) > COLOR_MODE in settings.conf/terminal.conf.
 # Fallback: truecolor -> 256 -> 16 -> none (NO_COLOR, TERM=dumb, ANGELOS_COLOR_DEPTH).
 
 typeset -gA ANGEL_THEMES ANGEL_C ANGEL_COLOR_MODE_NAMES
@@ -53,8 +53,8 @@ _angel_color_mode() {
 }
 
 _angel_color_depth() {
-  # Nur Umgebung auswerten; ob stdout ein TTY ist, prüft der Aufrufer direkt
-  # (in $(...) wäre -t 1 sonst immer falsch).
+  # Check environment only; the caller checks whether stdout is a TTY
+  # (in $(...) -t 1 would always be false otherwise).
   if [[ -n ${NO_COLOR:-} || -n ${ANGELOS_ASCII:-} || ${TERM:-dumb} == dumb ]]; then
     print -r -- none; return
   fi
@@ -130,7 +130,7 @@ _angel_colors_refresh() {
     err     "${ANGEL_THEMES[$m-err]}"
     bg      "${ANGEL_THEMES[$m-bg]}"
   )
-  # Kompatibilität: alte Theme-Farben bleiben als Hex-Werte erhalten.
+  # Compatibility: old theme colors stay as hex values.
   local i
   for (( i = 1; i <= $#palette; i += 2 )); do
     ANGEL_C[hex-${palette[i]}]=${palette[i+1]}
@@ -146,7 +146,7 @@ angel_color() {
       case ${(L)value} in
         color|dawn|colour) value=color ;;
         mono|bw|gray|grayscale|black-grayscale-white) value=mono ;;
-        *) print -ru2 -- "Verwendung: angel color [show|set color|mono]"; return 1 ;;
+        *) print -ru2 -- "Usage: angel color [show|set color|mono]"; return 1 ;;
       esac
       if command -v angel >/dev/null 2>&1; then
         angel color set "$value"
@@ -155,13 +155,13 @@ angel_color() {
         _angel_colors_refresh
       fi
       ;;
-    *) print -ru2 -- "Verwendung: angel color [show|set color|mono]"; return 1 ;;
+    *) print -ru2 -- "Usage: angel color [show|set color|mono]"; return 1 ;;
   esac
 }
 
 angel_themes() {
   local dir=/usr/share/angelos/themes theme name
-  print -r -- "Verfügbare AngelShell-Themes:"
+  print -r -- "Available AngelShell themes:"
   for dir in /usr/share/angelos/themes/*(N/); do
     theme=${dir:t}
     name=""
@@ -173,6 +173,6 @@ angel_themes() {
     fi
   done
   print -r -- ""
-  print -r -- "Farbmodus: $(_angel_color_mode)  (angel color set color|mono)"
-  print -r -- "Wechseln mit: angel theme <name>"
+  print -r -- "Color mode: $(_angel_color_mode)  (angel color set color|mono)"
+  print -r -- "Switch with: angel theme <name>"
 }

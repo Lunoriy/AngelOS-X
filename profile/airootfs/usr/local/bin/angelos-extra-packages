@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Checkliste für zusätzliche Pakete während der AngelOS!-Installation.
+"""Checklist for extra packages during the AngelOS! installation.
 
-Die Oberfläche nutzt dieselbe schwarz/weiße TUI wie die AngelOS!-Apps.
-Sie schreibt die ausgewählten Paketnamen zeilenweise in --output.
+The UI uses the same black/white TUI as the AngelOS! apps.
+It writes the selected package names, one per line, to --output.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import ui
 
 DEFAULT_CATALOG = "/usr/share/angelos/install/extra-packages.tsv"
 PACKAGE_RE = re.compile(r"^[a-z0-9@._+][a-z0-9@._+-]*$")
-BASE_NOTE = "Basis: btop · fastfetch · eza · fzf · yazi · vlc — bereits enthalten"
+BASE_NOTE = "Base: btop · fastfetch · eza · fzf · yazi · vlc - already included"
 
 
 @dataclass(frozen=True)
@@ -35,11 +35,11 @@ class ExtraPackage:
 
 
 def parse_catalog(path: Path) -> list[ExtraPackage]:
-    """Liest package<TAB>kategorie<TAB>beschreibung aus dem Katalog."""
+    """Read package<TAB>category<TAB>description from the catalog."""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        raise ValueError(f"Katalog nicht lesbar: {path}: {exc}") from exc
+        raise ValueError(f"Catalog not readable: {path}: {exc}") from exc
 
     packages: list[ExtraPackage] = []
     seen: set[str] = set()
@@ -49,16 +49,16 @@ def parse_catalog(path: Path) -> list[ExtraPackage]:
             continue
         parts = [part.strip() for part in line.split("\t")]
         if len(parts) < 3:
-            raise ValueError(f"Katalogzeile {number}: Paket, Kategorie und Beschreibung erwartet")
+            raise ValueError(f"Catalog line {number}: package, category and description expected")
         package, category, description = parts[:3]
         if not PACKAGE_RE.fullmatch(package):
-            raise ValueError(f"Katalogzeile {number}: ungültiger Paketname {package!r}")
+            raise ValueError(f"Catalog line {number}: invalid package name {package!r}")
         if package in seen:
             continue
         seen.add(package)
         packages.append(ExtraPackage(package, category, description))
     if not packages:
-        raise ValueError("Der Paketkatalog ist leer.")
+        raise ValueError("The package catalog is empty.")
     return packages
 
 
@@ -84,8 +84,8 @@ class PackagePicker:
         screen.begin()
         screen.header(
             "INSTALLATION",
-            "Zusatzpakete · AngelOS!",
-            f"{self.count()} von {len(self.packages)} gewählt",
+            "Extra packages · AngelOS!",
+            f"{self.count()} of {len(self.packages)} selected",
         )
         screen.put(2, 1, BASE_NOTE, "muted", screen.w - 2)
 
@@ -101,12 +101,12 @@ class PackagePicker:
             self.draw_list(body_y, 0, list_height, screen.w)
             self.draw_preview(body_y + list_height, 0, preview_height, screen.w)
 
-        screen.footer("↑↓ · Leertaste ankreuzen · a alle · n keine · Enter OK · q Abbruch")
+        screen.footer("↑↓ · Space toggle · a all · n none · Enter OK · q cancel")
         screen.end()
 
     def draw_list(self, y: int, x: int, height: int, width: int) -> None:
         screen = self.screen
-        screen.panel(y, x, height, width, "Zusatzpakete")
+        screen.panel(y, x, height, width, "Extra packages")
         visible = max(1, height - 2)
         if self.index < self.offset:
             self.offset = self.index
@@ -129,7 +129,7 @@ class PackagePicker:
             screen.put(
                 y + height - 2,
                 x + 2,
-                f"{self.index + 1}/{len(self.packages)} · Leertaste wählt",
+                f"{self.index + 1}/{len(self.packages)} · Space selects",
                 "dim",
                 width - 4,
             )
@@ -140,7 +140,7 @@ class PackagePicker:
         if not self.packages:
             return
         package = self.packages[min(self.index, len(self.packages) - 1)]
-        state = "ausgewählt" if package.package in self.selected else "nicht ausgewählt"
+        state = "selected" if package.package in self.selected else "not selected"
         screen.put(y + 1, x + 2, f"{ui.icon('pkg')} {package.package}", "strong", width - 4)
         screen.put(y + 2, x + 2, f"{package.category} · {state}", "muted", width - 4)
         top = y + 3
@@ -151,7 +151,7 @@ class PackagePicker:
             screen.put(
                 y + height - 2,
                 x + 2,
-                "Basis bleiben immer installiert.",
+                "Base packages are always installed.",
                 "dim",
                 width - 4,
             )
@@ -164,7 +164,7 @@ class PackagePicker:
             self.selected.add(package)
 
     def handle_escape(self) -> bool:
-        """Wertet ein einzelnes Esc oder eine nicht dekodierte Pfeiltaste aus."""
+        """Handle a single Esc or an undecoded arrow key."""
         self.screen.stdscr.timeout(40)
         try:
             second = self.screen.getch()
@@ -217,16 +217,16 @@ class PackagePicker:
 
 def selftest() -> int:
     sample = (
-        "# Testkatalog\n"
-        "yazi\tDateien\tTUI-Dateimanager\n"
-        "cava\tAudio\tAudiovisualisierer\n"
+        "# Test catalog\n"
+        "yazi\tFiles\tTUI file manager\n"
+        "cava\tAudio\tAudio visualizer\n"
     )
     with tempfile.TemporaryDirectory(prefix="angel-extras-test-") as tmp:
         catalog = Path(tmp) / "catalog.tsv"
         catalog.write_text(sample, encoding="utf-8")
         packages = parse_catalog(catalog)
         assert [item.package for item in packages] == ["yazi", "cava"], packages
-        assert parse_selected("yazi, cava, unbekannt", packages) == {"yazi", "cava"}
+        assert parse_selected("yazi, cava, unknown", packages) == {"yazi", "cava"}
         assert parse_selected("", packages) == set()
     print("angelos-extra-packages selftest: ok")
     return 0
@@ -238,17 +238,17 @@ def main(argv: list[str] | None = None) -> int:
         return selftest()
 
     parser = argparse.ArgumentParser(
-        description="Zusatzpakete für AngelOS! auswählen",
+        description="Select extra packages for AngelOS!",
     )
-    parser.add_argument("--catalog", default=DEFAULT_CATALOG, help="TSV-Paketkatalog")
-    parser.add_argument("--selected", default="", help="bereits ausgewählte Pakete, Komma-getrennt")
-    parser.add_argument("--output", help="Datei für die ausgewählten Paketnamen")
+    parser.add_argument("--catalog", default=DEFAULT_CATALOG, help="TSV package catalog")
+    parser.add_argument("--selected", default="", help="already selected packages, comma-separated")
+    parser.add_argument("--output", help="file for the selected package names")
     args = parser.parse_args(argv)
 
     try:
         packages = parse_catalog(Path(args.catalog))
     except ValueError as exc:
-        print(f"Fehler: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         return 1
 
     selected = parse_selected(args.selected, packages)
@@ -263,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except curses.error as exc:
-        print(f"Terminaloberfläche nicht verfügbar: {exc}", file=sys.stderr)
+        print(f"Terminal UI not available: {exc}", file=sys.stderr)
         return 1
 
     if result != 0:
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             Path(args.output).write_text(text, encoding="utf-8")
         except OSError as exc:
-            print(f"Fehler beim Schreiben der Auswahl: {exc}", file=sys.stderr)
+            print(f"Error writing the selection: {exc}", file=sys.stderr)
             return 1
     else:
         print(text, end="")

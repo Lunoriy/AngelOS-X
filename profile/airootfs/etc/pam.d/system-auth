@@ -1,6 +1,6 @@
 #%PAM-1.0
-# AngelOS!: wie Arch Linux (pambase), ergänzt um pam_pwquality.
-# Die Passwortrichtlinie steht in /etc/security/pwquality.conf.
+# AngelOS!: like Arch Linux (pambase), plus pam_pwquality.
+# The password policy is in /etc/security/pwquality.conf.
 
 auth       required                    pam_faillock.so      preauth
 # Optionally use requisite above if you do not want to prompt for the password
