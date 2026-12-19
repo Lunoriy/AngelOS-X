@@ -215,6 +215,18 @@ shows playback, seek, volume and playlist. The app launcher lists `AngelOS VLC`
 (`angel-vlc.desktop`); see
 [angelvlc/README.md](../profile/airootfs/usr/share/angelos/angelvlc/README.md).
 
+- `angel-vlc` creates `~/.config/vlc/vlcrc` only when it is missing. Existing
+  files and their settings stay untouched; defaults are `aout=pulse` and German
+  audio/subtitles (`sub-language=de`, `audio-language=de`). An unwritable
+  config only warns, and defaults are then passed on the command line.
+- `--help` works without VLC or a display. Missing VLC exits 4 and names the
+  packages; bad files/URLs exit 2; no display exits 3. A running `angel-vlc` is
+  detected and not started twice or modified.
+- Startup errors show the VLC log tail instead of waiting forever. With VLC
+  versions that reject newer options, `angel-vlc` retries with the core RC
+  options. If no PipeWire/PulseAudio server is found, video starts with a
+  warning and without audio.
+
 ## Preset and shell look
 
 The preset uses grayscale colors only, so the terminal background stays
