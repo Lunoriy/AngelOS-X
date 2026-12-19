@@ -113,25 +113,13 @@ cmd_phase() {
 }
 
 cmd_ready() {
-  local ms seconds total
-  # The boot timeline lives in /run/angelos (root-owned). Use passwordless
-  # sudo only when it works; on installed systems fall back to a read-only
-  # report instead of failing.
-  if [[ ${EUID} -ne 0 && ! -w $STATE_DIR ]]; then
-    if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-      exec sudo -n "$0" ready "$@"
-    fi
-    total=0
-    [[ -r $TIMELINE ]] && total=$(awk -F'|' 'END { print $3 }' "$TIMELINE")
-    printf '\n'
-    printf '%s  ✦ SYSTEM READY%s  ·  read-only (run sudo angelboot ready to record)\n' "$C_ACCENT" "$C_RESET"
-    if [[ -n ${total:-} && $total != 0 ]]; then
-      printf '  %sTotal boot time: %s ms%s\n' "$C_DIM" "$total" "$C_RESET"
-    fi
-    printf '\n'
-    return 0
+  # Im Betrieb schreibt systemd die Timeline (root). Startet die Sitzung als
+  # Benutzer, wird der Root-Kontext über das Live-sudo einmalig genutzt.
+  if [[ ${EUID} -ne 0 && ! -w $STATE_DIR ]] && command -v sudo >/dev/null 2>&1; then
+    exec sudo -n "$0" ready "$@"
   fi
 
+  local ms seconds total
   ms=$(ms_now)
   seconds=$(awk -v ms="$ms" 'BEGIN { printf "%.3f", ms / 1000 }')
   printf 'ready|SYSTEM READY|%s\n' "$ms" >> "$TIMELINE"
@@ -143,7 +131,7 @@ cmd_ready() {
 
   printf '\n'
   printf '%s  ✦ SYSTEM READY%s  ·  %ss%s\n' "$C_ACCENT" "$C_RESET" "$seconds" "$C_DIM"
-  printf '  %sTotal boot time: %s ms%s\n\n' "$C_DIM" "$total" "$C_RESET"
+  printf '  %sGesamte Bootdauer: %s ms%s\n\n' "$C_DIM" "$total" "$C_RESET"
 }
 
 cmd_timeline() {
