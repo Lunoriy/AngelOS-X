@@ -36,7 +36,7 @@ It does not duplicate the QEMU boot logic.
 | boot display (splash/video frames) | normal boot (`angelos.boot=normal`): screendump frames every 5 s from the kernel start until the serial login prompt; captures the boot video | `boot-01.png` ... |
 | desktop (top bar) | workspace 1 after serial login as `angel` | `desktop.png` |
 | shell (kitty) | existing kitty window, or `hyprctl dispatch exec kitty` | `shell.png` |
-| terminal (glass, kitty + blur) | workspace 5, `/tmp/angelos-glass-terminal.sh` runs `kitty --title GlassTerminal -e sh -c "angel status ..."`; verified via `hyprctl clients`; detail includes the kitty opacity config | `terminal-glass.png` |
+| terminal (glass, kitty + blur) | workspace 5, `/tmp/angelos-glass-terminal.sh` runs `kitty --title GlassTerminal -e sh -c \"angel status ...\"`; verified via `hyprctl clients`; detail includes the kitty opacity config | `terminal-glass.png` |
 | control center (bar dropdown) | QEMU pointer click on the top bar, verified with `hyprctl layers` (`angelos-control`) | `control-center.png` |
 | app launcher (SUPER+Space) | QEMU key event `SUPER+Space`, fallback `hyprctl dispatch exec angel-launcher` | `app-launcher.png` |
 | Angel Player (glass, angelvd) | QEMU key event `SUPER+Alt+V` (real keybind in `conf/keybinds.lua`), fallback `hyprctl dispatch exec angelvd` | `angelplayer.png` |
@@ -53,7 +53,7 @@ A scene that does not start is reported as FAIL, not replaced by a fake.
 The AngelOS VLC controller scene plays a real clip when one is found in the
 live profile (`/usr/share/angelos/**`, `/home/angel/Videos`,
 `/home/angel/Music`; for example `backgrounds/angelos-auriel.mp4` or
-`boot/angelos-boot.mp4`). If no clip exists, it starts `angel vlc` with an
+`boot/angelos-orbital-loop.mp4`). If no clip exists, it starts `angel vlc` with an
 empty playlist and says so in the report.
 
 The installer screen is captured without installing: the second boot only
