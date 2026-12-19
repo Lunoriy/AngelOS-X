@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""AngelLog – zentrales, farbiges Log-Frontend für AngelOS!
+"""AngelLog - central, colored log frontend for AngelOS!
 
-Liest das systemd-Journal (und damit auch Kernel-Meldungen) und stellt es
-mit Zeitstempel, Priorität, Quelle und Filtermöglichkeiten dar.
+Reads the systemd journal (and with it kernel messages) and shows them
+with timestamp, priority, source and filters.
 """
 
 from __future__ import annotations
@@ -165,7 +165,7 @@ def run(args) -> int:
             bufsize=1,
         )
     except FileNotFoundError:
-        print("angellog: journalctl nicht gefunden.", file=sys.stderr)
+        print("angellog: journalctl not found.", file=sys.stderr)
         return 1
 
     assert process.stdout is not None
@@ -213,44 +213,44 @@ def run(args) -> int:
         print(stderr.strip(), file=sys.stderr)
         return 1
     if shown == 0 and not args.json:
-        print(f"{DIM}Keine passenden Meldungen.{RESET}", file=sys.stderr)
+        print(f"{DIM}No matching messages.{RESET}", file=sys.stderr)
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="angellog",
-        description="AngelLog – farbiges Live-Logging für AngelOS!",
-        epilog="Beispiele: angellog -f  ·  angellog -p err -b  ·  angellog -u NetworkManager",
+        description="AngelLog - colored live logging for AngelOS!",
+        epilog="Examples: angellog -f  ·  angellog -p err -b  ·  angellog -u NetworkManager",
     )
-    parser.add_argument("-f", "--follow", action="store_true", help="live mitlesen")
+    parser.add_argument("-f", "--follow", action="store_true", help="follow live")
     parser.add_argument(
-        "-n", "--lines", type=int, default=30, help="Anzahl Zeilen (Standard: 30)"
+        "-n", "--lines", type=int, default=30, help="number of lines (default: 30)"
     )
     parser.add_argument(
         "-p",
         "--priority",
-        help="Mindestpriorität: emerg|alert|crit|err|warning|notice|info|debug oder 0-7",
+        help="minimum priority: emerg|alert|crit|err|warning|notice|info|debug or 0-7",
     )
-    parser.add_argument("-u", "--unit", action="append", help="Systemd-Unit filtern")
-    parser.add_argument("-b", "--boot", action="store_true", help="nur aktueller Boot")
-    parser.add_argument("-s", "--since", help="ab Zeitpunkt (journalctl-Syntax)")
-    parser.add_argument("--until", help="bis Zeitpunkt (journalctl-Syntax)")
+    parser.add_argument("-u", "--unit", action="append", help="filter by systemd unit")
+    parser.add_argument("-b", "--boot", action="store_true", help="current boot only")
+    parser.add_argument("-s", "--since", help="from time (journalctl syntax)")
+    parser.add_argument("--until", help="until time (journalctl syntax)")
     parser.add_argument(
         "--source",
         choices=["all", "kernel", "system"],
         default="all",
-        help="Kernel- oder Systemmeldungen",
+        help="kernel or system messages",
     )
-    parser.add_argument("-g", "--grep", help="Textsuche in der Meldung")
-    parser.add_argument("--json", action="store_true", help="Roh-JSON ausgeben")
-    parser.add_argument("--no-color", action="store_true", help="ohne Farben")
-    parser.add_argument("-v", "--verbose", action="store_true", help="journalctl-Aufruf zeigen")
+    parser.add_argument("-g", "--grep", help="text search in the message")
+    parser.add_argument("--json", action="store_true", help="output raw JSON")
+    parser.add_argument("--no-color", action="store_true", help="without colors")
+    parser.add_argument("-v", "--verbose", action="store_true", help="show journalctl call")
     args = parser.parse_args()
 
     if args.priority and args.priority not in PRIORITY_NAMES:
         if args.priority not in PRIORITY_NAMES.values():
-            parser.error("unbekannte Priorität: %s" % args.priority)
+            parser.error("unknown priority: %s" % args.priority)
 
     return run(args)
 
