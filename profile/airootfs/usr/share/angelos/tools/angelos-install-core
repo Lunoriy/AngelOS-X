@@ -491,6 +491,7 @@ copy_live_assets() {
     /usr/local/bin/angel-vencord \
     /usr/local/bin/angel-firefox-theme \
     /usr/local/bin/angelVD \
+    /usr/local/bin/angelvd \
     /usr/local/bin/angel-media \
     /usr/local/bin/angel-bt \
     /usr/local/bin/angel-net \
