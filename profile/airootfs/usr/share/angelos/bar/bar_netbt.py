@@ -94,7 +94,7 @@ class BtState:
 # --- Parsers ---------------------------------------------------------------
 
 def split_fields(line: str) -> list[str]:
-    """Split an nmcli -t line on unescaped colons and unescape \\: and \\\\""""
+    """Split an nmcli -t line on unescaped colons and unescape \\: and \\\\"""
     fields: list[str] = []
     current: list[str] = []
     index = 0
