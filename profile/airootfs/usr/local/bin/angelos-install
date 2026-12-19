@@ -186,7 +186,7 @@ check_prerequisites() {
   [[ $HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] || die "Ungültiger Hostname."
   [[ $USERNAME =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Ungültiger Benutzername."
   [[ -e /usr/share/zoneinfo/$TIMEZONE ]] || die "Unbekannte Zeitzone: $TIMEZONE"
-  [[ " ${LOCALE} " =~ [[:space:]][A-Za-z_]+\\.UTF-8[[:space:]] ]] ||
+  [[ " ${LOCALE} " =~ [[:space:]][A-Za-z_]+\.UTF-8[[:space:]] ]] ||
     die "Locale muss auf .UTF-8 enden."
 }
 
