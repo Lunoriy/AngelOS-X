@@ -20,7 +20,9 @@ make iso        # out/angelos-<YYYY.MM.DD>-x86_64.iso
 make run        # boot the ISO in QEMU (UEFI)
 ```
 
-The kernel build needs `/boot/config-linux` or a verified `kernel/arch.config`. The build machine needs network access once; the installation does not.
+The kernel source, base configuration and patches are vendored in `kernel/`;
+`make kernel` needs no network access. See [kernel/README.md](kernel/README.md)
+for the layout and the kernel update workflow.
 
 ## Usage
 
@@ -35,7 +37,7 @@ The ISO boots into the installer on tty1. The live system is the **Normal** entr
 
 ## Documentation
 
-- [Project concept](docs/concept.md) · [Kernel package](kernel/) · [Branding](branding/README.md)
+- [Project concept](docs/concept.md) · [Kernel package](kernel/README.md) · [Branding](branding/README.md)
 - [Repository signing](keyring/README.md) · [Public key](keys/README.md)
 
 ## Status

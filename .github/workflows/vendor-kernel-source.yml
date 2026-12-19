@@ -1,0 +1,81 @@
+name: Vendor pinned kernel source
+
+on:
+  push:
+    branches:
+      - feat/kernel-in-repo
+    paths:
+      - .github/workflows/vendor-kernel-source.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vendor-kernel-source
+  cancel-in-progress: false
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/kernel-in-repo
+          fetch-depth: 0
+
+      - name: Download and verify pinned Linux 7.3.5 source, base config and base patch
+        run: |
+          set -euo pipefail
+
+          # Complete Linux 7.3.5 source archive, split into parts below 100 MB.
+          curl -fsSL -o /tmp/linux-7.3.5.tar.xz \
+            https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.5.tar.xz
+          echo "8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990  /tmp/linux-7.3.5.tar.xz" | sha256sum -c -
+          rm -rf /tmp/kparts && mkdir -p /tmp/kparts
+          split -b 48M -d -a 2 /tmp/linux-7.3.5.tar.xz /tmp/kparts/linux-7.3.5.tar.xz.part-
+          mkdir -p kernel/source
+          rm -f kernel/source/linux-7.3.5.tar.xz.part-*
+          cp /tmp/kparts/linux-7.3.5.tar.xz.part-* kernel/source/
+
+          # Frozen 7.3.5 base configuration from the pinned upstream tag,
+          # debranded for AngelOS.
+          curl -fsSL -o /tmp/base.config \
+            'https://gitlab.archlinux.org/api/v4/projects/42594/repository/files/config.x86_64/raw?ref=d921c20ed125e79b4d0d7f100aeba9cdbf17043e'
+          echo "75366b057ddfafeb2c02a902aebdcbeb36ddcd56de74c82b1eadf4fac308555a  /tmp/base.config" | sha256sum -c -
+          sed -e 's|^# Linux/x86 7\.3\.5-arch1 Kernel Configuration$|# Linux/x86 7.3.5 AngelOS! Kernel Configuration|' \
+              -e 's|^CONFIG_DEFAULT_HOSTNAME="archlinux"$|CONFIG_DEFAULT_HOSTNAME="angelos"|' \
+              -e 's|^CONFIG_DRM_PANIC_SCREEN_QR_CODE_URL=.*$|CONFIG_DRM_PANIC_SCREEN_QR_CODE_URL=""|' \
+              /tmp/base.config > kernel/angelos-base.config
+          echo "3debd95d48b1d7906746dfdbc6342ce9bf6c6059c47c0ab0927ff6b0b0f5bf66  kernel/angelos-base.config" | sha256sum -c -
+
+          # Base patch from the pinned 7.3.5-arch1 tag, with the Makefile
+          # version hunk removed so the release string stays AngelOS-owned.
+          curl -fsSL -o /tmp/base.patch.zst \
+            https://github.com/archlinux/linux/releases/download/v7.3.5-arch1/linux-v7.3.5-arch1.patch.zst
+          echo "ab8cc9a56046bfdcbe8741283cb642fcb1ab25de4ac2b66fe655dd34e3ddc3b6  /tmp/base.patch.zst" | sha256sum -c -
+          zstd -dc /tmp/base.patch.zst > /tmp/base.patch
+          python3 - <<'PY'
+          import re
+          src = open('/tmp/base.patch').read()
+          src = src[src.index('diff --git '):]
+          parts = re.split(r'(?=^diff --git )', src, flags=re.M)
+          keep = [p for p in parts if p.strip() and 'a/Makefile' not in p.split('\n', 1)[0]]
+          open('kernel/0000-angelos-base.patch', 'w').write(''.join(keep))
+          PY
+          echo "f59ad9fee5008d6521164bb3ee405c6db3791fa17297cf37d644a144565ed2f0  kernel/0000-angelos-base.patch" | sha256sum -c -
+
+          ls -l kernel/source kernel/angelos-base.config kernel/0000-angelos-base.patch
+
+      - name: Commit vendored source
+        run: |
+          set -euo pipefail
+          git config user.name "Lunoriy"
+          git config user.email "297418407+Lunoriy@users.noreply.github.com"
+          git add kernel/source kernel/angelos-base.config kernel/0000-angelos-base.patch
+          if git diff --cached --quiet; then
+            echo "Vendored source already present."
+            exit 0
+          fi
+          git commit -m "Vendor pinned Linux 7.3.5 kernel source, base config and base patch"
+          git push origin HEAD:feat/kernel-in-repo
