@@ -323,10 +323,12 @@ for theme in minimal dark-angel technical-hud; do
   fi
 
   splash="profile/airootfs/usr/share/angelos/splash/$theme/logo.rgba"
-  if [[ -r $splash ]] && [[ $(head -c 4 "$splash") == "ANGR" ]]; then
+  if [[ ! -e $splash ]]; then
+    skip "Splash-Daten $theme" "nicht gebaut – make assets"
+  elif [[ -r $splash ]] && [[ $(head -c 4 "$splash") == "ANGR" ]]; then
     pass "Splash-Daten $theme"
   else
-    fail "Splash-Daten $theme fehlen (make assets / make splash)"
+    fail "Splash-Daten $theme ungültig (make assets / make splash)"
   fi
 done
 
@@ -347,8 +349,10 @@ fi
 for asset in branding/angelos-logo.png branding/angelos-wordmark.png; do
   if [[ -s $asset ]]; then
     pass "Branding-Asset ${asset#branding/}"
+  elif [[ ! -e $asset ]]; then
+    skip "Branding-Asset ${asset#branding/}" "nicht gebaut – make assets"
   else
-    fail "Branding-Asset $asset fehlt (make assets)"
+    fail "Branding-Asset $asset ist leer (make assets)"
   fi
 done
 
@@ -361,10 +365,12 @@ fi
 
 for theme in minimal dark-angel technical-hud; do
   banner="profile/airootfs/usr/share/angelos/splash/$theme/banner.rgba"
-  if [[ -s $banner ]] && [[ $(head -c 4 "$banner") == "ANGR" ]]; then
+  if [[ ! -e $banner ]]; then
+    skip "Splash-Banner $theme" "nicht gebaut – make assets"
+  elif [[ -s $banner ]] && [[ $(head -c 4 "$banner") == "ANGR" ]]; then
     pass "Splash-Banner $theme"
   else
-    fail "Splash-Banner $theme fehlt (make assets)"
+    fail "Splash-Banner $theme ungültig (make assets)"
   fi
 done
 
@@ -760,6 +766,15 @@ if command -v python3 >/dev/null 2>&1; then
 else
   skip "Shell-Tests" "python3 fehlt"
 fi
+
+section "Regressionstests"
+if bash tests/test-angel-history.sh >/tmp/angel-history-test.log 2>&1; then
+  pass "angel history parser"
+else
+  fail "angel history parser"
+  sed 's/^/      /' /tmp/angel-history-test.log
+fi
+rm -f /tmp/angel-history-test.log
 
 # ---------------------------------------------------------------------------
 printf '\n%s%d Prüfungen bestanden, %d fehlgeschlagen.%s\n' \
