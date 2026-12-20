@@ -12,14 +12,37 @@ import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
+
+from bar_model import bt_profile_label, parse_wpctl_volume
 
 BASE_ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
 MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+PROFILE_RE = re.compile(r"^[A-Za-z0-9_.+-]+$")
 FAIL_RE = re.compile(
     r"(Failed|org\.bluez\.Error|not available|No such device|timed out|Rejected|Refused|denied)",
     re.IGNORECASE,
 )
+
+
+def normalize_mac(mac: str) -> str:
+    value = (mac or "").strip().upper()
+    return value if MAC_RE.match(value) else ""
+
+
+def normalize_profile(name: str) -> str:
+    return (name or "").strip().lower().replace("_", "-")
+
+
+def is_a2dp_sink(name: str) -> bool:
+    profile = normalize_profile(name)
+    return profile == "a2dp-sink" or profile.startswith("a2dp-sink-")
+
+
+def is_headset_profile(name: str) -> bool:
+    profile = normalize_profile(name)
+    return profile.startswith("headset-head-unit") or profile in ("hsp-hfp", "headset")
 
 
 def default_runner(args: list[str], timeout: float = 10.0,
@@ -81,6 +104,44 @@ class BtDevice:
 
 
 @dataclass(frozen=True)
+class BtAudioState:
+    """PipeWire/PulseAudio view of a connected Bluetooth audio device."""
+    card: str = ""
+    profile: str = ""
+    profiles: tuple[str, ...] = ()
+    volume: int | None = None
+    muted: bool = False
+
+    @property
+    def available(self) -> bool:
+        return bool(self.card)
+
+    @property
+    def profile_label(self) -> str:
+        return bt_profile_label(self.profile)
+
+    @property
+    def a2dp_available(self) -> bool:
+        return any(is_a2dp_sink(name) for name in self.profiles)
+
+    @property
+    def headset_available(self) -> bool:
+        return any(is_headset_profile(name) for name in self.profiles)
+
+
+@dataclass(frozen=True)
+class BtCard:
+    name: str = ""
+    address: str = ""
+    profiles: tuple[tuple[str, bool], ...] = ()
+    active_profile: str = ""
+
+    @property
+    def profile_names(self) -> tuple[str, ...]:
+        return tuple(name for name, available in self.profiles if available)
+
+
+@dataclass(frozen=True)
 class BtState:
     available: bool = False
     service_active: bool | None = None
@@ -89,6 +150,7 @@ class BtState:
     mac: str = ""
     connected_mac: str = ""
     connected_name: str = ""
+    audio: BtAudioState = field(default_factory=BtAudioState)
 
 
 # --- Parsers ---------------------------------------------------------------
@@ -225,6 +287,144 @@ def error_line(out: str, err: str, fallback: str) -> str:
     return lines[-1] if lines else fallback
 
 
+def bt_action_error(text: str, fallback: str) -> str:
+    """Translate raw bluetoothctl output into a short English message."""
+    low = text.lower()
+    if any(marker in low for marker in
+           ("not available", "not found", "no such device", "doesnotexist")):
+        return "Device is no longer available. Scan again."
+    if any(marker in low for marker in ("notready", "not ready", "not powered", "powered: no")):
+        return "Bluetooth is off"
+    if any(marker in low for marker in
+           ("authenticationfailed", "authenticationrejected",
+            "authenticationcanceled", "authenticationcancelled")):
+        return "Pairing failed: authentication was rejected"
+    if any(marker in low for marker in
+           ("connectionattemptfailed", "page timeout", "page timed out", "timed out")):
+        return "Could not reach the device. Make sure it is on and in range."
+    return error_line("", text, fallback)
+
+
+def parse_pactl_cards(text: str) -> list[BtCard]:
+    """Parse `pactl list cards` into cards with profile availability."""
+    cards: list[BtCard] = []
+    blocks = re.split(r"(?m)^Card #", text)
+    for block in blocks[1:]:
+        name_match = re.search(r"^\s*Name:\s*(\S+)", block, re.M)
+        name = name_match.group(1).strip() if name_match else ""
+        if not name:
+            continue
+        active_match = re.search(r"^\s*Active Profile:\s*(\S+)", block, re.M)
+        active = active_match.group(1).strip() if active_match else ""
+        address = ""
+        addr_match = re.search(
+            r'device\.string\s*=\s*"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})"', block)
+        if not addr_match:
+            addr_match = re.search(
+                r'api\.bluez5\.address\s*=\s*"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})"', block)
+        if addr_match:
+            address = addr_match.group(1).upper()
+        elif name.lower().startswith("bluez_card."):
+            suffix = name.split(".", 1)[1]
+            if MAC_RE.match(suffix.replace("_", ":")):
+                address = suffix.replace("_", ":").upper()
+        profiles: list[tuple[str, bool]] = []
+        lines = block.splitlines()
+        for index, raw in enumerate(lines):
+            if raw.strip().startswith("Profiles:"):
+                base_indent = len(raw) - len(raw.lstrip())
+                for entry in lines[index + 1:]:
+                    if not entry.strip():
+                        continue
+                    indent = len(entry) - len(entry.lstrip())
+                    if indent <= base_indent:
+                        break
+                    if ":" not in entry:
+                        continue
+                    profile, rest = entry.strip().split(":", 1)
+                    profile = profile.strip()
+                    if not profile:
+                        continue
+                    avail_match = re.search(r"available:\s*(yes|no)", rest, re.IGNORECASE)
+                    available = True if avail_match is None else avail_match.group(1).lower() == "yes"
+                    profiles.append((profile, available))
+                break
+        cards.append(BtCard(name=name, address=address, profiles=tuple(profiles),
+                            active_profile=active))
+    return cards
+
+
+def find_bt_card(cards: list[BtCard], mac: str) -> BtCard | None:
+    target = normalize_mac(mac)
+    if not target:
+        return None
+    target_digits = target.replace(":", "_").lower()
+    for card in cards:
+        if card.address.upper() == target:
+            return card
+        if card.name.lower().endswith(target_digits):
+            return card
+    return None
+
+
+def pick_a2dp_profile(profiles: tuple[str, ...] | list[str]) -> str:
+    for name in profiles:
+        if is_a2dp_sink(name):
+            return name
+    return ""
+
+
+def choose_bt_profile(card: BtCard | None, preference: str) -> str:
+    """Resolve a UI profile choice (a2dp, hfp) to an available profile name."""
+    if card is None:
+        return ""
+    available = [name for name in card.profile_names if normalize_profile(name) != "off"]
+    pref = normalize_profile(preference)
+    if pref in ("a2dp", "a2dp-sink", "music", "media"):
+        return pick_a2dp_profile(available)
+    if pref in ("hfp", "hsp", "headset", "headset-head-unit", "mic", "microphone"):
+        for wanted in ("headset-head-unit", "headset-head-unit-msbc",
+                       "headset-head-unit-cvsd", "hsp-hfp", "headset"):
+            for name in available:
+                if normalize_profile(name) == wanted:
+                    return name
+        for name in available:
+            if is_headset_profile(name):
+                return name
+        return ""
+    for name in available:
+        if normalize_profile(name) == pref:
+            return name
+    return ""
+
+
+def build_pair_script(mac: str) -> str:
+    """Interactive bluetoothctl script with an agent so pairing can complete."""
+    return ("agent KeyboardDisplay\n"
+            "default-agent\n"
+            f"pair {mac}\n"
+            "yes\n"
+            "quit\n")
+
+
+def classify_pair_output(text: str, rc: int) -> tuple[bool, str]:
+    low = text.lower()
+    if "pairing successful" in low or "alreadyexists" in low or "already paired" in low:
+        return True, "Paired"
+    if "confirm passkey" in low or "request confirmation" in low:
+        return False, ("Passkey confirmation was not completed. "
+                       "Confirm the code on the device and try again.")
+    if "enter pin" in low or "pin code" in low or "request pin" in low or "enter passkey" in low:
+        return False, "This device requires a PIN or passkey. Use `angel bt` to enter it."
+    if "no agent" in low:
+        return False, "Bluetooth pairing agent is not available. Try again."
+    if rc == 124 or "timed out" in low:
+        return False, "Pairing timed out"
+    if rc != 0 or "failed to pair" in low or "org.bluez.error" in low:
+        return False, bt_action_error(text, "Pairing failed")
+    return True, "Paired"
+
+
 # --- Status text for the panel ---------------------------------------------
 
 def wifi_status_text(state: WifiState) -> str:
@@ -261,7 +461,13 @@ def bt_status_text(state: BtState) -> str:
     if not state.powered:
         return "Off"
     if state.connected_name:
-        return f"On · Connected: {state.connected_name}"
+        parts = [f"On · Connected: {state.connected_name}"]
+        audio = state.audio
+        if audio.profile:
+            parts.append(audio.profile_label or audio.profile)
+        if audio.volume is not None:
+            parts.append("Muted" if audio.muted else f"{audio.volume}%")
+        return " · ".join(parts)
     return f"On · {state.alias}" if state.alias else "On"
 
 
@@ -273,12 +479,17 @@ def bt_row_text(device: BtDevice) -> str:
 class NetBtBackend:
     """Small command layer around nmcli and bluetoothctl."""
 
-    def __init__(self, runner=default_runner, have=None, sudo_prefix=None):
+    def __init__(self, runner=default_runner, have=None, sudo_prefix=None,
+                 audio_probe_attempts: int = 4, audio_probe_delay: float = 0.35,
+                 sleep=time.sleep):
         self._run = runner
         self._have = have or shutil.which
         if sudo_prefix is None:
             sudo_prefix = ["sudo", "-n"] if os.geteuid() != 0 and shutil.which("sudo") else []
         self.sudo = list(sudo_prefix)
+        self.audio_probe_attempts = max(1, int(audio_probe_attempts))
+        self.audio_probe_delay = max(0.0, float(audio_probe_delay))
+        self._sleep = sleep
 
     def _command(self, args: list[str], privileged: bool) -> list[str]:
         return self.sudo + args if privileged and self.sudo else args
@@ -396,6 +607,63 @@ class NetBtBackend:
             return False
         return None
 
+    def _pactl_card(self, mac: str) -> BtCard | None:
+        if not self._have("pactl"):
+            return None
+        rc, out, _ = self._call(["pactl", "list", "cards"], timeout=5)
+        if rc != 0:
+            return None
+        return find_bt_card(parse_pactl_cards(out), mac)
+
+    def _wait_for_card(self, mac: str) -> BtCard | None:
+        for index in range(self.audio_probe_attempts):
+            card = self._pactl_card(mac)
+            if card is not None:
+                return card
+            if index + 1 < self.audio_probe_attempts:
+                self._sleep(self.audio_probe_delay)
+        return None
+
+    def bt_audio_state(self, mac: str = "") -> BtAudioState:
+        """Read the PipeWire/BlueZ card profile and default sink volume."""
+        target = normalize_mac(mac) if mac else ""
+        if mac and not target:
+            return BtAudioState()
+        card = self._pactl_card(target)
+        if card is None:
+            return BtAudioState()
+        volume: int | None = None
+        muted = False
+        if self._have("wpctl"):
+            rc, out, _ = self._call(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=4)
+            if rc == 0:
+                volume, muted = parse_wpctl_volume(out)
+        return BtAudioState(
+            card=card.name,
+            profile=card.active_profile,
+            profiles=card.profile_names,
+            volume=volume,
+            muted=muted,
+        )
+
+    def _bt_ready_error(self) -> str:
+        """Return an English error when Bluetooth cannot run an action."""
+        if not self._have("bluetoothctl"):
+            return "bluetoothctl is not installed"
+        if self._service_active() is False:
+            return "Bluetooth service is stopped"
+        rc, out, err = self._call(["bluetoothctl", "show"], timeout=5)
+        text = f"{out}\n{err}"
+        if rc != 0 or "Controller" not in out:
+            low = text.lower()
+            if "no default controller" in low or "not available" in low or not out.strip():
+                return "No Bluetooth adapter found"
+            return error_line(out, err, "No Bluetooth adapter found")
+        info = parse_bt_show(out)
+        if info.get("Powered", "no").lower() != "yes":
+            return "Bluetooth is off"
+        return ""
+
     def bt_state(self) -> BtState:
         if not self._have("bluetoothctl"):
             return BtState(service_active=self._service_active())
@@ -405,6 +673,7 @@ class NetBtBackend:
         info = parse_bt_show(out)
         powered = info.get("Powered", "no").lower() == "yes"
         connected_mac = connected_name = ""
+        audio = BtAudioState()
         if powered:
             rc, devices_out, _ = self._call(["bluetoothctl", "devices", "Connected"], timeout=5)
             if rc == 0:
@@ -412,6 +681,8 @@ class NetBtBackend:
                     connected_mac = mac
                     connected_name = name or mac
                     break
+            if connected_mac:
+                audio = self.bt_audio_state(connected_mac)
         return BtState(
             available=True,
             service_active=self._service_active(),
@@ -420,6 +691,7 @@ class NetBtBackend:
             mac=info.get("Controller", ""),
             connected_mac=connected_mac,
             connected_name=connected_name,
+            audio=audio,
         )
 
     def _ensure_service(self) -> str:
@@ -485,34 +757,121 @@ class NetBtBackend:
     def bt_pair(self, mac: str) -> tuple[bool, str]:
         if not self._have("bluetoothctl"):
             return False, "bluetoothctl is not installed"
+        address = normalize_mac(mac)
+        if not address:
+            return False, "Invalid Bluetooth address"
+        error = self._bt_ready_error()
+        if error:
+            return False, error
+        # Run one interactive bluetoothctl session so an agent exists and the
+        # passkey confirmation prompt can be answered. One-shot `pair` fails
+        # on real hardware because no agent is registered.
         rc, out, err = self._call(
-            ["bluetoothctl", "pair", mac], privileged=True, timeout=45)
+            ["bluetoothctl"], privileged=True, timeout=45,
+            input_text=build_pair_script(address))
         text = f"{out}\n{err}"
-        if rc != 0 or "Failed to pair" in text or "org.bluez.Error" in text:
-            return False, error_line(out, err, "Pairing failed")
+        ok, message = classify_pair_output(text, rc)
+        if not ok:
+            return False, message
         rc, out, err = self._call(
-            ["bluetoothctl", "trust", mac], privileged=True, timeout=15)
+            ["bluetoothctl", "trust", address], privileged=True, timeout=15)
         text = f"{out}\n{err}"
         if rc != 0 or "Failed" in text:
             return True, "Paired, but trust failed: " + error_line(out, err, "trust failed")
         return True, "Paired and trusted"
 
+    def _ensure_a2dp(self, mac: str) -> str:
+        """Switch a freshly connected A2DP-capable device to a2dp-sink."""
+        card = self._wait_for_card(mac)
+        if card is None:
+            return ""
+        target = choose_bt_profile(card, "a2dp")
+        if not target or normalize_profile(card.active_profile) == normalize_profile(target):
+            return ""
+        rc, out, err = self._call(
+            ["pactl", "set-card-profile", card.name, target], timeout=8)
+        text = f"{out}\n{err}"
+        if rc == 0 and "Failed" not in text and "Failure" not in text:
+            return target
+        return ""
+
     def bt_connect(self, mac: str) -> tuple[bool, str]:
         if not self._have("bluetoothctl"):
             return False, "bluetoothctl is not installed"
+        address = normalize_mac(mac)
+        if not address:
+            return False, "Invalid Bluetooth address"
+        error = self._bt_ready_error()
+        if error:
+            return False, error
         rc, out, err = self._call(
-            ["bluetoothctl", "connect", mac], privileged=True, timeout=35)
+            ["bluetoothctl", "connect", address], privileged=True, timeout=35)
         text = f"{out}\n{err}"
-        if rc == 0 and "Failed" not in text and "org.bluez.Error" not in text:
+        low = text.lower()
+        if "alreadyconnected" in low:
+            self._ensure_a2dp(address)
             return True, "Connected"
-        return False, error_line(out, err, "Connection failed")
+        if rc != 0 or "failed" in low or "org.bluez.error" in low:
+            return False, bt_action_error(text, "Connection failed")
+        self._ensure_a2dp(address)
+        return True, "Connected"
+
+    def bt_set_profile(self, mac: str, preference: str) -> tuple[bool, str]:
+        """Switch the connected device between A2DP and HSP/HFP (microphone)."""
+        if not self._have("pactl"):
+            return False, "pactl is not installed"
+        address = normalize_mac(mac)
+        if not address:
+            return False, "Invalid Bluetooth address"
+        card = self._wait_for_card(address)
+        if card is None:
+            return False, "No Bluetooth audio device found"
+        target = choose_bt_profile(card, preference)
+        if not target:
+            wanted = normalize_profile(preference)
+            if wanted and not PROFILE_RE.match(wanted):
+                return False, "Invalid audio profile"
+            return False, "Requested audio profile is not available for this device"
+        label = bt_profile_label(target)
+        if normalize_profile(card.active_profile) == normalize_profile(target):
+            return True, f"Audio profile: {label}"
+        rc, out, err = self._call(
+            ["pactl", "set-card-profile", card.name, target], timeout=8)
+        text = f"{out}\n{err}"
+        if rc == 0 and "Failed" not in text and "Failure" not in text:
+            return True, f"Audio profile: {label}"
+        return False, error_line(out, err, "Could not change the audio profile")
 
     def bt_disconnect(self, mac: str) -> tuple[bool, str]:
         if not self._have("bluetoothctl"):
             return False, "bluetoothctl is not installed"
+        address = normalize_mac(mac)
+        if not address:
+            return False, "Invalid Bluetooth address"
+        error = self._bt_ready_error()
+        if error:
+            return False, error
         rc, out, err = self._call(
-            ["bluetoothctl", "disconnect", mac], privileged=True, timeout=20)
+            ["bluetoothctl", "disconnect", address], privileged=True, timeout=20)
         text = f"{out}\n{err}"
-        if rc == 0 and "Failed" not in text and "org.bluez.Error" not in text:
+        low = text.lower()
+        if "notconnected" in low:
+            return True, "Already disconnected"
+        if rc == 0 and "failed" not in low and "org.bluez.error" not in low:
             return True, "Disconnected"
-        return False, error_line(out, err, "Disconnect failed")
+        return False, bt_action_error(text, "Disconnect failed")
+
+    def bt_forget(self, mac: str) -> tuple[bool, str]:
+        """Remove (unpair) a device from the Bluetooth controller."""
+        if not self._have("bluetoothctl"):
+            return False, "bluetoothctl is not installed"
+        address = normalize_mac(mac)
+        if not address:
+            return False, "Invalid Bluetooth address"
+        rc, out, err = self._call(
+            ["bluetoothctl", "remove", address], privileged=True, timeout=20)
+        text = f"{out}\n{err}"
+        low = text.lower()
+        if rc == 0 and "failed" not in low and "org.bluez.error" not in low:
+            return True, "Device removed"
+        return False, bt_action_error(text, "Could not remove the device")
