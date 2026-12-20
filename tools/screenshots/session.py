@@ -119,7 +119,7 @@ class HyprSession:
                 if any(key in token.lower()
                        for token in tokens
                        for key in ("angelvd-tui", "angel-files", "angelos-settings")):
-                    time.sleep(6.0)
+                    time.sleep(18.0)
                 return address
             time.sleep(0.7)
         if any("mpv" in token.lower() for token in tokens):
