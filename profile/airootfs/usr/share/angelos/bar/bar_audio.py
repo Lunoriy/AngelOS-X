@@ -407,3 +407,340 @@ def send_bar_command(command: str, path: Path | str | None = None, timeout: floa
         return False
     finally:
         sock.close()
+
+
+# --- Control center audio panel (mixed into bar_ui.BarUi) ------------------
+
+class AudioPanelMixin:
+    """Audio section and media-key OSD of the control center.
+
+    Expects the host class (BarUi) to provide Gtk, GLib, _css_class, _run_bg,
+    _set_message, menu and probe. No GTK import happens at module level.
+    """
+
+    def _init_audio(self):
+        self.audio = AudioBackend()
+        self.audio_state = AudioState()
+        self.audio_busy = False
+        self._audio_reading = False
+        self._audio_updating = False
+        self._audio_pending: dict[int, int] = {}
+        self._audio_timer = None
+        self._audio_poll = 0
+        self._audio_rows: dict[tuple[str, int], dict] = {}
+        self._audio_signature: tuple = ()
+        self._audio_notice: tuple[str, str] = ("", "dim")
+        self._osd_timer = None
+        self._command_sock = None
+
+    def _build_audio_section(self, panel):
+        Gtk = self.Gtk
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        head.pack_start(self._section_title("Audio"), False, False, 0)
+        self.mic_mute_button = Gtk.Button()
+        self.mic_mute_button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.mic_mute_button, "tile")
+        self.mic_mute_button.set_tooltip_text("Mute / unmute the default microphone")
+        self.mic_mute_label = Gtk.Label(label=ICONS["audio"])
+        self.mic_mute_button.add(self.mic_mute_label)
+        self.mic_mute_button.connect("clicked", lambda *_a: self._audio_toggle_mic_mute())
+        head.pack_end(self.mic_mute_button, False, False, 0)
+        panel.pack_start(head, False, False, 0)
+
+        self.audio_message_label = self._css_class(Gtk.Label(label=""), "dim")
+        self.audio_message_label.set_xalign(0)
+        self.audio_message_label.set_line_wrap(True)
+        self.audio_message_label.set_max_width_chars(40)
+        panel.pack_start(self.audio_message_label, False, False, 0)
+
+        out_title = self._css_class(Gtk.Label(label="Output devices"), "dim")
+        out_title.set_xalign(0)
+        panel.pack_start(out_title, False, False, 0)
+        self.audio_sink_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        panel.pack_start(self.audio_sink_box, False, False, 0)
+
+        in_title = self._css_class(Gtk.Label(label="Input devices"), "dim")
+        in_title.set_xalign(0)
+        panel.pack_start(in_title, False, False, 0)
+        self.audio_source_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        panel.pack_start(self.audio_source_box, False, False, 0)
+
+    # --- audio control center ---------------------------------------------
+
+    def _refresh_audio(self):
+        """Read PipeWire state in a worker thread; never block the GTK loop."""
+        if self._audio_reading:
+            return
+        self._audio_reading = True
+
+        def work():
+            return self.audio.read_state()
+
+        def done(result):
+            self._audio_reading = False
+            if isinstance(result, bar_audio.AudioState):
+                self.audio_state = result
+            else:
+                self.audio_state = bar_audio.AudioState(
+                    available=False, error=bar_audio.PIPEWIRE_DOWN)
+            self._render_audio()
+
+        self._run_bg(work, done)
+
+    def _set_audio_notice(self, ok: bool, message: str):
+        self._audio_notice = (message, "ok" if ok else "error")
+
+    def _render_audio(self):
+        state = self.audio_state
+        text, level = bar_audio.state_message(state)
+        notice_text, notice_level = self._audio_notice
+        if level != "error" and notice_text:
+            text, level = notice_text, notice_level
+        self._set_message(self.audio_message_label, text, level)
+        sinks = state.sinks if state.available else []
+        sources = state.sources if state.available else []
+        signature = tuple(
+            [("sink", node.node_id, node.name) for node in sinks]
+            + [("source", node.node_id, node.name) for node in sources]
+        )
+        if signature != self._audio_signature:
+            self._audio_signature = signature
+            self._rebuild_audio_rows(sinks, sources)
+        sensitive = state.available and not self.audio_busy
+        for kind, nodes in (("sink", sinks), ("source", sources)):
+            for node in nodes:
+                row = self._audio_rows.get((kind, node.node_id))
+                if row is None:
+                    continue
+                self._audio_updating = True
+                if node.node_id not in self._audio_pending:
+                    row["scale"].set_value(node.percent)
+                    row["value"].set_text(f"{node.percent}%")
+                self._audio_updating = False
+                row["button"].set_label(("● " if node.default else "") + node.name)
+                context = row["button"].get_style_context()
+                if node.default:
+                    context.add_class("active")
+                else:
+                    context.remove_class("active")
+                if kind == "sink":
+                    icon = ICONS["volume-mute"] if node.muted else ICONS["volume"]
+                else:
+                    icon = ICONS["volume-mute"] if node.muted else ICONS["audio"]
+                row["mute"].set_label(icon)
+                row["mute"].set_tooltip_text("Unmute" if node.muted else "Mute")
+                row["button"].set_sensitive(sensitive and not node.default)
+                row["mute"].set_sensitive(sensitive)
+                row["scale"].set_sensitive(sensitive)
+        source = state.default_source()
+        self.mic_mute_button.set_sensitive(bool(sensitive and source is not None))
+        if source is not None and source.muted:
+            self.mic_mute_label.set_text(ICONS["volume-mute"])
+        else:
+            self.mic_mute_label.set_text(ICONS["audio"])
+
+    def _rebuild_audio_rows(self, sinks, sources):
+        self._audio_pending.clear()
+        self._audio_rows = {}
+        for box, nodes, kind in ((self.audio_sink_box, sinks, "sink"),
+                                 (self.audio_source_box, sources, "source")):
+            for child in box.get_children():
+                box.remove(child)
+            if not nodes:
+                hint = ("No output device found." if kind == "sink"
+                        else "No input device found.")
+                label = self._css_class(self.Gtk.Label(label=hint), "dim")
+                label.set_xalign(0)
+                label.set_line_wrap(True)
+                box.pack_start(label, False, False, 0)
+            else:
+                for node in nodes:
+                    box.pack_start(self._audio_row(kind, node), False, False, 0)
+            box.show_all()
+
+    def _audio_row(self, kind, node):
+        Gtk = self.Gtk
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        button = Gtk.Button(label=node.name)
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(button, "tile", "net-row")
+        button.set_tooltip_text("Set as default " + ("output" if kind == "sink" else "input"))
+        button.connect("clicked",
+                       lambda _b, nid=node.node_id: self._audio_set_default(nid))
+        mute = Gtk.Button(label=ICONS["volume"])
+        mute.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(mute, "tile")
+        mute.connect("clicked", lambda _b, nid=node.node_id: self._audio_toggle_mute(nid))
+        top.pack_start(button, True, True, 0)
+        top.pack_end(mute, False, False, 0)
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        scale.set_draw_value(False)
+        scale.set_hexpand(True)
+        scale.set_value(node.percent)
+        scale.connect("value-changed",
+                      lambda widget, nid=node.node_id: self._on_audio_slider(nid, widget))
+        value = self._css_class(Gtk.Label(label=f"{node.percent}%"), "dim-soft")
+        value.set_size_request(42, -1)
+        value.set_xalign(1)
+        line.pack_start(scale, True, True, 0)
+        line.pack_start(value, False, False, 0)
+        row.pack_start(top, False, False, 0)
+        row.pack_start(line, False, False, 0)
+        self._audio_rows[(kind, node.node_id)] = {
+            "button": button, "mute": mute, "scale": scale, "value": value,
+        }
+        return row
+
+    def _on_audio_slider(self, node_id: int, scale):
+        if self._audio_updating:
+            return
+        value = bar_audio.clamp_percent(scale.get_value())
+        for (kind, nid), row in self._audio_rows.items():
+            if nid == node_id:
+                row["value"].set_text(f"{value}%")
+                break
+        self._audio_pending[node_id] = value
+        if self._audio_timer is None:
+            self._audio_timer = self.GLib.timeout_add(160, self._apply_audio_volumes)
+
+    def _apply_audio_volumes(self) -> bool:
+        self._audio_timer = None
+        pending = self._audio_pending
+        self._audio_pending = {}
+        if not pending:
+            return False
+        items = list(pending.items())
+
+        def work():
+            return [(nid, pct, self.audio.set_volume(nid, pct)) for nid, pct in items]
+
+        def done(result):
+            if result:
+                _, _, (ok, message) = result[-1]
+                self._set_audio_notice(ok, message)
+            self._refresh_status()
+            self._refresh_audio()
+
+        self._run_bg(work, done)
+        return False
+
+    def _audio_action(self, work, fallback: str):
+        if self.audio_busy:
+            return
+        self.audio_busy = True
+        self._render_audio()
+
+        def done(result):
+            self.audio_busy = False
+            ok, message = result if result else (False, fallback)
+            self._set_audio_notice(ok, message)
+            self._refresh_status()
+            self._refresh_audio()
+
+        self._run_bg(work, done)
+
+    def _audio_set_default(self, node_id: int):
+        if self.audio_busy:
+            return
+        self._audio_action(lambda: self.audio.set_default(node_id),
+                           "Could not switch the audio device.")
+
+    def _audio_toggle_mute(self, node_id: int):
+        if self.audio_busy:
+            return
+        self._audio_action(lambda: self.audio.set_mute(node_id),
+                           "Could not change the mute state.")
+
+    def _audio_toggle_mic_mute(self):
+        if self.audio_busy:
+            return
+        state = self.audio_state
+        source = state.default_source() if state.available else None
+        if source is None:
+            text, _ = bar_audio.state_message(state)
+            self._set_audio_notice(False, text or "No input device found.")
+            self._render_audio()
+            return
+        self._audio_action(lambda: self.audio.set_mute(source.node_id),
+                           "Could not change the microphone mute state.")
+
+    # --- media keys: socket commands and short OSD ------------------------
+
+    def _start_command_server(self):
+        """Listen on a Unix socket so `angel-bar --volume ...` can notify the bar."""
+        path = bar_audio.bar_socket_path()
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            if path.exists():
+                path.unlink()
+            sock.bind(str(path))
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+            sock.listen(8)
+            sock.settimeout(0.5)
+        except OSError:
+            try:
+                sock.close()
+            except OSError:
+                pass
+            return
+        self._command_sock = sock
+
+        def serve():
+            while self._command_sock is sock:
+                try:
+                    conn, _ = sock.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                try:
+                    conn.settimeout(0.5)
+                    data = conn.recv(256).decode("utf-8", "replace").strip()
+                except OSError:
+                    data = ""
+                finally:
+                    conn.close()
+                if data:
+                    self.GLib.idle_add(self._handle_bar_command, data)
+
+        threading.Thread(target=serve, daemon=True).start()
+
+    def _handle_bar_command(self, line: str) -> bool:
+        if line.startswith("volume:"):
+            action = line.split(":", 1)[1].strip()
+            if action in bar_audio.MEDIA_ACTIONS:
+                self._media_action(action)
+        return False
+
+    def _media_action(self, action: str):
+        def work():
+            return self.audio.change_default(action)
+
+        def done(result):
+            ok, message = result if result else (False, "Could not change the audio volume.")
+            self._show_osd(message if ok else f"Audio: {message}", 2200 if not ok else 1600)
+            self._refresh_status()
+            if self.menu.is_open("control"):
+                self._refresh_audio()
+
+        self._run_bg(work, done)
+
+    def _show_osd(self, text: str, milliseconds: int = 1600):
+        self.osd_label.set_text(text)
+        self.osd_label.show()
+        if self._osd_timer is not None:
+            try:
+                self.GLib.source_remove(self._osd_timer)
+            except Exception:
+                pass
+        self._osd_timer = self.GLib.timeout_add(milliseconds, self._hide_osd)
+
+    def _hide_osd(self) -> bool:
+        self._osd_timer = None
+        self.osd_label.hide()
+        return False
