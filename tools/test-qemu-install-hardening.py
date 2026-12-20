@@ -195,7 +195,7 @@ class InstallerHardeningTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(
             res.stdout.strip(),
-            "rd.luks.name=1111-2222=cryptangel root=/dev/mapper/cryptangel",
+            "cryptdevice=UUID=1111-2222:cryptroot root=/dev/mapper/cryptroot",
         )
 
         res = _bash(
