@@ -316,7 +316,8 @@ class Guest:
         if not m:
             return 124, f"<timeout after {int(timeout)}s waiting for command output>"
         status = int(m.group(1))
-        chunk = self.vm.text()[mark:m.end()]
+        # wait_for searched text()[start:], so m.end() is relative to mark.
+        chunk = self.vm.text()[mark:mark + m.end()]
         b = re.search(rf"__QSB_{cid}__\r?\n", chunk)
         body = chunk[b.end():] if b else chunk
         e = re.search(rf"\n?__QSE_{cid}__:?=", body)
