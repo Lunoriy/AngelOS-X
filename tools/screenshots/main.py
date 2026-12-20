@@ -19,6 +19,7 @@ from .report import ShotReport
 from .scenes import (DESKTOP_SCENES, INSTALLER_SCENES, OPTIONAL_SCENES,
                      capture_boot_display, capture_installer_display,
                      run_desktop_scenes)
+from .session import HYPR_PRELUDE
 
 # Disable systemd-firstboot (the live image has no machine-id) and audit spam.
 BOOT_EXTRA = "systemd.firstboot=off systemd.mask=systemd-firstboot.service audit=0"
@@ -41,6 +42,25 @@ def _connect_qmp(vm: QemuVm, report: ShotReport) -> None:
     except Exception as exc:
         # The HMP monitor remains as a fallback for screendump and input.
         report.add("WARN", "qmp", f"QMP connect failed, using HMP fallback: {exc}")
+
+
+def _prepare_hyprland(guest, report: ShotReport) -> None:
+    """Remove config fields rejected by the live Hyprland build and reload."""
+    patch_cmd = (
+        "sed -i '/^[[:space:]]*vfr[[:space:]]*=/d' "
+        "~/.config/hypr/conf/appearance.lua; "
+        "awk 'BEGIN{inrule=0} /hl\\.window_rule\\(\\{/{inrule=1} "
+        "inrule && /^[[:space:]]*blur[[:space:]]*=/{next} "
+        "inrule && /^\\}\\)/{inrule=0} {print}' "
+        "~/.config/hypr/conf/rules.lua > /tmp/rules.lua && "
+        "mv /tmp/rules.lua ~/.config/hypr/conf/rules.lua"
+    )
+    status, out = guest.run(patch_cmd, 30)
+    if status != 0:
+        report.add("WARN", "hyprland/config patch", out[:300] or "patch failed")
+    status, out = guest.run(f"{HYPR_PRELUDE}; hyprctl reload 2>&1", 30)
+    if status != 0:
+        report.add("WARN", "hyprland/reload", out[:300] or "reload failed")
 
 
 def _write_summary(out: Path, report: ShotReport, title: str, verdict: str) -> int:
@@ -195,6 +215,7 @@ def main() -> int:
         report.add("PASS", "serial login", "logged in as angel on ttyS0 (empty password)")
 
         # ---------------- desktop scenes --------------------------------------
+        _prepare_hyprland(guest, report)
         run_desktop_scenes(guest, vm, capture, report)
 
         # Stop the desktop VM first: only one QEMU boot runs at a time.
