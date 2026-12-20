@@ -17,6 +17,9 @@ on:
       - opened
       - synchronize
       - reopened
+  push:
+    branches:
+      - feat/iso-ci
 
 permissions:
   contents: read
