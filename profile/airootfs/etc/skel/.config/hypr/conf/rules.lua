@@ -67,17 +67,34 @@ hl.window_rule({
   opacity = "0.92 override 0.88 override 1.0 override",
 })
 
--- Firefox (AngelOS Glass): blur only, the window itself stays fully opaque.
--- Transparent tabs/toolbar/sidebar come from the profile theme (userChrome.css);
--- websites and fullscreen video remain solid.
+-- Firefox (AngelOS Glass): blur and rounded corners for the transparent
+-- tabs/toolbar/sidebar from the profile theme (userChrome.css). The window
+-- opacity itself stays 1.0, so only the glass pixels show the wallpaper;
+-- websites stay opaque via the CSS backstop.
 hl.window_rule({
   name  = "angelos-firefox-glass",
   match = {
     class = "^(firefox|firefox-esr|firefox-developer-edition|org\\.mozilla\\.firefox)$",
   },
 
-  blur    = true,
-  opacity = "1.0 override 1.0 override",
+  blur     = true,
+  rounding = 12,
+  opacity  = "1.0 override 1.0 override 1.0 override",
+})
+
+-- Firefox fullscreen: opaque, square corners and no blur, so fullscreen
+-- video and pages are never tinted or rounded. The third opacity slot is
+-- the fullscreen value; all three slots are explicit.
+hl.window_rule({
+  name  = "angelos-firefox-fullscreen",
+  match = {
+    class      = "^(firefox|firefox-esr|firefox-developer-edition|org\\.mozilla\\.firefox)$",
+    fullscreen = true,
+  },
+
+  blur     = false,
+  rounding = 0,
+  opacity  = "1.0 override 1.0 override 1.0 override",
 })
 
 -- AngelOS VLC: the dedicated VLC process runs without its own Qt interface,
