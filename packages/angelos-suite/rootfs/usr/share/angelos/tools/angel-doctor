@@ -630,6 +630,25 @@ doctor_check_wlan() {
   fi
 }
 
+doctor_check_sensors() {
+  local root file count=0
+  root=$(doctor_root)
+  local -a globs=(
+    "$root"/sys/class/hwmon/hwmon*/temp*_input
+    "$root"/sys/class/thermal/thermal_zone*/temp
+  )
+  for file in "${globs[@]}"; do
+    [[ -r $file ]] || continue
+    [[ -n $(<"$file") ]] || continue
+    count=$(( count + 1 ))
+  done
+  if (( count > 0 )); then
+    doctor_add sensors Sensors OK "$count temperature sensor reading(s) are readable."
+  else
+    doctor_add sensors Sensors OK "no sensors: no readable temperature sensors found."
+  fi
+}
+
 doctor_check_write() {
   local home cfg
   home=$(doctor_home_dir)
@@ -759,8 +778,8 @@ target list, systemd services and the update timer, printing (CUPS and Avahi
 services, configured printers, default printer), keyring and pacman
 configuration, boot video asset and service, wrappers in /usr/local/bin,
 Hyprland configuration and skins, wallpaper, GPU drivers for the detected
-card, audio devices, WLAN device, write access to home and config, and readable
-logs.
+card, audio devices, WLAN device, temperature sensors (OK when no sensors
+exist), write access to home and config, and readable logs.
 
 Options:
   --json    print a machine-readable JSON report
@@ -800,6 +819,7 @@ angel_doctor_main() {
   doctor_check_gpu
   doctor_check_audio
   doctor_check_wlan
+  doctor_check_sensors
   doctor_check_write
   doctor_check_logs
   doctor_render "$json" "$quiet"

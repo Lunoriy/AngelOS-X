@@ -10,6 +10,7 @@ from __future__ import annotations
 import bar_model as model
 import bar_netbt as netbt
 import bar_print as printing
+import bar_sysmon
 import bar_update
 from bar_ui_core import *  # noqa: F401,F403
 from bar_ui_core import (  # noqa: F401
@@ -19,8 +20,17 @@ from bar_ui_core import (  # noqa: F401
 __all__ = ["BarUi", "BarApplication", "run_bar", "gtk_available"]
 
 
-class BarUi(_CoreBarUi):
-    """BarUi with Bluetooth audio profile controls and off-thread refresh."""
+class BarUi(bar_sysmon.SysmonPanelMixin, _CoreBarUi):
+    """BarUi with Bluetooth audio profile controls, monitor panel and off-thread refresh."""
+
+    def __init__(self, app, probe, server=None, monitor=None):
+        super().__init__(app, probe, server, monitor)
+        self._init_sysmon()
+
+    def _build_control_content(self, panel):
+        super()._build_control_content(panel)
+        self._build_sysmon_section(panel)
+        panel.show_all()
 
     def _build_bluetooth_section(self, panel):
         Gtk = self.Gtk

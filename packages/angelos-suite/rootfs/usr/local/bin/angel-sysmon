@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Starter for the AngelOS! system monitor (`angel top`, `angel-sysmon`)."""
+import os
+import sys
+
+candidates = (
+    os.environ.get("ANGELOS_SYSMON_DIR", ""),
+    os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "share", "angelos", "tools"),
+    "/usr/share/angelos/tools",
+)
+base = next((c for c in candidates if c and os.path.isfile(os.path.join(c, "sysmon.py"))), "")
+if not base:
+    print(
+        "angel-sysmon: sysmon.py not found under /usr/share/angelos/tools; "
+        "set ANGELOS_SYSMON_DIR or reinstall the AngelOS tools",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+sys.path.insert(0, base)
+from sysmon import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())
