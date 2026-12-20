@@ -112,6 +112,7 @@ Key bindings from `conf/keybinds.lua`:
 | --- | --- |
 | `SUPER+Return`, `SUPER+Shift+Return` | open kitty |
 | `SUPER+Space` | app launcher (`angel-launcher`) |
+| `SUPER+/` | key binding overview (`angel-keys`) |
 | `SUPER+D` | `angel monitor` in kitty |
 | `SUPER+Shift+L` | `angel logs -f` |
 | `SUPER+Shift+C` | `angel center` |

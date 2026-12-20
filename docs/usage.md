@@ -173,12 +173,14 @@ On tty1 the user in `/etc/angelos/session-user` (`angel` on the live system)
 gets the session through `/etc/zsh/zprofile`. Normal mode starts Hyprland;
 other TTYs, SSH sessions and root keep a plain shell. Hyprland starts `angelbg`,
 `angel-clip watch` and the top bar (`angel-bar`), and opens kitty; `SUPER+Space`
-opens the app launcher (`angel-launcher`).
+opens the app launcher (`angel-launcher`). `SUPER+/` opens the key binding
+overview (`angel-keys`, also `angel keybinds` in a terminal).
 
 | Shortcut | Action |
 | --- | --- |
 | `SUPER+Return` | new kitty window |
 | `SUPER+Space` | app launcher (`angel-launcher`) |
+| `SUPER+/` | key binding overview (`angel-keys`) |
 | `SUPER+D` | `angel monitor` |
 | `SUPER+Shift+L` | `angel logs -f` |
 | `SUPER+Shift+C` | `angel center` |

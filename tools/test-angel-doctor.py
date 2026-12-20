@@ -29,7 +29,7 @@ WRAPPERS = [
     "angel-firefox-theme", "angelVD", "angelvd", "angel-vlc", "angel-media",
     "angel-bt", "angel-net", "angel-audio", "angel-settings", "angel-center",
     "angel-shot", "angel-record", "angel-clip", "angel-ls", "angel-tree",
-    "angel-wingline", "angel-bar", "angel-launcher", "angel-files", "mai",
+    "angel-wingline", "angel-bar", "angel-launcher", "angel-keys", "angel-files", "mai",
 ]
 SYSTEM_UNITS = [
     "NetworkManager.service", "bluetooth.service",

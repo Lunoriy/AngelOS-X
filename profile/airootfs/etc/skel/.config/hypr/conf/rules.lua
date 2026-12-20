@@ -157,3 +157,13 @@ hl.layer_rule({
   ignore_alpha = 0.08,
   no_anim      = true,
 })
+
+-- AngelOS! Key bindings overview: liquid glass overlay (namespace angelos-keys).
+hl.layer_rule({
+  name  = "angelos-keys-glass",
+  match = { namespace = "^angelos-keys$" },
+
+  blur         = true,
+  ignore_alpha = 0.08,
+  no_anim      = true,
+})

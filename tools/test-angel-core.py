@@ -26,7 +26,7 @@ BASH = shutil.which("bash") or "/bin/bash"
 
 HELP_COMMANDS = (
     "center", "bar", "glass", "vd", "vencord", "firefox-theme", "media",
-    "vlc", "files", "bt", "net", "audio", "settings", "launcher",
+    "vlc", "files", "bt", "net", "audio", "settings", "launcher", "keybinds",
     "screenshot", "record", "clip", "preset", "status", "monitor",
     "dashboard", "boot", "channel", "update", "install", "config", "theme",
     "color", "transparency", "profile", "history", "doctor", "logs",
@@ -36,6 +36,7 @@ HELP_COMMANDS = (
 DISPATCH = (
     ("bar", "angel-bar", "arg1"),
     ("launcher", "angel-launcher", "arg1"),
+    ("keybinds", "angel-keys", "arg1"),
     ("center", "angel-center", "arg1"),
     ("glass", "angelvd", "arg1"),
     ("vd", "angelVD", "arg1"),
@@ -59,6 +60,7 @@ DISPATCH = (
 ALIASES = (
     ("topbar", "angel-bar"),
     ("apps", "angel-center"),
+    ("keys", "angel-keys"),
     ("video", "angelVD"),
     ("player", "angel-media"),
     ("yazi", "angel-files"),
