@@ -5,6 +5,7 @@ import base64
 import re
 import shlex
 import time
+from pathlib import Path
 
 from qemu_smoke.vm import Guest
 
@@ -343,15 +344,58 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
     firefox_error = ""
     address = None
     try:
+        theme_script = Path(__file__).resolve().parents[2] / (
+            "packages/angelos-suite/rootfs/usr/local/bin/angel-firefox-theme")
+        _write_guest_file(guest, "/tmp/angel-firefox-theme",
+                          theme_script.read_text(encoding="utf-8"))
+        setup = (
+            "export XDG_CONFIG_HOME=\"$HOME/.config\"; "
+            "rm -rf \"$HOME/.config/mozilla/firefox\" \"$HOME/.mozilla/firefox\"; "
+            "/tmp/angel-firefox-theme on; "
+            "printf 'FIREFOX_BIN='; command -v firefox || true; "
+            "printf 'FIREFOX_REAL='; readlink -f \"$(command -v firefox)\" || true; "
+            "printf 'FIREFOX_VERSION='; firefox --version 2>&1 | head -n1 || true; "
+            "printf 'PROFILES_INI\\n'; cat \"$HOME/.config/mozilla/firefox/profiles.ini\" 2>/dev/null || true; "
+            "printf 'STATUS='; /tmp/angel-firefox-theme status 2>&1 | head -n1 || true"
+        )
+        _status, setup_out = guest.run(setup, 60)
+        report.findings["Firefox theme setup"] = setup_out.splitlines()[-30:]
         session.exec_cmd(
             "env MOZ_ENABLE_WAYLAND=1 LIBGL_ALWAYS_SOFTWARE=1 firefox about:blank")
         address = session.wait_for_client("class: firefox", "firefox", timeout=120)
     except Exception as exc:
         firefox_error = str(exc)
     if address:
-        time.sleep(4.0)
+        time.sleep(5.0)
+        _status, profile_out = guest.run(
+            "printf 'HOME=%s\\n' \"$HOME\"; "
+            "printf 'INI=\\n'; cat \"$HOME/.config/mozilla/firefox/profiles.ini\" 2>/dev/null || true; "
+            "printf 'DIRS=\\n'; find \"$HOME/.config/mozilla/firefox\" -maxdepth 1 -mindepth 1 -printf '%f\\n' 2>/dev/null | sort; "
+            "printf 'GLASS_LOCK='; "
+            "if [ -e \"$HOME/.config/mozilla/firefox/angelos-glass/lock\" ] || "
+            "[ -e \"$HOME/.config/mozilla/firefox/angelos-glass/.parentlock\" ]; "
+            "then echo yes; else echo no; fi; "
+            "printf 'DEFAULT_RELEASE='; "
+            "if [ -d \"$HOME/.config/mozilla/firefox/*.default-release\" ]; then echo yes; else echo no; fi; "
+            "printf 'PROCS=\\n'; pgrep -af '[f]irefox' | head -n 4 || true",
+            30)
+        report.findings["Firefox live profile check"] = profile_out.splitlines()[-40:]
+        ini_ok = (
+            "[Install" in profile_out
+            and "Default=angelos-glass" in profile_out
+            and "Locked=1" in profile_out
+            and "DEFAULT_RELEASE=no" in profile_out
+            and "GLASS_LOCK=yes" in profile_out
+        )
+        if ini_ok:
+            report.add("PASS", "firefox/profile",
+                       "live Firefox used the angelos-glass profile from profiles.ini "
+                       "(Install section active, Locked=1, no default-release profile)")
+        else:
+            report.add("WARN", "firefox/profile",
+                       "live Firefox profile check needs review; see Firefox live profile check")
         _scene_shot(capture, report, "Firefox", "firefox.png",
-                    f"Firefox window {address} on workspace 8 (about:blank)")
+                    f"Firefox window {address} on workspace 8 (about:blank, angelos-glass profile)")
         session.dispatch(f"movetoworkspacesilent 10,address:{address}")
     else:
         _status, procs = guest.run(
