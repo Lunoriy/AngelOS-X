@@ -46,9 +46,7 @@ jobs:
           copy_if boot-05.png boot-logs.png
           copy_if shell.png shell.png
           copy_if terminal-glass.png terminal-glass.png
-          copy_if desktop.png desktop.png
           copy_if tiling.png tiling.png
-          copy_if control-center.png control-center.png
           copy_if app-launcher.png app-launcher.png
           copy_if firefox.png firefox.png
           copy_if yazi.png file-manager.png
