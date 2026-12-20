@@ -227,8 +227,9 @@ class HyprStaticTests(unittest.TestCase):
         self.assertIn("command -v Hyprland", text)
         self.assertIn('"$HYPRLAND_BIN"', text)
         self.assertNotIn("\nHyprland >>", text)
-        zprofile = (SUITE / "etc" / "zsh" / "zprofile").read_text(encoding="utf-8")
-        self.assertIn("/usr/local/bin/angel-session", zprofile)
+        zshenv = (SUITE / "etc" / "zsh" / "zshenv").read_text(encoding="utf-8")
+        self.assertIn("[[ -o login", zshenv)
+        self.assertIn("exec /usr/local/bin/angel-session", zshenv)
 
 
 class SystemdOrderTests(unittest.TestCase):
