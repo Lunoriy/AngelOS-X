@@ -8,6 +8,9 @@ name: ISO build
 # test branch feat/iso-ci. It does not run on push and does not run for normal
 # pull requests.
 on:
+  push:
+    branches:
+      - diag/iso-build
   workflow_dispatch:
   schedule:
     - cron: '0 3 * * 1'
