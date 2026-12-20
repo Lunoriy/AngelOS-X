@@ -1,6 +1,7 @@
 """Helpers to drive the Hyprland session inside the booted guest via serial."""
 from __future__ import annotations
 
+import json
 import re
 import shlex
 import time
@@ -119,11 +120,29 @@ class HyprSession:
             time.sleep(0.7)
         return None
 
+    @staticmethod
+    def _lua_action(action: str) -> str:
+        """Translate a legacy hyprctl dispatcher string to Hyprland 0.55 Lua."""
+        action = action.strip()
+        if action.startswith("workspace "):
+            ws = action.split(None, 1)[1].strip()
+            return f"hl.dsp.focus({{ workspace = {json.dumps(ws)} }})"
+        if action.startswith("movetoworkspacesilent "):
+            ws = action.split(None, 1)[1].split(",", 1)[0].strip()
+            return (f"hl.dsp.window.move({{ workspace = {json.dumps(ws)}, "
+                    "follow = false })")
+        if action.startswith("focuswindow "):
+            selector = action.split(None, 1)[1].strip()
+            return f"hl.dsp.focus({{ window = {json.dumps(selector)} }})"
+        return action
+
     def exec_cmd(self, command: str) -> None:
-        self.hyprctl(f"dispatch exec {shlex.quote(command)}", 30)
+        expr = f"hl.dsp.exec_cmd({json.dumps(command)})"
+        self.hyprctl(f"dispatch {shlex.quote(expr)}", 30)
 
     def dispatch(self, action: str) -> None:
-        self.hyprctl(f"dispatch {action}", 30)
+        expr = self._lua_action(action)
+        self.hyprctl(f"dispatch {shlex.quote(expr)}", 30)
 
     def sendkey(self, keys: str) -> None:
         """Send a key combination through QMP, or the HMP monitor as fallback."""
