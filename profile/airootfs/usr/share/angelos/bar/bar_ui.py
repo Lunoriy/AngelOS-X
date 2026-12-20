@@ -22,6 +22,8 @@ import bar_netbt as netbt
 import bar_theme
 from bar_model import ICONS, MenuState, NotificationCenter, StatusState
 
+glass = bar_theme.GLASS
+
 BAR_HEIGHT = bar_theme.BAR_HEIGHT
 BAR_MARGIN = bar_theme.BAR_MARGIN
 EXCLUSIVE_ZONE = bar_theme.BAR_EXCLUSIVE_ZONE
@@ -159,7 +161,7 @@ class BarUi:
         self.workspace_box = self._css_class(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL),
                                              "bar-left")
         self.workspace_box.set_valign(Gtk.Align.CENTER)
-        self.workspace_box.set_margin_start(6)
+        self.workspace_box.set_margin_start(glass.SM)
         overlay.add_overlay(self.workspace_box)
 
         # Centre: clock button
@@ -169,7 +171,7 @@ class BarUi:
         self.clock_button.set_valign(Gtk.Align.CENTER)
         self.clock_button.set_halign(Gtk.Align.CENTER)
         self.clock_button.set_tooltip_text("Calendar")
-        clock_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        clock_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         self.clock_label = self._css_class(Gtk.Label(label="--:--"), "clock-time")
         self.date_label = self._css_class(Gtk.Label(label=""), "clock-date")
         clock_row.pack_start(self.clock_label, False, False, 0)
@@ -183,7 +185,7 @@ class BarUi:
                                           "bar-right")
         self.status_box.set_valign(Gtk.Align.CENTER)
         self.status_box.set_halign(Gtk.Align.END)
-        self.status_box.set_margin_end(6)
+        self.status_box.set_margin_end(glass.SM)
         overlay.add_overlay(self.status_box)
 
         window.add(bar_box)
@@ -204,7 +206,7 @@ class BarUi:
         window.connect("button-press-event", lambda _w, ev: self._on_overlay_click("control", ev))
 
         root = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "overlay-root")
-        panel = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10), "panel")
+        panel = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.SM), "panel")
         panel.set_size_request(PANEL_WIDTH, -1)
         panel.set_halign(Gtk.Align.END)
         panel.set_valign(Gtk.Align.START)
@@ -213,12 +215,12 @@ class BarUi:
         scroller.set_propagate_natural_height(True)
         screen = Gdk.Screen.get_default()
         screen_height = screen.get_height() if screen is not None else 900
-        scroller.set_max_content_height(max(320, min(840, screen_height - EXCLUSIVE_ZONE - 24)))
+        scroller.set_max_content_height(max(320, min(840, screen_height - EXCLUSIVE_ZONE - glass.SHADOW_RANGE)))
         scroller.set_min_content_height(0)
         scroller.set_halign(Gtk.Align.END)
         scroller.set_valign(Gtk.Align.START)
         scroller.set_margin_top(EXCLUSIVE_ZONE)
-        scroller.set_margin_end(BAR_MARGIN + 4)
+        scroller.set_margin_end(glass.SM)
         scroller.add(panel)
         root.pack_start(scroller, True, True, 0)
         window.add(root)
@@ -233,7 +235,7 @@ class BarUi:
         Gtk = self.Gtk
 
         # Header
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         title = self._css_class(Gtk.Label(label="Control Center"), "panel-title")
         title.set_xalign(0)
         self.control_date = self._css_class(Gtk.Label(label=""), "dim")
@@ -244,7 +246,7 @@ class BarUi:
 
         # Info / performance
         panel.pack_start(self._section_title("System"), False, False, 0)
-        grid = Gtk.Grid(column_spacing=12, row_spacing=2)
+        grid = Gtk.Grid(column_spacing=glass.MD, row_spacing=glass.XS)
         self.info_labels: dict[str, object] = {}
         rows = [("load", "Load"), ("memory", "Memory"), ("uptime", "Uptime")]
         for index, (key, label) in enumerate(rows):
@@ -260,7 +262,7 @@ class BarUi:
 
         # Quick toggles
         panel.pack_start(self._section_title("Quick"), False, False, 0)
-        toggles = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+        toggles = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM, homogeneous=True)
         self.wifi_button, self.wifi_button_label = self._tile_button(
             ICONS["wifi"], "Wi-Fi\nOff", lambda *_a: self._toggle_wifi())
         self.bt_button, self.bt_button_label = self._tile_button(
@@ -272,7 +274,7 @@ class BarUi:
         self._build_wifi_section(panel)
         self._build_bluetooth_section(panel)
 
-        apps = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        apps = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM, homogeneous=True)
         for key, label, icon_name, tui in model.TUI_ACTIONS:
             button, _ = self._tile_button(ICONS.get(icon_name, ""), label,
                                           lambda _b, target=tui: self._open_tui(target))
@@ -281,7 +283,7 @@ class BarUi:
         panel.pack_start(apps, False, False, 0)
 
         # Volume
-        vol_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        vol_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         vol_head.pack_start(self._section_title("Volume"), False, False, 0)
         self.mute_button = Gtk.Button()
         self.mute_button.set_relief(Gtk.ReliefStyle.NONE)
@@ -293,7 +295,7 @@ class BarUi:
         vol_head.pack_end(self.mute_button, False, False, 0)
         panel.pack_start(vol_head, False, False, 0)
 
-        vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         self.volume_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
         self.volume_scale.set_draw_value(False)
         self.volume_scale.set_hexpand(True)
@@ -307,11 +309,11 @@ class BarUi:
         panel.pack_start(vol_row, False, False, 0)
 
         # Brightness (hidden when no backlight is present)
-        self.brightness_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        bright_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.brightness_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
+        bright_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         bright_head.pack_start(self._section_title("Brightness"), False, False, 0)
         self.brightness_section.pack_start(bright_head, False, False, 0)
-        bright_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        bright_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         bright_icon = self._css_class(Gtk.Label(label=ICONS["brightness"]), "dim-soft")
         self.brightness_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 100, 5)
         self.brightness_scale.set_draw_value(False)
@@ -328,7 +330,7 @@ class BarUi:
         panel.pack_start(self.brightness_section, False, False, 0)
 
         # Notifications
-        notif_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        notif_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         notif_head.pack_start(self._section_title("Notifications"), False, False, 0)
         self.notif_count = self._css_class(Gtk.Label(label="0"), "pill")
         notif_head.pack_start(self.notif_count, False, False, 0)
@@ -344,13 +346,13 @@ class BarUi:
         scroller.set_propagate_natural_height(True)
         scroller.set_max_content_height(176)
         scroller.set_min_content_height(0)
-        self.notif_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.notif_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.SM)
         scroller.add(self.notif_list)
         panel.pack_start(scroller, False, False, 0)
 
         # Appearance: Dawn / Mono (follows COLOR_MODE)
         panel.pack_start(self._section_title("Appearance"), False, False, 0)
-        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM, homogeneous=True)
         self.mode_buttons: dict[str, object] = {}
         for mode, label, tip in (("color", "Dawn", "Color mode (Dawn palette)"),
                                  ("mono", "Mono", "Black / Gray / White")):
@@ -365,7 +367,7 @@ class BarUi:
 
         # Power
         panel.pack_start(self._section_title("Power"), False, False, 0)
-        power_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        power_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM, homogeneous=True)
         for action, label, icon_name in model.POWER_ACTIONS:
             button, _ = self._tile_button(ICONS.get(icon_name, ""), label,
                                           lambda _b, key=action: self._power(key))
@@ -383,7 +385,7 @@ class BarUi:
         self.wifi_status_label.set_line_wrap(True)
         self.wifi_status_label.set_max_width_chars(40)
         panel.pack_start(self.wifi_status_label, False, False, 0)
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM, homogeneous=True)
         self.wifi_scan_button = Gtk.Button(label="Scan")
         self.wifi_scan_button.set_relief(Gtk.ReliefStyle.NONE)
         self._css_class(self.wifi_scan_button, "tile")
@@ -397,7 +399,7 @@ class BarUi:
         actions.pack_start(self.wifi_scan_button, True, True, 0)
         actions.pack_start(self.wifi_disconnect_button, True, True, 0)
         panel.pack_start(actions, False, False, 0)
-        self.wifi_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.wifi_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
         panel.pack_start(self._list_scroller(self.wifi_list_box), False, False, 0)
         self.wifi_message_label = self._css_class(Gtk.Label(label=""), "dim")
         self.wifi_message_label.set_xalign(0)
@@ -406,7 +408,7 @@ class BarUi:
         panel.pack_start(self.wifi_message_label, False, False, 0)
 
         # Inline password form (masked entry, never leaves the panel)
-        self.wifi_password_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.wifi_password_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
         self.wifi_password_box.set_no_show_all(True)
         self.wifi_password_label = self._css_class(Gtk.Label(label=""), "dim-soft")
         self.wifi_password_label.set_xalign(0)
@@ -414,7 +416,7 @@ class BarUi:
         self.wifi_password_entry.set_visibility(False)
         self.wifi_password_entry.set_placeholder_text("Wi-Fi password")
         self.wifi_password_entry.connect("activate", lambda *_a: self._wifi_connect_pending())
-        pw_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        pw_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM, homogeneous=True)
         self.wifi_password_connect = Gtk.Button(label="Connect")
         self.wifi_password_connect.set_relief(Gtk.ReliefStyle.NONE)
         self._css_class(self.wifi_password_connect, "tile")
@@ -439,7 +441,7 @@ class BarUi:
         self.bt_status_label.set_line_wrap(True)
         self.bt_status_label.set_max_width_chars(40)
         panel.pack_start(self.bt_status_label, False, False, 0)
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM, homogeneous=True)
         self.bt_scan_button = Gtk.Button(label="Scan")
         self.bt_scan_button.set_relief(Gtk.ReliefStyle.NONE)
         self._css_class(self.bt_scan_button, "tile")
@@ -447,7 +449,7 @@ class BarUi:
         self.bt_scan_button.connect("clicked", lambda *_a: self._bt_scan())
         actions.pack_start(self.bt_scan_button, True, True, 0)
         panel.pack_start(actions, False, False, 0)
-        self.bt_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bt_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
         panel.pack_start(self._list_scroller(self.bt_list_box), False, False, 0)
         self.bt_message_label = self._css_class(Gtk.Label(label=""), "dim")
         self.bt_message_label.set_xalign(0)
@@ -475,7 +477,7 @@ class BarUi:
         button = Gtk.Button()
         button.set_relief(Gtk.ReliefStyle.NONE)
         self._css_class(button, "tile")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
         icon_label = Gtk.Label(label=icon)
         text_label = Gtk.Label(label=text)
         text_label.set_justify(Gtk.Justification.CENTER)
@@ -499,7 +501,7 @@ class BarUi:
         window.connect("button-press-event", lambda _w, ev: self._on_overlay_click("calendar", ev))
 
         root = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "overlay-root")
-        panel = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), "panel")
+        panel = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.SM), "panel")
         panel.set_size_request(CALENDAR_WIDTH, -1)
         panel.set_halign(Gtk.Align.CENTER)
         panel.set_valign(Gtk.Align.START)
@@ -509,7 +511,7 @@ class BarUi:
         self.calendar_window = window
         self.calendar_panel = panel
 
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         prev_button = Gtk.Button(label=ICONS["chevron-left"])
         prev_button.set_relief(Gtk.ReliefStyle.NONE)
         self._css_class(prev_button, "tile", "nav-btn")
@@ -528,7 +530,7 @@ class BarUi:
         head.pack_end(next_button, False, False, 0)
         panel.pack_start(head, False, False, 0)
 
-        self.calendar_grid = Gtk.Grid(column_spacing=2, row_spacing=2,
+        self.calendar_grid = Gtk.Grid(column_spacing=glass.XS, row_spacing=glass.XS,
                                       column_homogeneous=True, row_homogeneous=True)
         panel.pack_start(self.calendar_grid, False, False, 0)
         self.calendar_footer = self._css_class(Gtk.Label(label=""), "dim")
@@ -629,7 +631,7 @@ class BarUi:
             context = button.get_style_context()
             if item.level in {"off", "alert", "critical"}:
                 context.add_class(item.level)
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.XS)
             icon_label = Gtk.Label(label=item.icon)
             text_label = Gtk.Label(label=item.text)
             row.pack_start(icon_label, False, False, 0)
@@ -816,8 +818,8 @@ class BarUi:
 
     def _notification_row(self, item, now):
         Gtk = self.Gtk
-        frame = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2), "notif")
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        frame = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS), "notif")
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         app = self._css_class(Gtk.Label(label=item.app), "notif-app")
         app.set_xalign(0)
         app.set_ellipsize(3)  # Pango.EllipsizeMode.END

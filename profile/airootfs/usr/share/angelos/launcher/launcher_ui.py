@@ -21,6 +21,8 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 import launcher_core as core  # noqa: E402
 import launcher_theme as theme  # noqa: E402
 
+glass = theme.GLASS
+
 MAX_RESULTS = 60
 PANEL_WIDTH = 720
 LIST_HEIGHT = 300
@@ -83,7 +85,7 @@ class LauncherWindow:
         holder.set_valign(Gtk.Align.CENTER)
         overlay.add_overlay(holder)
 
-        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.MD)
         panel.get_style_context().add_class("launcher-panel")
         panel.set_size_request(PANEL_WIDTH, -1)
         holder.add(panel)
@@ -116,7 +118,7 @@ class LauncherWindow:
         self.listbox.connect("row-activated", self._on_row_activated)
         scroller.add(self.listbox)
 
-        preview = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        preview = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
         preview.get_style_context().add_class("preview")
         panel.pack_start(preview, False, False, 0)
 
@@ -181,12 +183,12 @@ class LauncherWindow:
             row.get_style_context().add_class("result-row")
             if item.kind == "command":
                 row.get_style_context().add_class("command-row")
-            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.MD)
             glyph = Gtk.Label(label=core.row_glyph(item))
             glyph.get_style_context().add_class("row-glyph")
             glyph.set_valign(Gtk.Align.CENTER)
             box.pack_start(glyph, False, False, 0)
-            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
             name = Gtk.Label(label=item.name)
             name.get_style_context().add_class("row-name")
             name.set_halign(Gtk.Align.START)
