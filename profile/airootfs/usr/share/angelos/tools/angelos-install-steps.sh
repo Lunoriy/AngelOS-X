@@ -353,7 +353,7 @@ create_user() {
     --shell /usr/bin/zsh "$USERNAME" || die_step "useradd failed for $USERNAME (exit $?)."
   if (( ! DRY_RUN )); then
     local group
-    for group in networkmanager bluetooth; do
+    for group in networkmanager bluetooth lp lpadmin; do
       if arch-chroot "$TARGET" getent group "$group" >/dev/null 2>&1; then
         run arch-chroot "$TARGET" usermod -aG "$group" "$USERNAME" ||
           die_step "Could not add $USERNAME to group $group (exit $?)."
@@ -432,6 +432,7 @@ enable_services() {
   step "Enabling services"
   local unit
   for unit in NetworkManager.service bluetooth.service \
+    cups.service cups.socket avahi-daemon.service \
     angelbootd.service angelos-boot-video.service angelos-bootmode.service \
     angelos-phase-hardware.service angelos-phase-filesystem.service \
     angelos-phase-services.service angelos-update-check.timer fstrim.timer; do

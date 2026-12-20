@@ -124,6 +124,17 @@ alsa-utils
 alsa-ucm-conf
 sof-firmware
 
+# Printing: CUPS with a PDF printer and network printer discovery (Avahi).
+# GTK 3 and Firefox print through the CUPS libraries from the cups package.
+# gutenprint and foomatic add drivers for older printers.
+cups
+cups-pdf
+avahi
+nss-mdns
+gutenprint
+foomatic-db
+foomatic-db-ppds
+
 # Desktop portals
 xdg-desktop-portal
 xdg-desktop-portal-gtk
