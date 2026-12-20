@@ -267,7 +267,6 @@ verify_copied_assets() {
     /usr/local/bin/angelos-install
     /usr/local/bin/angel-files
     /usr/local/bin/angel-boot-video
-    /usr/share/angelos/boot/angelos-orbital-loop.mp4
     /usr/share/angelos/tools/angelos-install-core
     /usr/share/angelos/tools/angelos-install-steps.sh
     /usr/share/angelos/tools/angelos-install-helpers.sh
@@ -365,8 +364,8 @@ create_user() {
       arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user root --password-stdin ||
       die_step "Could not set the root password (exit $?)."
     if [[ -x $TARGET/usr/local/bin/angel-firefox-theme ]]; then
-      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme install --user "$USERNAME" ||
-        warn "angel-firefox-theme install failed; apply it later with 'angel firefox-theme install'."
+      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme on --user "$USERNAME" ||
+        warn "angel-firefox-theme on failed; apply it later with 'angel firefox glass on'."
     fi
   fi
   unset USER_PASS ROOT_PASS
