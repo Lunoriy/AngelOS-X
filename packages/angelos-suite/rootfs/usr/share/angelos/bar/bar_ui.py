@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import bar_model as model
 import bar_netbt as netbt
+import bar_power
 import bar_print as printing
 import bar_sysmon
 import bar_update
@@ -20,10 +21,11 @@ from bar_ui_core import (  # noqa: F401
 __all__ = ["BarUi", "BarApplication", "run_bar", "gtk_available"]
 
 
-class BarUi(bar_sysmon.SysmonPanelMixin, _CoreBarUi):
+class BarUi(bar_power.PowerProfilePanelMixin, bar_sysmon.SysmonPanelMixin, _CoreBarUi):
     """BarUi with Bluetooth audio profile controls, monitor panel and off-thread refresh."""
 
     def __init__(self, app, probe, server=None, monitor=None):
+        self._init_power_profile()
         super().__init__(app, probe, server, monitor)
         self._init_sysmon()
 
@@ -546,7 +548,7 @@ class BarUi(bar_sysmon.SysmonPanelMixin, _CoreBarUi):
                            "Could not add the printer")
 
 
-# BarApplication (in bar_ui_core) constructs BarUi from its module globals.
+# BarApplication (in bar_ui_core) configures BarUi from its module globals.
 import bar_ui_core as _core  # noqa: E402
 
 _core.BarUi = BarUi

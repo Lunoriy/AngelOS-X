@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -26,10 +27,23 @@ from dataclasses import dataclass
 from dataclasses import dataclass
 from pathlib import Path
 
-VALUE_KINDS = ("locale", "keymap", "timezone", "hostname", "ntp")
+VALUE_KINDS = ("locale", "keymap", "timezone", "hostname", "ntp", "power_lid")
 GLASS_MIN = 0.35
 GLASS_MAX = 0.95
 GLASS_DEFAULT = "0.60"
+POWER_PROFILES = ("power-saver", "balanced", "performance")
+POWER_PROFILE_LABELS = {
+    "power-saver": "Power saver",
+    "balanced": "Balanced",
+    "performance": "Performance",
+}
+LID_MODES = ("ignore", "suspend", "hibernate")
+LID_MODE_LABELS = {
+    "ignore": "Ignore lid close",
+    "suspend": "Suspend on lid close",
+    "hibernate": "Hibernate on lid close",
+}
+IDLE_MAX_MINUTES = 720
 
 
 def _load_angel_glass():
@@ -85,6 +99,54 @@ DESKTOP_LAYOUT_RE = re.compile(r'(kb_layout\s*=\s*")[^"]*(")')
 
 class SettingsError(Exception):
     """A user-facing error with one English sentence."""
+
+
+@dataclass(frozen=True)
+class PowerOverview:
+    """Data model of the Energy section, built from `angel power status --json`."""
+
+    profile: str = "unavailable"
+    profile_available: bool = False
+    daemon_running: bool = False
+    lid_mode: str = "suspend"
+    lid_state: str = "unknown"
+    battery: bool = False
+    idle_minutes: int = 0
+    suspend_available: bool = False
+    hibernate_available: bool = False
+    events: tuple[str, ...] = ()
+
+    @property
+    def idle_label(self) -> str:
+        return "off" if self.idle_minutes <= 0 else f"{self.idle_minutes} min"
+
+
+def parse_power_status(data: object) -> PowerOverview:
+    """Parse the JSON output of `angel power status --json`."""
+    data = data if isinstance(data, dict) else {}
+    profile = data.get("profile") if isinstance(data.get("profile"), dict) else {}
+    lid = data.get("lid") if isinstance(data.get("lid"), dict) else {}
+    idle = data.get("idle") if isinstance(data.get("idle"), dict) else {}
+    suspend = data.get("suspend") if isinstance(data.get("suspend"), dict) else {}
+    hibernate = data.get("hibernate") if isinstance(data.get("hibernate"), dict) else {}
+    active = str(profile.get("active") or "")
+    profile_available = bool(profile.get("available")) and active in POWER_PROFILES
+    try:
+        minutes = max(0, int(idle.get("minutes") or 0))
+    except (TypeError, ValueError):
+        minutes = 0
+    return PowerOverview(
+        profile=active if profile_available else "unavailable",
+        profile_available=profile_available,
+        daemon_running=bool(profile.get("daemon_running")),
+        lid_mode=str(lid.get("mode") or "suspend"),
+        lid_state=str(lid.get("state") or "unknown"),
+        battery=bool(lid.get("battery")),
+        idle_minutes=minutes,
+        suspend_available=bool(suspend.get("available")),
+        hibernate_available=bool(hibernate.get("available")),
+        events=tuple(str(item) for item in (data.get("events") or [])),
+    )
 
 
 def _first_line(text: str) -> str:
@@ -617,6 +679,49 @@ class SystemState:
     def users_section(self) -> UsersSection:
         return UsersSection(accounts=self.accounts())
 
+    # -- energy -------------------------------------------------------------
+    def power_overview(self) -> PowerOverview:
+        rc, out, err = self.run_cmd([self.cli, "power", "status", "--json"], timeout=10.0)
+        if rc != 0:
+            raise SettingsError(_first_line(err or out) or "Could not read the power status.")
+        try:
+            data = json.loads(out)
+        except ValueError:
+            raise SettingsError("angel power status --json returned no valid JSON.")
+        return parse_power_status(data)
+
+    def apply_power_profile(self, profile: str) -> str:
+        profile = (profile or "").strip().lower()
+        if profile not in POWER_PROFILES:
+            raise SettingsError(f"Power profile must be one of: {', '.join(POWER_PROFILES)}.")
+        rc, out, err = self.run_cmd([self.cli, "power", "profile", profile], timeout=20.0)
+        if rc != 0:
+            raise SettingsError(_first_line(err or out) or "Could not set the power profile.")
+        return profile
+
+    def apply_idle_minutes(self, value: str | int) -> str:
+        text = str(value).strip().lower()
+        if text in ("off", "0"):
+            target = "off"
+        elif re.fullmatch(r"[0-9]+", text) and 1 <= int(text) <= IDLE_MAX_MINUTES:
+            target = str(int(text))
+        else:
+            raise SettingsError(f"Idle suspend must be 1-{IDLE_MAX_MINUTES} minutes or off.")
+        rc, out, err = self.run_cmd([self.cli, "power", "idle", target], timeout=20.0)
+        if rc != 0:
+            raise SettingsError(_first_line(err or out) or "Could not set the idle time.")
+        return target
+
+    def apply_power_lid(self, mode: str) -> str:
+        """Write the logind lid drop-in through `angel power lid` (root only)."""
+        mode = (mode or "").strip().lower()
+        if mode not in LID_MODES:
+            raise SettingsError(f"Lid action must be one of: {', '.join(LID_MODES)}.")
+        rc, out, err = self.run_cmd([self.cli, "power", "lid", mode], timeout=25.0)
+        if rc != 0:
+            raise SettingsError(_first_line(err or out) or "Could not set the lid action.")
+        return mode
+
     # -- privileged writes --------------------------------------------------
     def apply_system(self, kind: str, value: str) -> str:
         if kind not in VALUE_KINDS:
@@ -631,6 +736,8 @@ class SystemState:
             return self.apply_timezone(value)
         if kind == "hostname":
             return self.apply_hostname(value)
+        if kind == "power_lid":
+            return self.apply_power_lid(value)
         word = str(value).strip().lower()
         if word in ("on", "true", "yes", "1"):
             flag = True

@@ -801,6 +801,86 @@ doctor_check_system_settings() {
   fi
 }
 
+doctor_check_power() {
+  local root profile daemon_state dropin state_file swaps
+  root=$(doctor_root)
+
+  # power.profile: power-profiles-daemon runs and reports a valid profile.
+  if ! doctor_have powerprofilesctl; then
+    doctor_add power.profile "Power profile" WARN "powerprofilesctl is not installed." \
+      "Install power-profiles-daemon: sudo pacman -S --needed power-profiles-daemon"
+  else
+    daemon_state=""
+    if doctor_have systemctl; then
+      daemon_state=$(systemctl is-active power-profiles-daemon 2>/dev/null || true)
+      daemon_state=$(doctor_trim "${daemon_state:-inactive}")
+    else
+      daemon_state="unknown"
+    fi
+    if [[ $daemon_state != active ]]; then
+      doctor_add power.profile "Power profile" WARN \
+        "power-profiles-daemon is not running (state: ${daemon_state:-unknown})." \
+        "Start it: sudo systemctl enable --now power-profiles-daemon"
+    else
+      profile=$(powerprofilesctl get 2>/dev/null || true)
+      profile=$(doctor_trim "${profile:-}")
+      case $profile in
+        performance | balanced | power-saver)
+          doctor_add power.profile "Power profile" OK \
+            "power-profiles-daemon is running; active profile: $profile."
+          ;;
+        *)
+          doctor_add power.profile "Power profile" WARN \
+            "power-profiles-daemon reports an invalid profile: ${profile:-empty}." \
+            "Set a valid profile: angel power profile balanced"
+          ;;
+      esac
+    fi
+  fi
+
+  # power.lid: the logind drop-in for lid switch handling exists and is readable.
+  dropin="$root/etc/systemd/logind.conf.d/angelos-power.conf"
+  if [[ -r $dropin ]]; then
+    if grep -Eq '^[[:space:]]*HandleLidSwitch[[:space:]]*=' "$dropin"; then
+      doctor_add power.lid "Lid switch" OK \
+        "logind drop-in is present and readable: /etc/systemd/logind.conf.d/angelos-power.conf."
+    else
+      doctor_add power.lid "Lid switch" WARN \
+        "The logind drop-in has no HandleLidSwitch entry." \
+        "Rewrite it: sudo angel power lid suspend"
+    fi
+  elif [[ -e $dropin ]]; then
+    doctor_add power.lid "Lid switch" FAIL \
+      "The logind drop-in is not readable: /etc/systemd/logind.conf.d/angelos-power.conf." \
+      "Fix permissions: sudo chmod 644 /etc/systemd/logind.conf.d/angelos-power.conf"
+  else
+    doctor_add power.lid "Lid switch" WARN \
+      "The logind drop-in /etc/systemd/logind.conf.d/angelos-power.conf is missing." \
+      "Write it: sudo angel power lid suspend"
+  fi
+
+  # power.hibernate: available (OK) or a clear hint (WARN, never FAIL).
+  state_file="$root/sys/power/state"
+  swaps="$root/proc/swaps"
+  if ! doctor_have systemctl; then
+    doctor_add power.hibernate Hibernate WARN \
+      "Hibernation cannot be checked: systemctl is not available." \
+      "Suspend works without hibernation; install systemd to enable it."
+  elif ! grep -qw disk "$state_file" 2>/dev/null; then
+    doctor_add power.hibernate Hibernate WARN \
+      "Hibernation is not available: the kernel does not offer the disk sleep state." \
+      "Use suspend (angel power suspend) or enable hibernation in the kernel/firmware."
+  elif [[ ! -r $swaps ]] || ! awk 'NR > 1 && NF > 0 { found = 1 } END { exit(found ? 0 : 1) }' "$swaps"; then
+    doctor_add power.hibernate Hibernate WARN \
+      "Hibernation is not available: no active swap space." \
+      "Add swap (and a resume= kernel parameter) to enable hibernation; suspend works without it."
+  else
+    doctor_add power.hibernate Hibernate OK \
+      "Hibernation is available: the kernel offers disk sleep and swap is active." \
+      "If systemctl hibernate fails, check the resume= kernel parameter."
+  fi
+}
+
 doctor_check_write() {
   local home cfg
   home=$(doctor_home_dir)
@@ -1129,7 +1209,8 @@ services, configured printers, default printer), keyring and pacman
 configuration, boot video asset and service, wrappers in /usr/local/bin,
 Hyprland configuration and skins, wallpaper, GPU drivers for the detected
 card, gaming (Vulkan, Steam, multilib; missing packages are WARN only), audio
-devices, WLAN device, temperature sensors (OK when no sensors exist),
+devices, WLAN device, power profile, lid switch drop-in, hibernation support
+(WARN when unavailable), temperature sensors (OK when no sensors exist),
 system settings consistency (locale, timezone, hostname), write access to home
 and config, backup age (WARN when no backup is younger than 30 days), user
 accounts (wheel administrator, home directory, password status), and readable
@@ -1174,6 +1255,7 @@ angel_doctor_main() {
   doctor_check_gaming
   doctor_check_audio
   doctor_check_wlan
+  doctor_check_power
   doctor_check_sensors
   doctor_check_system_settings
   doctor_check_write

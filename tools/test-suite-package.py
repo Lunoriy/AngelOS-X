@@ -125,6 +125,8 @@ def is_suite_path(rel: str) -> bool:
         if name.startswith("angel"):
             return True
         return rest == "getty@tty1.service.d/boot-video.conf"
+    if rel == "etc/systemd/logind.conf.d/angelos-power.conf":
+        return True
     if rel in (
         "etc/tmpfiles.d/angelos.conf",
         "etc/polkit-1/rules.d/50-angelos-network-bluetooth.rules",

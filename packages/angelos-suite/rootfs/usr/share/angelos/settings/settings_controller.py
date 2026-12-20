@@ -8,6 +8,7 @@ writing anything. Errors become one English line in a dialog.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,11 @@ from settings_core import (
     BAR_TIME_VALUES,
     GLASS_MAX,
     GLASS_MIN,
+    IDLE_MAX_MINUTES,
+    LID_MODE_LABELS,
+    LID_MODES,
+    POWER_PROFILE_LABELS,
+    POWER_PROFILES,
     ROLE_LABELS,
     ROLES,
     SettingsError,
@@ -326,6 +332,94 @@ class SettingsController:
             return False
         text = self.state.apply_glass_alpha(number)
         self.ui.message("Glass strength", f"Glass strength set to {text}.", "ok", wait=False)
+        return True
+
+    # -- energy --------------------------------------------------------------
+    def edit_power_profile(self) -> bool:
+        return self._guard(self._edit_power_profile)
+
+    def _edit_power_profile(self) -> bool:
+        overview = self.state.power_overview()
+        if not overview.profile_available:
+            raise SettingsError(
+                "Power profile is unavailable: power-profiles-daemon is not running."
+            )
+        current = overview.profile
+        labels = [POWER_PROFILE_LABELS[value] for value in POWER_PROFILES]
+        index = self.ui.choose(
+            "Power profile", labels,
+            POWER_PROFILES.index(current) if current in POWER_PROFILES else 1,
+        )
+        if index is None or not 0 <= index < len(POWER_PROFILES):
+            return False
+        value = POWER_PROFILES[index]
+        if value == current:
+            self.ui.message("Power profile", f"Already set to {labels[index]}.", "info", wait=False)
+            return False
+        if not self._confirm(f"Switch the power profile to {labels[index]}?"):
+            return False
+        self.state.apply_power_profile(value)
+        self.ui.message("Power profile", f"Power profile set to {labels[index]}.", "ok", wait=False)
+        return True
+
+    def edit_lid_mode(self) -> bool:
+        return self._guard(self._edit_lid_mode)
+
+    def _edit_lid_mode(self) -> bool:
+        overview = self.state.power_overview()
+        current = overview.lid_mode
+        labels = [LID_MODE_LABELS[value] for value in LID_MODES]
+        index = self.ui.choose(
+            "Lid close action", labels,
+            LID_MODES.index(current) if current in LID_MODES else 1,
+        )
+        if index is None or not 0 <= index < len(LID_MODES):
+            return False
+        value = LID_MODES[index]
+        if value == current:
+            self.ui.message("Lid close action", f"Already set to {labels[index]}.",
+                            "info", wait=False)
+            return False
+        if not self._confirm(
+            f"Set the lid close action to {labels[index]}?\n"
+            "This updates /etc/systemd/logind.conf.d/angelos-power.conf."
+        ):
+            return False
+        self._system_apply("power_lid", value)
+        self.ui.message("Lid close action", f"Lid close action set to {labels[index]}.",
+                        "ok", wait=False)
+        return True
+
+    def edit_idle_time(self) -> bool:
+        return self._guard(self._edit_idle_time)
+
+    def _edit_idle_time(self) -> bool:
+        overview = self.state.power_overview()
+        initial = "off" if overview.idle_minutes <= 0 else str(overview.idle_minutes)
+        value = self.ui.prompt(
+            f"Idle suspend in minutes (1-{IDLE_MAX_MINUTES}, or off)",
+            initial=initial, hint="e.g. 15",
+        )
+        if value is None:
+            return False
+        text = value.strip().lower()
+        if text in ("off", "0"):
+            target = "off"
+            label = "off"
+        elif re.fullmatch(r"[0-9]+", text) and 1 <= int(text) <= IDLE_MAX_MINUTES:
+            target = str(int(text))
+            label = f"{target} min"
+        else:
+            raise SettingsError(f"Idle suspend must be 1-{IDLE_MAX_MINUTES} minutes or off.")
+        if target == initial:
+            self.ui.message("Idle suspend", f"Already set to {label}.", "info", wait=False)
+            return False
+        question = (f"Lock and suspend after {label} without input?"
+                    if target != "off" else "Turn idle suspend off?")
+        if not self._confirm(question):
+            return False
+        self.state.apply_idle_minutes(target)
+        self.ui.message("Idle suspend", f"Idle suspend set to {label}.", "ok", wait=False)
         return True
 
     # -- users ---------------------------------------------------------------

@@ -196,6 +196,10 @@ class SystemProbe:
     def probe_power_profile(self) -> PowerProfileState:
         if not self._have("powerprofilesctl"):
             return PowerProfileState()
+        if self._have("systemctl"):
+            rc, out, _ = self._run(["systemctl", "is-active", "power-profiles-daemon"])
+            if rc != 0 or out.strip() != "active":
+                return PowerProfileState()
         rc, out, _ = self._run(["powerprofilesctl", "list"])
         if rc != 0:
             return PowerProfileState()

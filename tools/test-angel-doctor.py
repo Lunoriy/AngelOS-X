@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SUITE = ROOT / "packages/angelos-suite/rootfs"
 CORE = SUITE / "usr/share/angelos/tools/angel-core"
 PKG_LIST = SUITE / "usr/share/angelos/install/packages"
+LOGIND_DROPIN = SUITE / "etc/systemd/logind.conf.d/angelos-power.conf"
 
 WRAPPERS = [
     "angel", "angelbg", "angel-session", "angelboot", "angellog", "angel-boot-video",
@@ -116,6 +117,13 @@ exit 0
     write(bin_dir / "journalctl", """#!/bin/sh
 exit 0
 """, 0o755)
+    write(bin_dir / "powerprofilesctl", """#!/bin/sh
+case "$1" in
+  get) echo balanced ;;
+  list) printf '* balanced:\\n' ;;
+  *) exit 1 ;;
+esac
+""", 0o755)
     write(bin_dir / "vulkaninfo", """#!/bin/sh
 if [ "$1" = "--summary" ]; then
   echo "deviceName = Fake Vulkan Device"
@@ -176,6 +184,12 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
     write(root / "usr/share/angelos/boot/angelos-orbital-loop.mp4", "fake boot video data\n")
     for name in WRAPPERS:
         write(root / "usr/local/bin" / name, "#!/bin/sh\nexit 0\n", 0o755)
+
+    write(root / "etc/systemd/logind.conf.d/angelos-power.conf",
+          LOGIND_DROPIN.read_text(encoding="utf-8"))
+    write(root / "sys/power/state", "freeze mem disk\n")
+    write(root / "proc/swaps",
+          "Filename\tType\tSize\tUsed\tPriority\n/swapfile\tfile\t8388608\t0\t-2\n")
 
     write(root / "etc/hostname", "angelos\n")
     write(root / "etc/hosts",
@@ -312,6 +326,26 @@ def main() -> int:
         check("inactive service: WARN with hint",
               "[WARN]" in res_i.stdout and "NetworkManager.service is enabled but not running" in res_i.stdout
               and "Hint:" in res_i.stdout, res_i.stdout[:600])
+        check("inactive service: power.profile WARN when daemon is not active",
+              "power-profiles-daemon is not running" in res_i.stdout, res_i.stdout[:900])
+
+        # Hibernate without kernel disk state or swap -> WARN only (exit 1).
+        hib_dir = base / "hibernate"
+        root_h, home_h, bin_h = make_fixture(hib_dir / "sys")
+        write(root_h / "sys/power/state", "freeze mem\n")
+        res_h = run_doctor(root_h, home_h, bin_h)
+        check("hibernate unavailable: exit code 1", res_h.returncode == 1, f"rc={res_h.returncode}")
+        check("hibernate unavailable: WARN, not FAIL",
+              "[WARN]" in res_h.stdout and "[FAIL]" not in res_h.stdout
+              and "Hibernation is not available: the kernel does not offer the disk sleep state" in res_h.stdout,
+              res_h.stdout[:900])
+        root_h2, home_h2, bin_h2 = make_fixture(hib_dir / "sys2")
+        write(root_h2 / "proc/swaps", "Filename\tType\tSize\tUsed\tPriority\n")
+        res_h2 = run_doctor(root_h2, home_h2, bin_h2)
+        check("hibernate without swap: WARN, not FAIL",
+              res_h2.returncode == 1 and "[FAIL]" not in res_h2.stdout
+              and "Hibernation is not available: no active swap space" in res_h2.stdout,
+              res_h2.stdout[:900])
 
         # NVIDIA card without nvidia-open-dkms -> WARN only (exit 1).
         nv_dir = base / "nvidia"
@@ -384,6 +418,7 @@ def main() -> int:
         root_w, home_w, bin_w = make_fixture(warn_dir / "sys", systemctl_mode="disabled")
         (root_w / "etc/systemd/system/multi-user.target.wants/bluetooth.service").unlink()
         shutil.rmtree(root_w / "sys/class/net/wlan0")
+        (root_w / "etc/systemd/logind.conf.d/angelos-power.conf").unlink()
         res_w = run_doctor(root_w, home_w, bin_w)
         check("WARN scenario: exit code 1", res_w.returncode == 1, f"rc={res_w.returncode}")
         check("WARN scenario: no FAIL", "[FAIL]" not in res_w.stdout, res_w.stdout[:600])
@@ -392,6 +427,9 @@ def main() -> int:
               and "sudo systemctl enable --now bluetooth.service" in res_w.stdout)
         check("WARN scenario: WLAN warning",
               "No WLAN device found" in res_w.stdout)
+        check("WARN scenario: missing lid drop-in warning with hint",
+              "logind drop-in /etc/systemd/logind.conf.d/angelos-power.conf is missing" in res_w.stdout
+              and "sudo angel power lid suspend" in res_w.stdout, res_w.stdout[:1200])
         check("WARN scenario: summary shows warnings",
               "Summary:" in res_w.stdout and "warned." in res_w.stdout)
 
@@ -510,7 +548,8 @@ def main() -> int:
                             "printing.cups", "printing.avahi", "printing.printers",
                             "printing.default",
                             "gpu.drivers", "gaming.vulkan", "gaming.steam",
-                            "gaming.multilib", "audio", "wlan", "system.settings",
+                            "gaming.multilib", "audio", "wlan", "power.profile",
+                            "power.lid", "power.hibernate", "system.settings",
                             "home.write", "config.write", "backup", "users.accounts",
                             "users.home", "users.password", "logs"}
             check("JSON OK: expected check ids", expected_ids <= ids, str(sorted(expected_ids - ids)))
