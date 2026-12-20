@@ -1,0 +1,192 @@
+name: ISO build
+
+# Full, non-interactive ISO build in a real Arch Linux container.
+# This builds the kernel (or restores it from the kernel package cache), the
+# keyring package, the offline repository and the ISO with mkarchiso. It is
+# expensive (about three hours on a 4-vCPU runner), so it only runs on manual
+# dispatch, on a weekly schedule, and on pull requests from the dedicated ISO
+# test branch feat/iso-ci. It does not run on push and does not run for normal
+# pull requests.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iso-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iso:
+    name: Build ISO on archlinux:latest
+    # Only the dedicated ISO test branch runs on pull_request events.
+    if: github.event_name != 'pull_request' || github.head_ref == 'feat/iso-ci'
+    runs-on: ubuntu-latest
+    # The kernel compile alone takes about 2 h 45 min on the standard runner.
+    timeout-minutes: 330
+    container:
+      image: archlinux:latest
+      # mkarchiso needs to mount bind mounts and use loop devices in its chroot.
+      options: --privileged
+    env:
+      WORK_ROOT: /tmp/angelos-build
+      # Must live inside the mounted workspace so actions/cache can see it.
+      KERNEL_CACHE_DIR: ${{ github.workspace }}/.ci-cache
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        shell: bash
+        run: bash tools/ci-iso-build.sh free-disk
+
+      - name: Install build dependencies
+        shell: bash
+        run: bash tools/ci-iso-build.sh deps
+
+      - name: Keyring preflight
+        shell: bash
+        run: bash tools/ci-iso-build.sh preflight
+
+      - name: Compute kernel fingerprint
+        id: fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          fp=$(bash tools/kernel-fingerprint.sh)
+          echo "Kernel fingerprint: ${fp}"
+          echo "fingerprint=${fp}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore kernel package cache
+        id: kcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/.ci-cache/angelos-kernel-${{ steps.fingerprint.outputs.fingerprint }}.tar.zst
+          key: angelos-kernel-${{ steps.fingerprint.outputs.fingerprint }}
+
+      - name: Prepare workspace, assets and media
+        id: prepare
+        shell: bash
+        run: bash tools/ci-iso-build.sh prepare
+
+      - name: Kernel packages (cache or build)
+        id: kernel
+        shell: bash
+        env:
+          KERNEL_FINGERPRINT: ${{ steps.fingerprint.outputs.fingerprint }}
+        run: bash tools/ci-iso-build.sh kernel
+
+      - name: Save kernel package cache
+        id: kcache-save
+        if: steps.kernel.outcome == 'success' && steps.kcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/.ci-cache/angelos-kernel-${{ steps.fingerprint.outputs.fingerprint }}.tar.zst
+          key: angelos-kernel-${{ steps.fingerprint.outputs.fingerprint }}
+
+      - name: Build keyring, offline repository and ISO
+        id: build
+        shell: bash
+        run: bash tools/ci-iso-build.sh rest
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          KERNEL_OUTCOME: ${{ steps.kernel.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          KCACHE_RESTORE_HIT: ${{ steps.kcache.outputs.cache-hit }}
+          KCACHE_SAVE_OUTCOME: ${{ steps.kcache-save.outcome }}
+        run: |
+          {
+            echo "## AngelOS! ISO build"
+            echo
+            echo "- Ref: \`${GITHUB_REF_NAME}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Event: \`${GITHUB_EVENT_NAME}\`"
+            echo "- Prepare step: ${PREPARE_OUTCOME:-skipped}"
+            echo "- Kernel step: ${KERNEL_OUTCOME:-skipped}"
+            echo "- ISO step: ${BUILD_OUTCOME:-skipped}"
+            echo
+            echo "### Kernel cache"
+            echo
+            if [[ -f "$WORK_ROOT/kernel-cache.env" ]]; then
+              # shellcheck disable=SC1090
+              source "$WORK_ROOT/kernel-cache.env"
+              echo "- Fingerprint: \`${KERNEL_CACHE_FINGERPRINT}\`"
+              case "$KERNEL_CACHE_STATUS" in
+                hit)
+                  echo "- Result: **cache hit** - kernel packages restored, kernel build skipped"
+                  ;;
+                invalid)
+                  echo "- Result: **cache hit, but bundle invalid** - ${KERNEL_CACHE_REASON}"
+                  echo "- The kernel was rebuilt. The existing cache entry is left in place; it expires automatically."
+                  ;;
+                *)
+                  echo "- Result: **cache miss** - ${KERNEL_CACHE_REASON}"
+                  echo "- The kernel was built. Bundle upload: ${KCACHE_SAVE_OUTCOME:-skipped}"
+                  ;;
+              esac
+              if [[ -f "$WORK_ROOT/timings.tsv" ]]; then
+                secs=$(awk -F'\t' '$1 ~ /^kernel / { s += $3 } END { print s + 0 }' "$WORK_ROOT/timings.tsv")
+                echo "- Kernel phase duration (total): ${secs} s"
+              fi
+            else
+              echo "- No kernel cache result recorded (kernel step did not run or failed before the check)."
+            fi
+            echo
+            echo "### Step durations"
+            echo
+            if [[ -f "$WORK_ROOT/timings.tsv" ]]; then
+              echo "| Step | Status | Seconds |"
+              echo "| --- | --- | ---: |"
+              while IFS=$'\t' read -r name status secs; do
+                [[ -n "$name" ]] && echo "| ${name} | ${status} | ${secs} |"
+              done < "$WORK_ROOT/timings.tsv"
+            else
+              echo "No timings recorded."
+            fi
+            echo
+            if [[ -f "$WORK_ROOT/iso-info.txt" ]]; then
+              # shellcheck disable=SC1090
+              source "$WORK_ROOT/iso-info.txt"
+              echo "### ISO"
+              echo
+              echo "- File: \`${ISO_NAME}\`"
+              echo "- Size: ${ISO_SIZE_HUMAN} (${ISO_SIZE_BYTES} bytes)"
+              echo "- SHA-256: \`${ISO_SHA256}\`"
+              echo
+            fi
+            echo "### Notes"
+            echo
+            echo "- The keyring package uses the committed public key. If the checkout has no key file, a throwaway test key is generated inside the runner only."
+            echo "- Boot test in QEMU runs in the separate QEMU smoke test workflow (qemu-smoke.yml)."
+            echo
+            echo "### Disk usage"
+            echo
+            echo '```text'
+            df -h / || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ISO artifact
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: angelos-x-iso
+          path: /tmp/angelos-build/out/*.iso
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
