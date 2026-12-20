@@ -1,27 +1,38 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # ============================================================================
-#  angel-firefox-theme – install/remove the AngelOS Glass profile theme
-#  for the official Arch package `firefox` (no fork, no custom build).
+#  angel-firefox-theme - AngelOS Glass for the upstream Arch firefox package.
+#
+#  Public commands (also reachable as `angel firefox glass ...`):
+#    on|install   write the theme into the AngelOS Glass profile, make it default
+#    off|remove   remove only the managed theme files, keep all profile data
+#    status       report whether the AngelOS Glass profile is on or off
+#
+#  The theme lives in its own profile (angelos-glass). Other Firefox profiles
+#  and their files are never changed or removed.
 # ============================================================================
 set -uo pipefail
 
 readonly THEME_SRC="${ANGEL_FIREFOX_THEME_SRC:-/usr/share/angelos/firefox/theme}"
 readonly PROFILE_NAME="angelos-glass"
+readonly STATE_NAME=".angelos-glass.state"
+readonly MARKER="AngelOS Glass"
 
 usage() {
   cat <<'EOF'
-angel-firefox-theme – AngelOS Glass for Firefox
+angel firefox glass on|off|status [--user <name>]
 
-  angel-firefox-theme status [--user <name>]
-  angel-firefox-theme install [--user <name>]
-  angel-firefox-theme remove [--user <name>]
+  angel firefox glass on       Install the AngelOS Glass profile theme (default)
+  angel firefox glass off      Remove the theme files; Firefox profile data stays
+  angel firefox glass status   Show whether the glass profile is on or off
 
-Install creates ~/.mozilla/firefox/angelos-glass with user.js and
-chrome/userChrome.css and sets profiles.ini to use this profile.
-The stylesheet follows the active color mode (color/Dawn or mono).
-Remove deletes the copied files; Firefox starts with its standard look.
-The default user is the calling user.
+Aliases: angel-firefox-theme [on|off|status|install|remove] [--user <name>],
+         angel firefox-theme ...
+
+The theme uses ~/.mozilla/firefox/angelos-glass and is registered as the
+default profile in ~/.mozilla/firefox/profiles.ini. Existing custom files are
+not overwritten; other profiles are kept. Restart Firefox completely after
+on or off. Exit codes: 0 ok, 1 error, 2 usage.
 EOF
 }
 
@@ -31,63 +42,313 @@ target_home() {
     printf '%s' "${HOME:-/root}"
     return 0
   fi
-  getent passwd "$user" | cut -d: -f6
+  if command -v getent >/dev/null 2>&1; then
+    getent passwd "$user" | cut -d: -f6
+  else
+    awk -F: -v user="$user" '$1 == user { print $6; exit }' /etc/passwd
+  fi
 }
 
-_conf_value() {
-  local file=$1 key=$2 line value
-  [[ -r $file ]] || return 1
-  while IFS= read -r line; do
-    [[ $line == "$key="* ]] || continue
-    value=${line#*=}
-    value=${value%$'\r'}
-    value=${value#\"}
-    value=${value%\"}
-    printf '%s' "$value"
+is_managed() {
+  [[ -f $1 ]] && grep -q "$MARKER" "$1" 2>/dev/null
+}
+
+write_theme_file() { # source destination
+  local src=$1 dest=$2 tmp
+  tmp=$(mktemp "${dest}.tmp.XXXXXX") || return 1
+  if cp "$src" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$dest"; then
     return 0
-  done < "$file"
+  fi
+  rm -f "$tmp"
   return 1
 }
 
-# Same resolution as shell/angel_colors.py: env -> user settings -> system config.
-# Unknown values -> mono; missing files or keys -> color (Dawn).
-resolve_color_mode() {
-  local value
-  if [[ -n ${ANGELOS_COLOR_MODE:-} ]]; then
-    value=${ANGELOS_COLOR_MODE,,}
-  else
-    local user_conf=${ANGEL_THEME_USER_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/angelos/settings.conf}
-    local system_conf=${ANGEL_THEME_SYSTEM_CONF:-/etc/angelos/terminal.conf}
-    value=$(_conf_value "$user_conf" COLOR_MODE || true)
-    if [[ -z $value ]]; then
-      value=$(_conf_value "$system_conf" COLOR_MODE || true)
-    fi
-    if [[ -z $value ]]; then
-      printf 'color'
-      return 0
-    fi
-    value=${value,,}
-  fi
-  case $value in
-    color | colour | dawn) printf 'color' ;;
-    *) printf 'mono' ;;
-  esac
+fix_owner() {
+  [[ -n $user ]] || return 0
+  local path
+  for path in \
+    "$home_dir/.mozilla" "$ff_dir" "$profile_dir" "$chrome_dir" \
+    "$user_js" "$chrome_css" "$ini" "$state_file"; do
+    [[ -e $path ]] && chown "$user:" "$path" 2>/dev/null || true
+  done
 }
 
-action=status
-user=""
+manage_profiles() { # on|off
+  python3 - "$ini" "$PROFILE_NAME" "$state_file" "$1" <<'PY'
+import json
+import os
+import re
+import sys
+
+ini_path, ours_name, state_path, action = sys.argv[1:5]
+HEADER = re.compile(r"^\[([^\]]+)\]\s*$")
+PROFILE = re.compile(r"^Profile\d+$")
+INSTALL = re.compile(r"^Install")
+
+
+def parse(text):
+    preamble = []
+    blocks = []
+    current = None
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        match = HEADER.match(line)
+        if match:
+            current = [match.group(1), []]
+            blocks.append(current)
+        elif current is None:
+            preamble.append(line)
+        else:
+            current[1].append(line)
+    return preamble, blocks
+
+
+def render(preamble, blocks):
+    parts = []
+    head = "\n".join(preamble).strip("\n")
+    if head:
+        parts.append(head)
+    for header, lines in blocks:
+        body = "\n".join(lines).strip("\n")
+        parts.append(f"[{header}]\n{body}" if body else f"[{header}]")
+    return "\n\n".join(parts).rstrip() + "\n"
+
+
+def find(blocks, header):
+    for block in blocks:
+        if block[0] == header:
+            return block
+    return None
+
+
+def key_index(lines, key):
+    prefix = key + "="
+    for index, line in enumerate(lines):
+        if line.startswith(prefix):
+            return index, line[len(prefix):].strip()
+    return None, None
+
+
+def set_key(lines, key, value):
+    index, _ = key_index(lines, key)
+    if index is None:
+        lines.append(f"{key}={value}")
+    else:
+        lines[index] = f"{key}={value}"
+
+
+def del_key(lines, key):
+    prefix = key + "="
+    lines[:] = [line for line in lines if not line.startswith(prefix)]
+
+
+def profile_path(lines):
+    return key_index(lines, "Path")[1]
+
+
+def ensure_general(blocks):
+    general = find(blocks, "General")
+    if general is None:
+        general = ["General", []]
+        blocks.insert(0, general)
+    set_key(general[1], "StartWithLastProfile", "1")
+    set_key(general[1], "Version", "2")
+
+
+def load_state():
+    try:
+        with open(state_path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_atomic(path, text):
+    tmp = path + ".angelos.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def remove_state():
+    try:
+        os.unlink(state_path)
+    except FileNotFoundError:
+        pass
+
+
+try:
+    existed = os.path.exists(ini_path)
+    text = ""
+    if existed:
+        with open(ini_path, encoding="utf-8") as handle:
+            text = handle.read()
+    preamble, blocks = parse(text) if text else ([], [])
+    state = load_state()
+
+    if action == "on":
+        profiles = [b for b in blocks if PROFILE.match(b[0])]
+        ours = next((b for b in profiles if profile_path(b[1]) == ours_name), None)
+
+        previous_default = state.get("previous_default")
+        if not state:
+            previous_default = None
+            for block in profiles:
+                if block is ours:
+                    continue
+                if key_index(block[1], "Default")[1] == "1":
+                    previous_default = profile_path(block[1])
+                    break
+
+        previous_install = dict(state.get("previous_install", {}))
+        for block in blocks:
+            if not INSTALL.match(block[0]):
+                continue
+            index, value = key_index(block[1], "Default")
+            if index is not None and value != ours_name:
+                previous_install.setdefault(block[0], value)
+
+        ensure_general(blocks)
+        if ours is None:
+            used = set()
+            for block in profiles:
+                match = re.match(r"^Profile(\d+)$", block[0])
+                if match:
+                    used.add(int(match.group(1)))
+            number = 0
+            while number in used:
+                number += 1
+            ours = [f"Profile{number}", []]
+            blocks.append(ours)
+
+        set_key(ours[1], "Name", "AngelOS Glass")
+        set_key(ours[1], "IsRelative", "1")
+        set_key(ours[1], "Path", ours_name)
+        set_key(ours[1], "Default", "1")
+        for block in blocks:
+            if PROFILE.match(block[0]) and block is not ours:
+                del_key(block[1], "Default")
+
+        for block in blocks:
+            if INSTALL.match(block[0]) and key_index(block[1], "Default")[0] is not None:
+                set_key(block[1], "Default", ours_name)
+
+        write_atomic(ini_path, render(preamble, blocks))
+        new_state = {
+            "created_ini": bool(state.get("created_ini", not existed)),
+            "previous_default": previous_default,
+            "previous_install": previous_install,
+        }
+        try:
+            with open(state_path, "w", encoding="utf-8") as handle:
+                json.dump(new_state, handle, sort_keys=True)
+                handle.write("\n")
+        except OSError:
+            pass
+
+    elif action == "off":
+        if not existed:
+            remove_state()
+            sys.exit(0)
+
+        profiles = [b for b in blocks if PROFILE.match(b[0])]
+        kept = [b for b in profiles if profile_path(b[1]) != ours_name]
+        removed = len(kept) != len(profiles)
+        blocks = [b for b in blocks if not (PROFILE.match(b[0]) and profile_path(b[1]) == ours_name)]
+
+        if kept:
+            previous_default = state.get("previous_default")
+            chosen = next((b for b in kept if profile_path(b[1]) == previous_default), None)
+            if chosen is None:
+                chosen = next((b for b in kept if key_index(b[1], "Default")[1] == "1"), kept[0])
+            for block in kept:
+                if block is chosen:
+                    set_key(block[1], "Default", "1")
+                else:
+                    del_key(block[1], "Default")
+            ensure_general(blocks)
+        else:
+            if state.get("created_ini"):
+                os.unlink(ini_path)
+                remove_state()
+                sys.exit(0)
+            ensure_general(blocks)
+
+        for header, previous in state.get("previous_install", {}).items():
+            block = find(blocks, header)
+            if block is not None and key_index(block[1], "Default")[0] is not None:
+                if previous:
+                    set_key(block[1], "Default", str(previous))
+                else:
+                    del_key(block[1], "Default")
+
+        write_atomic(ini_path, render(preamble, blocks))
+        remove_state()
+except OSError as exc:
+    print(f"angel-firefox-theme: cannot update {ini_path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+action=""
+if [[ ${1:-} == glass ]]; then
+  shift
+fi
 while (( $# > 0 )); do
   case $1 in
-    status | install | remove) action=$1; shift ;;
-    --user) user=${2:-}; shift 2 ;;
-    -h | --help) usage; exit 0 ;;
-    *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    on | install | off | remove | status)
+      if [[ -n $action ]]; then
+        printf 'angel-firefox-theme: choose one action only\n' >&2
+        usage >&2
+        exit 2
+      fi
+      case $1 in
+        on | install) action=on ;;
+        off | remove) action=off ;;
+        status) action=status ;;
+      esac
+      shift
+      ;;
+    --user)
+      if (( $# < 2 )) || [[ -z ${2:-} ]]; then
+        printf 'angel-firefox-theme: --user needs a name\n' >&2
+        usage >&2
+        exit 2
+      fi
+      user=$2
+      shift 2
+      ;;
+    --user=*)
+      user=${1#--user=}
+      if [[ -z $user ]]; then
+        printf 'angel-firefox-theme: --user needs a name\n' >&2
+        usage >&2
+        exit 2
+      fi
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'angel-firefox-theme: unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
   esac
 done
+[[ -n $action ]] || action=status
+user=${user:-}
 
 home_dir=$(target_home "$user")
 if [[ -z $home_dir || ! -d $home_dir ]]; then
-  printf 'angel-firefox-theme: user or home not found: %s\n' "${user:-$USER}" >&2
+  printf 'angel-firefox-theme: user or home not found: %s\n' "${user:-${USER:-current user}}" >&2
   exit 1
 fi
 
@@ -96,72 +357,72 @@ profile_dir="$ff_dir/$PROFILE_NAME"
 user_js="$profile_dir/user.js"
 chrome_dir="$profile_dir/chrome"
 chrome_css="$chrome_dir/userChrome.css"
+legacy_mono="$chrome_dir/userChrome-mono.css"
 ini="$ff_dir/profiles.ini"
-mode=$(resolve_color_mode)
-css_variant=userChrome.css
-[[ $mode == mono ]] && css_variant=userChrome-mono.css
+state_file="$ff_dir/$STATE_NAME"
 
 case $action in
   status)
     if [[ -r $user_js && -r $chrome_css ]]; then
-      printf 'AngelOS Glass: active (%s, color mode %s)\n' "$profile_dir" "$mode"
+      printf 'AngelOS Glass: on (profile: %s)\n' "$profile_dir"
     else
-      printf 'AngelOS Glass: not installed (%s)\n' "$profile_dir"
+      printf 'AngelOS Glass: off (profile: %s)\n' "$profile_dir"
     fi
     ;;
-  install)
-    if [[ ! -r $THEME_SRC/user.js || ! -r $THEME_SRC/chrome/$css_variant ]]; then
-      printf 'angel-firefox-theme: theme files missing: %s/chrome/%s\n' "$THEME_SRC" "$css_variant" >&2
+  on)
+    if [[ ! -r $THEME_SRC/user.js || ! -r $THEME_SRC/chrome/userChrome.css ]]; then
+      printf 'angel-firefox-theme: theme files missing in %s\n' "$THEME_SRC" >&2
       exit 1
     fi
-    if [[ ! -d $ff_dir ]]; then
-      mkdir -p "$ff_dir" || exit 1
+    if [[ -e $user_js ]] && { [[ ! -f $user_js ]] || ! is_managed "$user_js"; }; then
+      printf 'angel-firefox-theme: refusing to overwrite custom file: %s\n' "$user_js" >&2
+      exit 1
+    fi
+    if [[ -e $chrome_css ]] && { [[ ! -f $chrome_css ]] || ! is_managed "$chrome_css"; }; then
+      printf 'angel-firefox-theme: refusing to overwrite custom file: %s\n' "$chrome_css" >&2
+      exit 1
     fi
     mkdir -p "$chrome_dir" || exit 1
-    cp -f "$THEME_SRC/user.js" "$user_js" || exit 1
-    cp -f "$THEME_SRC/chrome/$css_variant" "$chrome_css" || exit 1
-    if [[ $user ]]; then
-      chown -R "$user:" "$home_dir/.mozilla" 2>/dev/null || true
+    if ! write_theme_file "$THEME_SRC/user.js" "$user_js" ||
+       ! write_theme_file "$THEME_SRC/chrome/userChrome.css" "$chrome_css"; then
+      printf 'angel-firefox-theme: could not write profile files in %s\n' "$profile_dir" >&2
+      exit 1
     fi
-    if [[ ! -f $ini ]] || ! grep -q "^Path=$PROFILE_NAME$" "$ini"; then
-      if [[ ! -f $ini ]]; then
-        printf '[General]\nStartWithLastProfile=1\nVersion=2\n\n' > "$ini"
-      fi
-      {
-        printf '[Profile0]\nName=AngelOS Glass\nIsRelative=1\nPath=%s\nDefault=1\n' "$PROFILE_NAME"
-      } >> "$ini"
-      if [[ $user ]]; then
-        chown "$user:" "$ini" 2>/dev/null || true
-      fi
-      printf 'Profile registered as default: %s\n' "$ini"
+    if is_managed "$legacy_mono"; then
+      rm -f "$legacy_mono"
     fi
-    printf 'AngelOS Glass installed: %s (color mode %s)\n' "$profile_dir" "$mode"
-    printf 'Restart Firefox completely. Remove with: angel-firefox-theme remove\n'
+    if ! manage_profiles on; then
+      exit 1
+    fi
+    fix_owner
+    printf 'AngelOS Glass: on (profile: %s)\n' "$profile_dir"
+    printf 'Restart Firefox completely. Turn off with: angel firefox glass off\n'
     ;;
-  remove)
-    rm -f "$user_js" "$chrome_css"
+  off)
+    if [[ -e $chrome_css ]]; then
+      if is_managed "$chrome_css"; then
+        rm -f "$chrome_css"
+      else
+        printf 'angel-firefox-theme: kept custom file: %s\n' "$chrome_css" >&2
+      fi
+    fi
+    if is_managed "$legacy_mono"; then
+      rm -f "$legacy_mono"
+    fi
+    if [[ -e $user_js ]]; then
+      if is_managed "$user_js"; then
+        rm -f "$user_js"
+      else
+        printf 'angel-firefox-theme: kept custom file: %s\n' "$user_js" >&2
+      fi
+    fi
     rmdir "$chrome_dir" 2>/dev/null || true
     rmdir "$profile_dir" 2>/dev/null || true
-    if [[ -f $ini ]] && grep -q "^Path=$PROFILE_NAME$" "$ini"; then
-      # Drop our profile block and keep any other profiles intact.
-      python3 - "$ini" "$PROFILE_NAME" <<'PY'
-import re
-import sys
-
-path, name = sys.argv[1], sys.argv[2]
-text = open(path, encoding="utf-8").read()
-blocks = re.split(r"(?m)^(?=\[Profile)", text)
-kept = [
-    block for block in blocks
-    if not (block.lstrip().startswith("[Profile") and f"Path={name}" in block)
-]
-result = "".join(kept)
-if not any(block.lstrip().startswith("[Profile") for block in kept):
-    result = re.sub(r"\[General\][^\[]*", "[General]\nStartWithLastProfile=1\nVersion=2\n\n", result)
-open(path, "w", encoding="utf-8").write(result)
-PY
-      printf 'Profile removed from %s.\n' "$ini"
+    if ! manage_profiles off; then
+      exit 1
     fi
-    printf 'AngelOS Glass removed. Firefox uses its standard look again.\n'
+    fix_owner
+    printf 'AngelOS Glass: off (profile data kept: %s)\n' "$profile_dir"
+    printf 'Firefox uses its standard look again. Restart Firefox completely.\n'
     ;;
 esac
