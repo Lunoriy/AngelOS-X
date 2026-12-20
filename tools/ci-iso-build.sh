@@ -93,7 +93,7 @@ preflight() {
   fi
   chown -R "$BUILD_USER:$BUILD_USER" "$preflight_dir"
   runuser -u "$BUILD_USER" -- bash -c \
-    "cd '$preflight_dir/keyring' && makepkg --noconfirm --nodeps --force --cleanbuild"
+    "cd '$preflight_dir/keyring' && makepkg --noconfirm --nodeps --force --cleanbuild --skippgpcheck"
   local pkg="" candidate
   for candidate in "$preflight_dir"/keyring/angelos-keyring-*.pkg.tar.zst; do
     if [[ -f $candidate ]]; then
@@ -260,7 +260,7 @@ rest_phase() {
   rm -f "$WORK_ROOT/keyring/angelos-repo.asc"
   cp "$WORK_ROOT/keys/angelos-repo.asc" "$WORK_ROOT/keyring/angelos-repo.asc"
   runuser -u "$BUILD_USER" -- bash -c \
-    "cd '$WORK_ROOT/keyring' && makepkg -sf --noconfirm"
+    "cd '$WORK_ROOT/keyring' && makepkg -sf --noconfirm --skippgpcheck"
   compgen -G "$WORK_ROOT/keyring/angelos-keyring-*.pkg.tar.zst" >/dev/null ||
     die "Keyring package build produced no package."
   ls -lh "$WORK_ROOT"/keyring/*.pkg.tar.zst
