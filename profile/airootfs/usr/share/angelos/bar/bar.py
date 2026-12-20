@@ -4,6 +4,8 @@ Usage (normally started by Hyprland autostart, also available as `angel bar`):
   angel-bar                 start the top bar and control center
   angel-bar --print-status  print the collected status once (no GTK needed)
   angel-bar --print-theme   print the resolved palette once
+  angel-bar --volume ACTION raise, lower, mute or mute the microphone
+                            (up|down|mute|mic-mute; used by the media keys)
   angel-bar --selftest      run the unit/selftests (no GTK needed)
 """
 
@@ -45,6 +47,24 @@ def print_theme() -> int:
     return 0
 
 
+def media_key(action: str) -> int:
+    """Handle a media key: let the running bar show the OSD, or act directly."""
+    import bar_audio
+
+    if action not in bar_audio.MEDIA_ACTIONS:
+        print("angel-bar: --volume needs one of: " + ", ".join(bar_audio.MEDIA_ACTIONS),
+              file=sys.stderr)
+        return 2
+    if bar_audio.send_bar_command("volume:" + action):
+        return 0
+    ok, message = bar_audio.AudioBackend().change_default(action)
+    if not ok:
+        print(f"angel-bar: {message}", file=sys.stderr)
+        return 1
+    print(message)
+    return 0
+
+
 def selftest() -> int:
     test_file = HERE / "tests" / "test_bar.py"
     if not test_file.is_file():
@@ -73,6 +93,10 @@ def main(argv: list[str] | None = None) -> int:
         return print_status()
     if "--print-theme" in argv:
         return print_theme()
+    if "--volume" in argv:
+        index = argv.index("--volume")
+        action = argv[index + 1] if index + 1 < len(argv) else ""
+        return media_key(action)
     if not bar_theme.bar_enabled():
         print("angel-bar: disabled by BAR=off in settings.conf (or ANGELOS_BAR=off).")
         return 0
