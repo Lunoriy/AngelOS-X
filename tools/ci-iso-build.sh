@@ -291,7 +291,7 @@ rest_phase() {
   # --- 7. ISO image -----------------------------------------------------------
   begin_phase "ISO image (mkarchiso)"
   cd "$WORK_ROOT"
-  ./build.sh
+  bash ./build.sh
   mapfile -t isos < <(find "$WORK_ROOT/out" -maxdepth 1 -type f -name '*.iso' | sort)
   ((${#isos[@]} > 0)) || die "mkarchiso produced no ISO."
   iso=${isos[0]}
