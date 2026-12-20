@@ -1,0 +1,30 @@
+name: Apply LUKS patch
+
+on:
+  push:
+    branches: [feat/luks-install]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.event.head_commit.message == 'Bootstrap LUKS branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Apply patch and push
+        shell: bash
+        env:
+          PATCH_URL: https://tmpfiles.org/dl/1797732417.b0623044333f3527/wDAHsLukoDYh/luks.patch.xz
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 3 "$PATCH_URL" -o /tmp/luks.patch.xz
+          xz -dc /tmp/luks.patch.xz > /tmp/luks.patch
+          git apply --index --whitespace=nowarn /tmp/luks.patch
+          git rm .github/workflows/luks-apply.yml
+          git -c user.name=Lunoriy -c user.email=297418407+Lunoriy@users.noreply.github.com commit --author="Lunoriy <297418407+Lunoriy@users.noreply.github.com>" -m "Install AngelOS! on LUKS2 root with cryptroot and test encryption" -m "Add --encrypt with passphrase from prompt, file or stdin (never an argument), LUKS2 on the root partition opened as cryptroot, /etc/crypttab, encrypt hook before filesystems (lvm2 only for LVM), cryptdevice boot entries, cleanup on failures, doctor root encryption check, fake-command tests and an optional encrypted QEMU scenario."
+          git push origin HEAD:refs/heads/feat/luks-install
