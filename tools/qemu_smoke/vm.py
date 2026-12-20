@@ -15,6 +15,16 @@ from .iso import find_ovmf, kvm_usable, qemu_data_dir
 from .result import Result
 
 
+ANSI_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|"
+    r"[P^_][^\x1b]*\x1b\\|[@-_])"
+)
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI_RE.sub("", text)
+
+
 class QemuVm:
     def __init__(self, *, iso: Path, esp: Path, work: Path, out: Path,
                  mem_mb: int, cpus: int, target_disk: Path | None = None,
@@ -182,7 +192,7 @@ class QemuVm:
         deadline = time.time() + timeout
         last_hb = time.time()
         while time.time() < deadline:
-            m = regex.search(self.text()[start:])
+            m = regex.search(strip_ansi(self.text()[start:]))
             if m:
                 return m
             if self.proc is not None and self.proc.poll() is not None:
@@ -304,7 +314,7 @@ class Guest:
         # Split sentinel literals so the echoed command line never matches
         # the sentinel printed by the shell.
         line = (
-            f"printf '\\n__QS''B_{cid}__\\n'; {{ {command} ; }} 2>&1; "
+            f"printf '\\n__QS''B_{cid}__\\n'; {{ export LC_ALL=C; {command} ; }} 2>&1; "
             f"printf '\\n__QS''E_{cid}__=%s\\n' \"$?\"\n"
         )
         mark = len(self.vm.text())
@@ -313,25 +323,25 @@ class Guest:
         if not m:
             return 124, f"<timeout after {int(timeout)}s waiting for command output>"
         status = int(m.group(1))
-        chunk = self.vm.text()[mark:m.end()]
+        chunk = self.vm.text()[mark:]
         b = re.search(rf"__QSB_{cid}__\r?\n", chunk)
         body = chunk[b.end():] if b else chunk
         e = re.search(rf"\n?__QSE_{cid}__:?=", body)
         if e:
             body = body[:e.start()]
-        body = body.replace("\r\n", "\n").replace("\r", "\n")
+        body = strip_ansi(body).replace("\r\n", "\n").replace("\r", "\n")
         return status, body.strip("\n")
 
     def login(self, user: str = "angel", attempts: int = 3,
               password: str | None = None) -> bool:
         for attempt in range(1, attempts + 1):
-            if not self.vm.wait_for(r"login: ", 60 if attempt > 1 else 120):
+            if not self.vm.wait_for(r"(?i)(login|anmeldung): ", 60 if attempt > 1 else 120):
                 self.result.add("WARN", "serial login", f"no login prompt (attempt {attempt})")
                 continue
             self.vm.send(user + "\n")
             mark = len(self.vm.text())
-            if not self.vm.wait_for(r"Password:", 20, start=mark):
-                if self.vm.wait_for(r"Login incorrect|login: ", 3, start=mark):
+            if not self.vm.wait_for(r"(?i)passw(or|ort):|kennwort:", 20, start=mark):
+                if self.vm.wait_for(r"(?i)login incorrect|anmeldung falsch|login timed out", 3, start=mark):
                     time.sleep(2)
                     continue
                 self.vm.send("\n")
@@ -345,7 +355,8 @@ class Guest:
                 self.vm.send("echo __QEMU_SMOKE_REA''DY__\n")
                 if self.vm.wait_for(r"__QEMU_SMOKE_READY__", 3, start=probe_mark):
                     return True
-                if re.search(r"Login incorrect|Login timed out", self.vm.text()[probe_mark:]):
+                if re.search(r"(?i)Login incorrect|Anmeldung falsch|Login timed out|login: |Anmeldung: ",
+                             strip_ansi(self.vm.text()[probe_mark:])):
                     break
                 time.sleep(1)
             time.sleep(3)

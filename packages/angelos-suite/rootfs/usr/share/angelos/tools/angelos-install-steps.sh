@@ -482,6 +482,7 @@ configure_system() {
     if [[ -r $key_file ]]; then
       say "  + arch-chroot $TARGET pacman-key --init/--add/--lsign-key"
     fi
+    say "  + arch-chroot $TARGET systemd-machine-id-setup"
     say "  + arch-chroot $TARGET mkinitcpio -P"
     return 0
   fi
@@ -517,6 +518,8 @@ configure_system() {
   else
     warn "Repository key missing; pacman-key was not initialised."
   fi
+  run arch-chroot "$TARGET" systemd-machine-id-setup ||
+    die_step "systemd-machine-id-setup failed (exit $?)."
   run arch-chroot "$TARGET" mkinitcpio -P ||
     die_step "mkinitcpio -P failed (exit $?)."
 }
@@ -629,11 +632,22 @@ finish() {
     say "${C_WARN}Dry run finished – nothing was changed.${C_RESET}"
     return 0
   fi
+  sync
   if (( ESP_MOUNTED )); then
     umount "$TARGET/boot" || die_step "Could not unmount $TARGET/boot (exit $?)."
     ESP_MOUNTED=0
   fi
-  umount -R "$TARGET" || die_step "Could not unmount $TARGET (exit $?)."
+  if ! umount -R "$TARGET"; then
+    # Daemons started by arch-chroot inside the target (for example
+    # gpg-agent/dirmngr from pacman-key) can keep files open and make the
+    # mount busy. Stop processes holding files on the target, sync, and retry.
+    if command -v fuser >/dev/null 2>&1; then
+      fuser -km "$TARGET" >/dev/null 2>&1 || true
+    fi
+    sync
+    sleep 1
+    umount -R "$TARGET" || die_step "Could not unmount $TARGET (exit $?)."
+  fi
   TARGET_MOUNTED=0
   CLEANUP_DONE=1
   if (( ENCRYPT == 1 )); then
@@ -671,7 +685,9 @@ check_prerequisites() {
   [[ -r $PACMAN_LIVE ]] || die_env "Live pacman configuration missing: $PACMAN_LIVE"
   [[ -r /usr/share/angelos/repo/angelos-local.db.tar.zst ]] ||
     die_env "Offline repository missing in the live system – ISO incomplete."
-  [[ -r /boot/vmlinuz-linux-angel || -r /boot/x86_64/vmlinuz-linux-angel ]] ||
+  [[ -r /boot/vmlinuz-linux-angel || -r /boot/x86_64/vmlinuz-linux-angel ||
+     -r /run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-angel ||
+     -r /arch/boot/x86_64/vmlinuz-linux-angel ]] ||
     die_env "AngelOS! kernel missing in the live system – ISO incomplete."
   [[ -r /etc/mkinitcpio.d/linux-angel.preset ]] ||
     die_env "mkinitcpio preset for linux-angel missing in the live system."

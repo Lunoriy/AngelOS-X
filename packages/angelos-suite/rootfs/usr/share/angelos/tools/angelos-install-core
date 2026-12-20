@@ -405,14 +405,26 @@ copy_live_assets() {
   # files and ISO build artifacts that are not in the package are copied.
   local path live_pam target_pam pam_tmp
   for path in \
+    /etc/os-release \
     /etc/security/pwquality.conf \
     /etc/systemd/journald.conf.d/angelos.conf \
     /usr/local/bin/angelbootd \
     /usr/share/angelos/keys/angelos-repo.asc \
     /usr/share/angelos/splash; do
     [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
+    if [[ $path == /etc/os-release && -L $TARGET/etc/os-release ]]; then
+      run rm -f "$TARGET/etc/os-release" || die_step "Could not replace $TARGET/etc/os-release (exit $?)."
+    fi
     run cp -a --parents "$path" "$TARGET" || die_step "Could not copy $path to the target (exit $?)."
   done
+
+  # The repository signing key is also kept at the keyring path used by
+  # pacman and angel update.
+  if [[ -r /usr/share/angelos/keys/angelos-repo.asc ]]; then
+    run install -Dm644 /usr/share/angelos/keys/angelos-repo.asc \
+      "$TARGET/usr/share/pacman/keyrings/angelos-repo.asc" ||
+      die_step "Could not install the repository key in the target keyring (exit $?)."
+  fi
 
   # The offline repository is not copied to the target system; it is only
   # read during installation by pacstrap.

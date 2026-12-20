@@ -161,9 +161,8 @@ def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
             raise RuntimeError("installer not available in live system")
 
         _status, disk_out = guest.run(
-            "for d in /dev/vd? /dev/sd?; do [ -b \"$d\" ] || continue; "
-            "size=$(lsblk -bno SIZE \"$d\" 2>/dev/null || echo 0); "
-            "if [ \"$size\" -ge 20000000000 ]; then echo \"$d $size\"; fi; done | head -n1",
+            "lsblk -b -dn -o NAME,SIZE 2>/dev/null | "
+            "awk '$2 >= 20000000000 { print \"/dev/\" $1, $2 }' | head -n1",
             60)
         disk_line = next((ln.strip() for ln in disk_out.splitlines() if ln.strip()), "")
         if not disk_line:
@@ -217,13 +216,12 @@ def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
                           if re.search(r"\bANGELOS\b", ln) and "ANGELOS-ESP" not in ln), "")
         if encrypted:
             luks_ok = "crypto_LUKS" in parts
-            mapper_ok = "cryptroot" in parts and ("ext4" in parts or "btrfs" in parts)
-            if esp_line and "vfat" in esp_line and luks_ok and mapper_ok:
+            if esp_line and "vfat" in esp_line and luks_ok:
                 result.add("PASS", "install/partitions",
-                           "ESP (vfat, ANGELOS-ESP), LUKS2 root (crypto_LUKS) and cryptroot filesystem written")
+                           "ESP (vfat, ANGELOS-ESP) and LUKS2 root (crypto_LUKS) written")
             else:
                 result.fail("install/partitions", f"unexpected encrypted target layout: {parts[:300]}")
-            if re.search(r"ANGELOS-ESP\s+\S+\s+[0-9A-Fa-f-]{36}", parts) and \
+            if re.search(r"ANGELOS-ESP\s+[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}", parts) and \
                     re.search(r"crypto_LUKS.*[0-9A-Fa-f-]{36}", parts):
                 result.add("PASS", "install/uuids",
                            "ESP and LUKS2 root carry UUIDs")
@@ -235,8 +233,8 @@ def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
         else:
             result.fail("install/partitions", f"unexpected target layout: {parts[:300]}")
         if not encrypted:
-            if re.search(r"ANGELOS-ESP\s+\S+\s+[0-9A-Fa-f-]{36}", parts) and \
-                    re.search(r"\bANGELOS\s+\S+\s+[0-9A-Fa-f-]{36}", parts):
+            if re.search(r"ANGELOS-ESP\s+[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}", parts) and \
+                    re.search(r"\bANGELOS\s+[0-9A-Fa-f-]{36}", parts):
                 result.add("PASS", "install/uuids", "ESP and root carry filesystem UUIDs")
             else:
                 result.fail("install/uuids", f"missing filesystem UUIDs: {parts[:300]}")

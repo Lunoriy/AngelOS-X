@@ -15,6 +15,7 @@ base
 systemd
 arch-install-scripts
 gptfdisk
+parted
 gnupg
 archlinux-keyring
 libpwquality
@@ -32,6 +33,7 @@ pciutils
 usbutils
 lm_sensors
 iproute2
+inetutils
 tzdata
 python
 git

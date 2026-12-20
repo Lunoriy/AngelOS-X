@@ -160,7 +160,10 @@ cmd_phase() {
   printf '%s[%d/5]%s %-22s %6d ms  %s(+%d ms)%s\n' \
     "$C_ACCENT" "$n" "$C_RESET" "$label" "$ms" "$C_DIM" "$delta" "$C_RESET"
 
-  [[ $name == hardware ]] && emit_hardware
+  if [[ $name == hardware ]]; then
+    emit_hardware
+  fi
+  return 0
 }
 
 cmd_ready() {

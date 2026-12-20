@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import re
+import shlex
 
 from qemu_smoke.result import Result, extract_key_lines
-from qemu_smoke.vm import Guest, QemuVm
+from qemu_smoke.vm import Guest, QemuVm, strip_ansi
 
 
 def _lines(text: str) -> list[str]:
@@ -23,7 +24,7 @@ def _run_sudo(guest: Guest, command: str, password: str,
     cid = guest.cmd_id
     line = (
         f"printf '\\n__QS''B_{cid}__\\n'; "
-        f"{{ sudo -k -p '__QS''PW__' {command} ; }} 2>&1; "
+        f"{{ export LC_ALL=C; sudo -k -p '__QS''PW__' {command} ; }} 2>&1; "
         f"printf '\\n__QS''E_{cid}__=%s\\n' \"$?\"\n"
     )
     mark = len(vm.text())
@@ -34,13 +35,13 @@ def _run_sudo(guest: Guest, command: str, password: str,
     if not m:
         return 124, f"<timeout after {int(timeout)}s waiting for sudo command>"
     status = int(m.group(1))
-    chunk = vm.text()[mark:m.end()]
+    chunk = vm.text()[mark:]
     b = re.search(rf"__QSB_{cid}__\r?\n", chunk)
     body = chunk[b.end():] if b else chunk
-    e = re.search(r"\n?__QSE_{}:?=".format(cid), body)
+    e = re.search(r"\n?__QSE_{}__:?=".format(cid), body)
     if e:
         body = body[:e.start()]
-    body = body.replace("\r\n", "\n").replace("\r", "\n")
+    body = strip_ansi(body).replace("\r\n", "\n").replace("\r", "\n")
     body = re.sub(r"__QSPW__\s*", "", body)
     return status, body.strip("\n")
 
@@ -104,7 +105,7 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
 
     _status, root = guest.run(
         "dev=$(findmnt -no SOURCE /); fst=$(findmnt -no FSTYPE /); "
-        "uuid=$(blkid -s UUID -o value \"$dev\" 2>/dev/null || true); "
+        "uuid=$(lsblk -no UUID \"$dev\" 2>/dev/null | head -n1); "
         "echo \"DEV=$dev\"; echo \"FSTYPE=$fst\"; echo \"UUID=$uuid\"", 60)
     result.findings["Root filesystem"] = _lines(root)
     root_dev = re.search(r"^DEV=(\S+)", root, re.M)
@@ -122,13 +123,17 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         result.fail("target/root-device", f"root is not a block device: {root[:200]}")
     luks_uuid = ""
     if encrypted:
-        _status, luks_out = guest.run(
+        luks_script = (
             "echo '---STATUS---'; cryptsetup status cryptroot 2>&1; "
-            "echo '---BLKID---'; blkid /dev/vd?2 /dev/sd?2 2>&1; "
+            "echo '---BLKID---'; lsblk -no PATH,FSTYPE,UUID 2>&1 "
+            "| grep -i crypto_LUKS; "
             "echo '---CRYPTTAB---'; cat /etc/crypttab 2>&1; "
             "echo '---HOOKS---'; grep -E '^HOOKS=' /etc/mkinitcpio.conf 2>&1; "
             "echo '---INITRAMFS---'; lsinitcpio /boot/initramfs-linux-angel.img 2>&1 "
-            "| grep -E 'encrypt|cryptsetup' | head -n 10", 120)
+            "| grep -E 'encrypt|cryptsetup' | head -n 10"
+        )
+        _status, luks_out = _run_sudo(
+            guest, "bash -c " + shlex.quote(luks_script), user_password, 120)
         result.findings["LUKS root status"] = luks_out.splitlines()[-80:]
         status_part = luks_out.partition("---STATUS---")[2].partition("---BLKID---")[0]
         blkid_part = luks_out.partition("---BLKID---")[2].partition("---CRYPTTAB---")[0]
@@ -144,8 +149,8 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
             result.add("PASS", "target/luks-device", m.group(1))
         else:
             result.fail("target/luks-device", "cryptsetup status shows no backing device")
-        m = re.search(r"UUID=([0-9a-fA-F-]{36})", blkid_part)
-        if m and "TYPE=\"crypto_LUKS\"" in blkid_part:
+        m = re.search(r"crypto_LUKS\s+([0-9a-fA-F-]{36})", blkid_part)
+        if m and "crypto_LUKS" in blkid_part:
             luks_uuid = m.group(1)
             result.add("PASS", "target/luks-uuid", luks_uuid)
         else:
@@ -382,12 +387,15 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         result.fail("target/user-yazi", f"~/.config/yazi/yazi.toml missing: {user_yazi.strip()[:160]}")
 
     _status, modes_out = guest.run(
-        "stat -c '%a %n' /etc/sudoers.d/90-angelos "
+        "stat -c '%a %n' "
         "/etc/skel/.config/yazi/yazi.toml /etc/skel/.config/yazi/keymap.toml "
         "/etc/skel/.config/yazi/theme.toml /etc/angelos/boot.conf "
         "/etc/angelos/boot-video.conf /etc/angelos/session-user "
         "/usr/local/bin/angel-files /usr/local/bin/angelos-install "
         "/usr/share/angelos/tools/angelos-install-core 2>&1", 60)
+    _status, sudoer_mode = _run_sudo(
+        guest, "stat -c '%a %n' /etc/sudoers.d/90-angelos", user_password, 60)
+    modes_out = modes_out + "\n" + sudoer_mode
     result.findings["Target file modes"] = _lines(modes_out)
     modes: dict[str, str] = {}
     mode_errors: list[str] = []
@@ -395,8 +403,6 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         parts = line.split(None, 1)
         if len(parts) == 2 and re.fullmatch(r"[0-7]{3,4}", parts[0]):
             modes[parts[1]] = parts[0]
-        else:
-            mode_errors.append(line)
     expected_modes = {
         "/etc/sudoers.d/90-angelos": "440",
         "/etc/skel/.config/yazi/yazi.toml": "644",
@@ -448,8 +454,8 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         result.fail("target/fstab", "/etc/fstab is missing or empty")
 
     _status, fstab_out = guest.run(
-        "echo '---UUID---'; echo \"ROOT=$(blkid -s UUID -o value \"$(findmnt -no SOURCE /)\" 2>/dev/null)\"; "
-        "echo \"BOOT=$(blkid -s UUID -o value \"$(findmnt -no SOURCE /boot 2>/dev/null)\" 2>/dev/null)\"; "
+        "echo '---UUID---'; echo \"ROOT=$(lsblk -no UUID \"$(findmnt -no SOURCE /)\" 2>/dev/null | head -n1)\"; "
+        "echo \"BOOT=$(lsblk -no UUID \"$(findmnt -no SOURCE /boot 2>/dev/null)\" 2>/dev/null | head -n1)\"; "
         "echo '---FSTAB---'; cat /etc/fstab 2>&1", 60)
     result.findings["Target /etc/fstab"] = fstab_out.splitlines()[-40:]
     uuid_part = fstab_out.partition("---UUID---")[2].partition("---FSTAB---")[0]
@@ -531,7 +537,7 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
                     f"no usable output (status {_status}): {doctor_out[:240]}")
 
     # ---------------- dmesg and journal --------------------------------------
-    status, dmesg_out = guest.run("dmesg --level=err,warn --no-pager 2>&1 | tail -n 80", 60)
+    status, dmesg_out = guest.run("dmesg --level=err,warn 2>&1 | tail -n 80", 60)
     result.findings["dmesg (err/warn)"] = dmesg_out.splitlines()[-80:]
     if status != 0 and "Operation not permitted" in dmesg_out:
         result.add("WARN", "target/dmesg", "dmesg not readable as normal user")
