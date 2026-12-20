@@ -240,7 +240,9 @@ class PaletteTests(unittest.TestCase):
     def test_css_has_glass_and_rounding(self):
         palette = bar_theme.resolve_theme(settings={"COLOR_MODE": "color", "THEME": "preset"})
         css = bar_theme.gtk_css(palette)
-        self.assertIn("border-radius: 15px", css)
+        self.assertIn("border-radius: 999px", css)
+        self.assertIn("border-radius: 22px", css)
+        self.assertIn("rgba(16,19,26,0.920)", css)
         self.assertIn("rgba(", css)
         self.assertIn(bar_theme.FONT_STACK, css)
         bg_r, bg_g, bg_b = palette.rgb(palette.bg)
@@ -483,7 +485,7 @@ class PackageConsistencyTests(unittest.TestCase):
             self.assertIn(namespace, rules)
         layer_block = rules.split("hl.layer_rule({", 1)[1]
         self.assertRegex(layer_block, r"blur\s*=\s*true")
-        self.assertRegex(layer_block, r"ignore_alpha\s*=\s*[0-9.]+")
+        self.assertRegex(layer_block, r"ignore_alpha\s*=\s*(?:glass\.layer_ignore_alpha|[0-9.]+)")
 
     def test_profile_permissions_and_settings(self):
         profiledef = (self.root / "profile/profiledef.sh").read_text(encoding="utf-8")
