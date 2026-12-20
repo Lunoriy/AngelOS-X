@@ -389,6 +389,7 @@ copy_live_assets() {
     /usr/local/bin/angel-net \
     /usr/local/bin/angel-audio \
     /usr/local/bin/angel-settings \
+    /usr/local/bin/angel-game \
     /usr/local/bin/angel-center \
     /usr/local/bin/angel-shot \
     /usr/local/bin/angel-record \
