@@ -171,6 +171,20 @@ def parse_bluetooth_connected(text: str) -> str:
     return ""
 
 
+def bt_profile_label(profile: str) -> str:
+    """Short English label for a PipeWire/BlueZ card profile name."""
+    name = (profile or "").strip().lower().replace("_", "-")
+    if name.startswith("a2dp-sink"):
+        return "A2DP"
+    if name.startswith("a2dp-source"):
+        return "A2DP source"
+    if name.startswith("headset-head-unit") or name in ("hsp-hfp", "headset"):
+        return "HSP/HFP"
+    if name == "off":
+        return "Off"
+    return profile.strip() if profile else ""
+
+
 def parse_battery(capacity_text: str, status_text: str = "") -> "BatteryState":
     match = re.search(r"([0-9]{1,3})", capacity_text or "")
     if not match:
@@ -276,6 +290,9 @@ class NetworkState:
 class BluetoothState:
     powered: bool = False
     connected: str = ""
+    profile: str = ""
+    volume: int | None = None
+    muted: bool = False
 
 
 @dataclass(frozen=True)
@@ -357,7 +374,12 @@ def status_items(state: StatusState) -> list[StatusItem]:
     bt = state.bluetooth
     if bt.powered:
         label = bt.connected or "On"
-        tooltip = f"Bluetooth: {bt.connected}" if bt.connected else "Bluetooth: on"
+        if bt.connected:
+            if bt.profile:
+                label += f" · {bt_profile_label(bt.profile)}"
+            if bt.volume is not None:
+                label += " · Muted" if bt.muted else f" · {bt.volume}%"
+        tooltip = f"Bluetooth: {label}" if bt.connected else "Bluetooth: on"
         items.append(StatusItem("bluetooth", ICONS["bt-on"], label, tooltip, True))
     else:
         items.append(StatusItem("bluetooth", ICONS["bt-off"], "Off",

@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import bar_model as model
+import bar_netbt as netbt
 from bar_model import (
     BatteryState, BluetoothState, BrightnessState, NetworkState, StatusState, VolumeState,
 )
@@ -101,17 +102,44 @@ class SystemProbe:
         rc, out, _ = self._run(["bluetoothctl", "show"])
         return rc == 0 and model.parse_bluetooth_show(out)
 
+    def _bt_audio_info(self, mac: str) -> tuple[str, int | None, bool]:
+        if not self._have("pactl"):
+            return "", None, False
+        rc, out, _ = self._run(["pactl", "list", "cards"])
+        if rc != 0:
+            return "", None, False
+        card = netbt.find_bt_card(netbt.parse_pactl_cards(out), mac)
+        if card is None:
+            return "", None, False
+        volume: int | None = None
+        muted = False
+        if self._have("wpctl"):
+            rc, out, _ = self._run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+            if rc == 0:
+                volume, muted = netbt.parse_wpctl_volume(out)
+        return card.active_profile, volume, muted
+
     def probe_bluetooth(self) -> BluetoothState:
         if not self._have("bluetoothctl"):
             return BluetoothState()
         rc, out, _ = self._run(["bluetoothctl", "show"])
         powered = rc == 0 and model.parse_bluetooth_show(out)
         connected = ""
+        profile = ""
+        volume: int | None = None
+        muted = False
         if powered:
             rc2, out2, _ = self._run(["bluetoothctl", "devices", "Connected"])
             if rc2 == 0:
-                connected = model.parse_bluetooth_connected(out2)
-        return BluetoothState(powered=powered, connected=connected)
+                found = netbt.parse_bt_devices(out2)
+                if found:
+                    mac, name = found[0]
+                    connected = name or mac
+                    profile, volume, muted = self._bt_audio_info(mac)
+                else:
+                    connected = model.parse_bluetooth_connected(out2)
+        return BluetoothState(powered=powered, connected=connected,
+                              profile=profile, volume=volume, muted=muted)
 
     def probe_volume(self) -> VolumeState:
         if not self._have("wpctl"):
