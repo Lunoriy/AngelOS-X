@@ -33,14 +33,15 @@ hl.window_rule({
   no_focus   = true,
 })
 
--- Terminal windows: no forced floating, no maximizing, glass corners.
--- Transparency comes from kitty itself (background_opacity), so text stays
--- sharp; Hyprland blurs the wallpaper behind it.
+-- Center a new terminal with room to drag it. SUPER+V returns it to tiling.
 hl.window_rule({
   name  = "angelos-terminals",
   match = { class = "^(kitty|Kitten)$" },
 
-  float    = false,
+  float    = true,
+  size     = { "monitor_w * 0.80", "monitor_h * 0.70" },
+  center   = true,
+  blur     = true,
   rounding = 12,
 })
 
@@ -54,17 +55,6 @@ hl.window_rule({
   float    = false,
   blur     = true,
   rounding = 12,
-})
-
--- Desktop apps in the preset: transparent, opaque in fullscreen.
--- Vencord runs in patched Discord and shares its window class.
-hl.window_rule({
-  name  = "angelos-desktop-transparency",
-  match = {
-    class = "^(discord|Discord|Vencord|com\\.discordapp\\.Discord|vesktop|Vesktop|dev\\.vencord\\.Vesktop|webcord|WebCord|telegram-desktop|TelegramDesktop|org\\.telegram\\.desktop|thunderbird|Thunderbird|org\\.mozilla\\.Thunderbird)$",
-  },
-
-  opacity = "0.92 override 0.88 override 1.0 override",
 })
 
 -- Firefox (AngelOS Glass): blur and rounded corners for the transparent
@@ -97,30 +87,28 @@ hl.window_rule({
   opacity  = "1.0 override 1.0 override 1.0 override",
 })
 
--- AngelOS VLC: the dedicated VLC process runs without its own Qt interface,
--- so only the video output window (class vlc) appears. It gets liquid glass:
--- translucent, blurred, rounded; fullscreen video stays opaque.
+-- VLC owns the video pixels. Only the separate GTK controller uses glass.
 hl.window_rule({
   name  = "angelos-vlc-glass",
   match = { class = "^(vlc|VLC|vlc-media-player)$" },
 
-  blur     = true,
+  blur     = false,
   rounding = 12,
-  opacity  = "0.88 override 0.84 override 1.0 override",
+  opacity  = "1.0 override 1.0 override 1.0 override",
 })
 
 -- AngelOS VLC controller window: floating, centered, translucent glass
 -- surfaces with blur and rounded corners (text stays opaque via RGBA UI).
 hl.window_rule({
   name  = "angelos-angel-vlc-glass",
-  match = { class = "^(angel-vlc|AngelVLC|AngelOS VLC)$" },
+  match = { class = "^(angel-vlc|AngelVLC|AngelOS VLC|org\\.angelos\\.AngelVLC)$" },
 
   float    = true,
   size     = "70% 70%",
   center   = true,
   blur     = true,
   rounding = 12,
-  opacity  = "0.96 override 0.94 override 1.0 override",
+  opacity  = "1.0 override 1.0 override 1.0 override",
 })
 
 -- AngelVD glass player: floating window, translucent surfaces (blur from the
@@ -135,12 +123,21 @@ hl.window_rule({
   center = true,
 })
 
+hl.window_rule({
+  name  = "angelos-video-fullscreen",
+  match = { class = "^(vlc|VLC|vlc-media-player|angelvd|AngelVD)$", fullscreen = true },
+
+  blur     = false,
+  rounding = 0,
+  opacity  = "1.0 override 1.0 override 1.0 override",
+})
+
 -- AngelOS! Bar: liquid glass for the top bar (angelos-bar) and the two
 -- click-catching overlays (control center, calendar). Background alpha comes
 -- from GTK CSS; ignore_alpha keeps fully transparent pixels sharp.
 hl.layer_rule({
   name  = "angelos-bar-glass",
-  match = { namespace = "^(angelos-bar|angelos-control|angelos-calendar)$" },
+  match = { namespace = "^(angelos-bar|angelos-control|angelos-calendar|angelos-osd)$" },
 
   blur         = true,
   blur_popups  = true,
