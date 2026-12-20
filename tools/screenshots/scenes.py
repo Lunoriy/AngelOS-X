@@ -15,15 +15,19 @@ BOOT_FRAME_INTERVAL = 5.0
 MAX_BOOT_FRAMES = 16
 
 DESKTOP_SCENES = (
-    "desktop (top bar)",
     "shell (kitty)",
+    "desktop (top bar)",
     "terminal (glass, kitty + blur)",
+    "tiling (multiple windows)",
     "control center (bar dropdown)",
     "app launcher (SUPER+Space)",
+    "Firefox",
+    "Yazi file manager",
+    "image viewer (mpv)",
+    "settings (angel settings)",
     "Angel Player (glass, angelvd)",
     "AngelOS VLC (glass controller)",
     "AngelVD TUI (angelVD)",
-    "Yazi file manager",
 )
 
 INSTALLER_SCENES = (
@@ -209,13 +213,9 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
     report.add("PASS", "hyprland/session",
                f"signature {session.signature}, display {session.width}x{session.height}")
 
-    # ---------------- desktop / top bar --------------------------------------
+    # ---------------- shell (kitty) ------------------------------------------
     session.dispatch("workspace 1")
     time.sleep(1.5)
-    _scene_shot(capture, report, "desktop (top bar)", "desktop.png",
-                "workspace 1 after login (top bar and background)")
-
-    # ---------------- shell (kitty) ------------------------------------------
     address = session.find_client("class: kitty", "title: kitty")
     if not address:
         session.exec_cmd("kitty")
@@ -224,8 +224,17 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
         time.sleep(2.0)
         _scene_shot(capture, report, "shell (kitty)", "shell.png",
                     f"kitty window {address} on workspace 1")
+        # Move the autostarted terminal away so the desktop scene is clean.
+        session.dispatch(f"movetoworkspacesilent 10,address:{address}")
+        time.sleep(0.8)
     else:
         report.fail("shell (kitty)", "no kitty window appeared in the Hyprland session")
+
+    # ---------------- desktop / top bar --------------------------------------
+    session.dispatch("workspace 1")
+    time.sleep(1.0)
+    _scene_shot(capture, report, "desktop (top bar)", "desktop.png",
+                "workspace 1 without windows (top bar with centred clock and wallpaper)")
 
     # ---------------- terminal (glass, kitty + blur) -------------------------
     session.dispatch("workspace 5")
@@ -253,6 +262,38 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
         report.fail("terminal (glass, kitty + blur)",
                     "glass kitty window did not appear"
                     + (f": {glass_error}" if glass_error else ""))
+    session.dispatch("workspace 1")
+    time.sleep(0.6)
+
+    # ---------------- tiling (multiple windows) ------------------------------
+    session.dispatch("workspace 7")
+    time.sleep(0.8)
+    tile_windows = (
+        ("Tiling-shell", "kitty --class angel-tile --title Tiling-shell -e zsh -i"),
+        ("Tiling-monitor", "kitty --class angel-tile --title Tiling-monitor -e btop"),
+        ("Tiling-files",
+         "kitty --class angel-tile --title Tiling-files -e yazi /usr/share/angelos"),
+    )
+    tiled: list[tuple[str, str]] = []
+    for title, command in tile_windows:
+        try:
+            session.exec_cmd(command)
+            address = session.wait_for_client(f"title: {title.lower()}", timeout=25)
+        except Exception:
+            address = None
+        if address:
+            tiled.append((title, address))
+    if len(tiled) >= 2:
+        time.sleep(2.5)
+        _scene_shot(
+            capture, report, "tiling (multiple windows)", "tiling.png",
+            f"{len(tiled)} tiled windows on workspace 7: "
+            + ", ".join(title for title, _addr in tiled))
+    else:
+        report.fail(
+            "tiling (multiple windows)",
+            f"only {len(tiled)} of {len(tile_windows)} tiled windows appeared "
+            "on workspace 7")
     session.dispatch("workspace 1")
     time.sleep(0.6)
 
@@ -295,6 +336,32 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
     else:
         report.fail("app launcher (SUPER+Space)",
                     "angelos-launcher layer did not open")
+
+    # ---------------- Firefox ------------------------------------------------
+    session.dispatch("workspace 8")
+    time.sleep(0.8)
+    firefox_error = ""
+    address = None
+    try:
+        session.exec_cmd(
+            "env MOZ_ENABLE_WAYLAND=1 LIBGL_ALWAYS_SOFTWARE=1 firefox about:blank")
+        address = session.wait_for_client("class: firefox", "firefox", timeout=120)
+    except Exception as exc:
+        firefox_error = str(exc)
+    if address:
+        time.sleep(4.0)
+        _scene_shot(capture, report, "Firefox", "firefox.png",
+                    f"Firefox window {address} on workspace 8 (about:blank)")
+        session.dispatch(f"movetoworkspacesilent 10,address:{address}")
+    else:
+        _status, procs = guest.run(
+            "pgrep -af firefox 2>/dev/null | head -n 3 || true", 20)
+        report.fail("Firefox",
+                    "no visible Firefox window (process: "
+                    f"{procs.strip()[:160] or 'none'}"
+                    + (f"; {firefox_error}" if firefox_error else "") + ")")
+    session.dispatch("workspace 1")
+    time.sleep(0.6)
 
     # ---------------- Angel Player (glass, angelvd) -------------------------
     session.dispatch("workspace 2")
@@ -369,14 +436,83 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
     # ---------------- Yazi file manager -------------------------------------
     session.dispatch("workspace 4")
     time.sleep(0.8)
-    session.exec_cmd("kitty --title AngelOS-Files -e yazi")
-    address = session.wait_for_client("AngelOS-Files", timeout=20)
+    yazi_error = ""
+    address = None
+    try:
+        session.exec_cmd("angel-files /usr/share/angelos")
+        address = session.wait_for_client(
+            "class: angel-files", "angelos! files", timeout=30)
+    except Exception as exc:
+        yazi_error = str(exc)
     if address:
         time.sleep(2.5)
         _scene_shot(capture, report, "Yazi file manager", "yazi.png",
-                    f"kitty window {address} running yazi")
+                    f"angel-files (Yazi) window {address} on workspace 4 "
+                    "showing /usr/share/angelos")
     else:
-        report.fail("Yazi file manager", "no kitty window with title AngelOS-Files appeared")
+        _status, procs = guest.run(
+            "pgrep -af '[y]azi' 2>/dev/null | head -n 3 || true", 20)
+        report.fail("Yazi file manager",
+                    "no visible angel-files (Yazi) window (process: "
+                    f"{procs.strip()[:160] or 'none'}"
+                    + (f"; {yazi_error}" if yazi_error else "") + ")")
+    session.dispatch("workspace 1")
+    time.sleep(0.6)
+
+    # ---------------- image viewer (mpv) -------------------------------------
+    session.dispatch("workspace 8")
+    time.sleep(0.8)
+    image_path = "/usr/share/angelos/backgrounds/angelos-auriel.jpg"
+    image_error = ""
+    address = None
+    try:
+        session.exec_cmd(
+            "mpv --no-terminal --force-window=yes --keep-open=yes "
+            "--image-display-duration=inf --title=AngelOS-Image-Viewer "
+            f"-- {image_path}")
+        address = session.wait_for_client(
+            "class: mpv", "angelos-image-viewer", timeout=30)
+    except Exception as exc:
+        image_error = str(exc)
+    if address:
+        time.sleep(2.5)
+        _scene_shot(
+            capture, report, "image viewer (mpv)", "image-viewer.png",
+            f"mpv image window {address} on workspace 8 showing {image_path}; "
+            "the live ISO has no separate image viewer app")
+        session.dispatch(f"movetoworkspacesilent 10,address:{address}")
+    else:
+        _status, procs = guest.run(
+            "pgrep -af mpv 2>/dev/null | head -n 3 || true", 20)
+        report.fail("image viewer (mpv)",
+                    "no visible mpv image window (process: "
+                    f"{procs.strip()[:160] or 'none'}"
+                    + (f"; {image_error}" if image_error else "") + ")")
+    session.dispatch("workspace 1")
+    time.sleep(0.6)
+
+    # ---------------- settings (angel settings) ------------------------------
+    session.dispatch("workspace 9")
+    time.sleep(0.8)
+    settings_error = ""
+    address = None
+    try:
+        session.exec_cmd("kitty --title AngelOS-Settings -e angel settings")
+        address = session.wait_for_client(
+            "title: angelos-settings", "angelos! settings", timeout=30)
+    except Exception as exc:
+        settings_error = str(exc)
+    if address:
+        time.sleep(2.5)
+        _scene_shot(capture, report, "settings (angel settings)", "settings.png",
+                    f"kitty window {address} running angel settings on workspace 9")
+    else:
+        _status, procs = guest.run(
+            "pgrep -af 'angel[-]settings|settings_ui' 2>/dev/null | head -n 3 || true", 20)
+        report.fail("settings (angel settings)",
+                    "no visible angel settings window (process: "
+                    f"{procs.strip()[:160] or 'none'}"
+                    + (f"; {settings_error}" if settings_error else "") + ")")
     session.dispatch("workspace 1")
     time.sleep(0.6)
 
