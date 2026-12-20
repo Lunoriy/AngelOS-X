@@ -49,11 +49,9 @@ def _prepare_hyprland(guest, report: ShotReport) -> None:
     patch_cmd = (
         "sed -i '/^[[:space:]]*vfr[[:space:]]*=/d' "
         "~/.config/hypr/conf/appearance.lua; "
-        "awk 'BEGIN{inrule=0} /hl\\.window_rule\\(\\{/{inrule=1} "
-        "inrule && /^[[:space:]]*blur[[:space:]]*=/{next} "
-        "inrule && /^\\}\\)/{inrule=0} {print}' "
-        "~/.config/hypr/conf/rules.lua > /tmp/rules.lua && "
-        "mv /tmp/rules.lua ~/.config/hypr/conf/rules.lua"
+        "sed -i '/hl\\.window_rule({/,/^})/{ "
+        "/^[[:space:]]*blur[[:space:]]*=/d }' "
+        "~/.config/hypr/conf/rules.lua"
     )
     status, out = guest.run(patch_cmd, 30)
     if status != 0:
@@ -61,19 +59,24 @@ def _prepare_hyprland(guest, report: ShotReport) -> None:
     status, out = guest.run(f"{HYPR_PRELUDE}; hyprctl reload 2>&1", 30)
     if status != 0:
         report.add("WARN", "hyprland/reload", out[:300] or "reload failed")
-    # Make sure the bar and wallpaper processes exist after the reload. Start
-    # them explicitly when autostart did not reach them; output goes to serial.
+    # Restart the bar and wallpaper after the clean reload and verify layers.
     status, out = guest.run(
         f"{HYPR_PRELUDE}; "
         "wd=$(find \"$XDG_RUNTIME_DIR\" -maxdepth 1 -name 'wayland-*' 2>/dev/null | head -n1); "
         "[ -n \"$wd\" ] && export WAYLAND_DISPLAY=$(basename \"$wd\"); "
+        "export XDG_SESSION_TYPE=wayland; "
+        "pkill -f '/usr/local/bin/angel-bar' 2>/dev/null || true; "
+        "pkill -x hyprpaper 2>/dev/null || true; sleep 1; "
+        "rm -f \"$XDG_RUNTIME_DIR\"/angelos-bar-*.lock; "
+        "nohup angelbg >/tmp/angelbg.log 2>&1 & "
+        "nohup angel-bar >/tmp/angel-bar.log 2>&1 & "
+        "i=0; while [ \"$i\" -lt 20 ]; do "
+        "hyprctl layers 2>/dev/null | grep -q angelos-bar && break; "
+        "sleep 1; i=$((i + 1)); done; "
         "pgrep -af 'angel-bar|bar\\.py|angelbg|hyprpaper' || true; "
-        "if ! pgrep -f 'angel-bar|bar\\.py' >/dev/null; then "
-        "nohup angel-bar >/tmp/angel-bar.log 2>&1 & fi; "
-        "if ! pgrep -x hyprpaper >/dev/null; then "
-        "nohup angelbg >/tmp/angelbg.log 2>&1 & fi; "
-        "sleep 4; hyprctl layers 2>&1 | head -n 25; "
-        "tail -n 12 /tmp/angel-bar.log /tmp/angelbg.log 2>/dev/null", 40)
+        "echo ===LAYERS; hyprctl layers 2>&1 | head -n 40; "
+        "echo ===ANGEL-BAR-LOG; tail -n 20 /tmp/angel-bar.log 2>/dev/null; "
+        "echo ===ANGELBG-LOG; tail -n 20 /tmp/angelbg.log 2>/dev/null", 60)
     if status != 0:
         report.add("WARN", "hyprland/autostart", out[:300] or "autostart check failed")
 
