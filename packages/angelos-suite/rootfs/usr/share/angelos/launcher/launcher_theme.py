@@ -399,4 +399,16 @@ window, window.background, .launcher-root {{
   padding: {px(g.LG)}px;
 }}
 {g.feedback_css(accent_border)}
+.section-title {{
+  font-size: {px(g.FONT_CAPTION)}px;
+  font-weight: bold;
+  color: {dim};
+  letter-spacing: 1px;
+  padding: {px(g.SM)}px {px(g.LG)}px {px(g.XS)}px;
+}}
+.file-notice {{
+  font-size: {px(g.FONT_CAPTION)}px;
+  color: {dim};
+  padding: {px(g.XS)}px {px(g.LG)}px;
+}}
 """

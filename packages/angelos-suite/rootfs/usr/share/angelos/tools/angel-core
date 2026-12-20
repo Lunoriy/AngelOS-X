@@ -521,6 +521,7 @@ AngelOS! – System CLI
   angel mai                 Mai terminal suite
   angel vlc [file|URL]      VLC with the AngelOS glass interface
   angel files [folder]      Start file manager (Yazi via angel-files)
+  angel find <query> [path...]  Find files and folders by name (no index)
   angel bt                  Bluetooth manager
   angel net                 WLAN/LAN manager
   angel audio               Audio input/output and streams
@@ -583,6 +584,7 @@ case ${1:-help} in
   mai) shift; exec mai "$@" ;;
   vlc) shift; exec angel-vlc "$@" ;;
   files | yazi) shift; exec angel-files "$@" ;;
+  find | search) shift; exec angel-find "$@" ;;
   bt | bluetooth) shift; exec angel-bt "$@" ;;
   net | network | wlan) shift; exec angel-net "$@" ;;
   audio | sound | mixer) shift; exec angel-audio "$@" ;;

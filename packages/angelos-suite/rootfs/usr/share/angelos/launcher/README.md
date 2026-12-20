@@ -12,6 +12,7 @@ fill, rounded corners and sharp text.
 | `/usr/local/bin/angel-launcher` | Starter (also `angel launcher`, `launcher` alias) |
 | `/usr/share/angelos/launcher/launcher.py` | CLI entry (`--selftest`, `--print-apps`, `--print-favorites`, `--print-theme`) |
 | `/usr/share/angelos/launcher/launcher_core.py` | Pure core: .desktop parser, fixed actions, scoring/filter, launch argv |
+| `/usr/share/angelos/launcher/file_search.py` | Pure Python file/folder search (`os.walk`, depth/limit/time limit, no index) |
 | `/usr/share/angelos/launcher/launcher_theme.py` | Palette (Dawn/Mono + themes) and GTK CSS (no GTK import) |
 | `/usr/share/angelos/launcher/launcher_ui.py` | GTK 3 layer-shell overlay: search, result list and preview |
 | `/usr/share/angelos/launcher/monitors.py` | Loader for the shared `monitors/monitor.py` helper |
@@ -26,6 +27,14 @@ fill, rounded corners and sharp text.
   text.
 - `Up`/`Down` move the selection, `Enter` starts the selection in the
   background and closes the overlay, `Esc` or a click outside closes it.
+- When a non-empty query has no app hit, the launcher also searches files and
+  folders below `$HOME` (`angel-find`, no index). Results appear in a separate
+  `Files` section after a 200 ms delay in a background thread; a new keystroke
+  cancels the running search.
+- On a file/folder hit: `Enter` opens it with `xdg-open`, `Ctrl+Enter` opens
+  its folder in yazi (`angel-files <folder>`), `Shift+Enter` copies the path.
+  If the search reaches its 2 s time limit, the launcher shows an English
+  notice and keeps the partial results.
 - The `.desktop` entries `angelvd.desktop` (`Angel Player`, glass GUI) and
   `angelvd-tui.desktop` (`AngelVD TUI`, terminal) provide the two player apps.
 - `.desktop` entries follow `Name`, `Icon`, `Exec`, `Terminal`, `NoDisplay`,

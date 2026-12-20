@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import file_search  # noqa: E402
 import launcher_core as core  # noqa: E402
 import launcher_theme as theme  # noqa: E402
 
@@ -270,6 +271,82 @@ class LaunchArgvTests(unittest.TestCase):
         self.assertEqual(command, "firefox")
         self.assertIn("firefox.desktop", meta)
         self.assertEqual(core.subtitle(firefox), "Web browser")
+
+
+class FileResultTests(unittest.TestCase):
+    def test_file_entry_from_hit_and_dict(self) -> None:
+        hit = file_search.FileHit("/home/angel/Photos/trip.png", "trip.png", False)
+        entry = core.file_entry(hit)
+        self.assertEqual(entry.kind, "file")
+        self.assertEqual(entry.name, "trip.png")
+        self.assertEqual(entry.path, "/home/angel/Photos/trip.png")
+        self.assertEqual(core.row_glyph(entry), "▤")
+        folder = core.file_entry({"path": "/home/angel/Photos", "name": "Photos", "is_dir": True})
+        self.assertEqual(folder.kind, "folder")
+        self.assertEqual(core.row_glyph(folder), "▸")
+        self.assertEqual(core.subtitle(folder), "/home/angel/Photos")
+        title, command, meta = core.preview_lines(folder)
+        self.assertIn("Photos", title)
+        self.assertEqual(command, "/home/angel/Photos")
+        self.assertIn("Folder", meta)
+
+    def test_should_search_files(self) -> None:
+        app = core.Entry("firefox.desktop", "Firefox", "app", "firefox")
+        self.assertFalse(core.should_search_files("", []))
+        self.assertFalse(core.should_search_files("fire", [app]))
+        self.assertTrue(core.should_search_files("trip", []))
+
+    def test_merge_apps_and_files_with_section(self) -> None:
+        app = core.Entry("firefox.desktop", "Firefox", "app", "firefox")
+        folder = core.file_entry({"path": "/home/a/Photos", "name": "Photos", "is_dir": True})
+        file_item = core.file_entry({"path": "/home/a/trip.png", "name": "trip.png", "is_dir": False})
+        command = core.command_entry("trip")
+        rows = core.merge_results([app], [folder, file_item], command)
+        self.assertEqual([r.kind for r in rows], ["app", "section", "folder", "file", "command"])
+        self.assertEqual(rows[1].name, "Files")
+        self.assertFalse(core.should_search_files("trip", [app]))
+
+        # Without app hits the rows start with the Files section.
+        rows = core.merge_results([], [file_item], command)
+        self.assertEqual([r.kind for r in rows], ["section", "file", "command"])
+        self.assertEqual(rows[0].name, "Files")
+
+    def test_merge_notice_and_limit(self) -> None:
+        file_item = core.file_entry({"path": "/home/a/trip.png", "name": "trip.png", "is_dir": False})
+        notice = "File search stopped after 2 s; partial results shown."
+        rows = core.merge_results([], [file_item], None, notice)
+        self.assertEqual([r.kind for r in rows], ["section", "file", "notice"])
+        self.assertEqual(rows[2].name, notice)
+        self.assertEqual(core.subtitle(rows[2]), notice)
+        rows = core.merge_results([], [file_item], None, "", limit=2)
+        self.assertEqual(len(rows), 2)
+
+    def test_file_actions(self) -> None:
+        folder = core.file_entry({"path": "/home/a/Photos", "name": "Photos", "is_dir": True})
+        file_item = core.file_entry({"path": "/home/a/Photos/trip.png", "name": "trip.png", "is_dir": False})
+        self.assertEqual(core.build_launch_argv(file_item), ["xdg-open", "/home/a/Photos/trip.png"])
+        self.assertEqual(core.build_launch_argv(folder), ["xdg-open", "/home/a/Photos"])
+        self.assertEqual(core.open_in_yazi_argv(folder), ["angel-files", "/home/a/Photos"])
+        self.assertEqual(core.open_in_yazi_argv(file_item), ["angel-files", "/home/a/Photos"])
+        self.assertEqual(core.clipboard_text(file_item), "/home/a/Photos/trip.png")
+        app = core.Entry("firefox.desktop", "Firefox", "app", "firefox")
+        self.assertEqual(core.open_in_yazi_argv(app), [])
+        self.assertEqual(core.clipboard_text(app), "")
+
+    def test_file_search_feeds_model(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Trip-Photos").mkdir()
+            (root / "Trip-Photos" / "trip.png").write_text("x", encoding="utf-8")
+            outcome = file_search.search_files("trip", [root], timeout=5.0)
+            entries = [core.file_entry(hit) for hit in outcome.results]
+            kinds = {entry.kind for entry in entries}
+            self.assertEqual(kinds, {"file", "folder"})
+            rows = core.merge_results([], entries, core.command_entry("trip"))
+            self.assertEqual(rows[0].name, "Files")
+            self.assertEqual(rows[0].kind, "section")
+            self.assertEqual([r.kind for r in rows[1:-1]], ["folder", "file"])
+            self.assertEqual(rows[-1].kind, "command")
 
 
 class ThemeTests(unittest.TestCase):
