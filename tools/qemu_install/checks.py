@@ -11,14 +11,49 @@ def _lines(text: str) -> list[str]:
     return [line.strip() for line in text.replace("\r", "").splitlines() if line.strip()]
 
 
+def _run_sudo(guest: Guest, command: str, password: str,
+              timeout: float = 300) -> tuple[int, str]:
+    """Run a command as root with an interactive sudo password prompt.
+
+    The password is sent only when sudo asks for it, so it never appears in
+    the echoed command line or the serial transcript.
+    """
+    vm = guest.vm
+    guest.cmd_id += 1
+    cid = guest.cmd_id
+    line = (
+        f"printf '\\n__QS''B_{cid}__\\n'; "
+        f"{{ sudo -k -p '__QS''PW__' {command} ; }} 2>&1; "
+        f"printf '\\n__QS''E_{cid}__=%s\\n' \"$?\"\n"
+    )
+    mark = len(vm.text())
+    vm.send(line)
+    if vm.wait_for(r"__QSPW__", 30, start=mark):
+        vm.send(password + "\n")
+    m = vm.wait_for(rf"__QSE_{cid}__:?=(\d+)", timeout, start=mark)
+    if not m:
+        return 124, f"<timeout after {int(timeout)}s waiting for sudo command>"
+    status = int(m.group(1))
+    chunk = vm.text()[mark:m.end()]
+    b = re.search(rf"__QSB_{cid}__\r?\n", chunk)
+    body = chunk[b.end():] if b else chunk
+    e = re.search(r"\n?__QSE_{}:?=".format(cid), body)
+    if e:
+        body = body[:e.start()]
+    body = body.replace("\r\n", "\n").replace("\r", "\n")
+    body = re.sub(r"__QSPW__\s*", "", body)
+    return status, body.strip("\n")
+
+
 def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
-                      expected: dict[str, str]) -> None:
+                      expected: dict[str, str], user_password: str = "") -> None:
     hostname = expected["hostname"]
     user = expected["user"]
     timezone = expected["timezone"]
     locale = expected["locale"]
     keymap = expected["keymap"]
     filesystem = expected["filesystem"]
+    encrypted = expected.get("encrypt") == "yes"
 
     # ---------------- identity and kernel ------------------------------------
     _status, host = guest.run("hostname", 30)
@@ -50,7 +85,15 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     # ---------------- root filesystem and bootloader -------------------------
     _status, cmdline = guest.run("cat /proc/cmdline", 30)
     result.findings["Target kernel cmdline"] = [cmdline.strip()]
-    if re.search(r"root=UUID=[0-9a-fA-F-]+", cmdline) and "angelos.boot=normal" in cmdline:
+    if encrypted:
+        if (re.search(r"cryptdevice=UUID=[0-9a-fA-F-]+:cryptroot", cmdline)
+                and "root=/dev/mapper/cryptroot" in cmdline
+                and "angelos.boot=normal" in cmdline):
+            result.add("PASS", "target/cmdline",
+                       "cryptdevice=UUID=...:cryptroot, root=/dev/mapper/cryptroot and angelos.boot=normal")
+        else:
+            result.fail("target/cmdline", f"unexpected encrypted cmdline: {cmdline[:240]}")
+    elif re.search(r"root=UUID=[0-9a-fA-F-]+", cmdline) and "angelos.boot=normal" in cmdline:
         result.add("PASS", "target/cmdline", "root=UUID=... and angelos.boot=normal")
     else:
         result.fail("target/cmdline", f"unexpected cmdline: {cmdline[:240]}")
@@ -67,10 +110,68 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     root_dev = re.search(r"^DEV=(\S+)", root, re.M)
     root_fst = re.search(r"^FSTYPE=(\S+)", root, re.M)
     root_uuid = re.search(r"^UUID=(\S+)", root, re.M)
-    if root_dev and root_dev.group(1).startswith("/dev/"):
+    if encrypted:
+        if root_dev and root_dev.group(1) == "/dev/mapper/cryptroot":
+            result.add("PASS", "target/root-device", "/dev/mapper/cryptroot")
+        else:
+            result.fail("target/root-device",
+                        f"encrypted root is not /dev/mapper/cryptroot: {root[:200]}")
+    elif root_dev and root_dev.group(1).startswith("/dev/"):
         result.add("PASS", "target/root-device", root_dev.group(1))
     else:
         result.fail("target/root-device", f"root is not a block device: {root[:200]}")
+    luks_uuid = ""
+    if encrypted:
+        _status, luks_out = guest.run(
+            "echo '---STATUS---'; cryptsetup status cryptroot 2>&1; "
+            "echo '---BLKID---'; blkid /dev/vd?2 /dev/sd?2 2>&1; "
+            "echo '---CRYPTTAB---'; cat /etc/crypttab 2>&1; "
+            "echo '---HOOKS---'; grep -E '^HOOKS=' /etc/mkinitcpio.conf 2>&1; "
+            "echo '---INITRAMFS---'; lsinitcpio /boot/initramfs-linux-angel.img 2>&1 "
+            "| grep -E 'encrypt|cryptsetup' | head -n 10", 120)
+        result.findings["LUKS root status"] = luks_out.splitlines()[-80:]
+        status_part = luks_out.partition("---STATUS---")[2].partition("---BLKID---")[0]
+        blkid_part = luks_out.partition("---BLKID---")[2].partition("---CRYPTTAB---")[0]
+        crypttab_part = luks_out.partition("---CRYPTTAB---")[2].partition("---HOOKS---")[0]
+        hooks_part = luks_out.partition("---HOOKS---")[2].partition("---INITRAMFS---")[0]
+        if re.search(r"type:\s+LUKS2", status_part) and "is active and is in use" in status_part:
+            result.add("PASS", "target/luks-active", "cryptroot is an active LUKS2 mapping")
+        else:
+            result.fail("target/luks-active",
+                        "cryptroot is not an active LUKS2 mapping: " + status_part.strip()[:240])
+        m = re.search(r"^\s*device:\s*(\S+)", status_part, re.M)
+        if m:
+            result.add("PASS", "target/luks-device", m.group(1))
+        else:
+            result.fail("target/luks-device", "cryptsetup status shows no backing device")
+        m = re.search(r"UUID=([0-9a-fA-F-]{36})", blkid_part)
+        if m and "TYPE=\"crypto_LUKS\"" in blkid_part:
+            luks_uuid = m.group(1)
+            result.add("PASS", "target/luks-uuid", luks_uuid)
+        else:
+            result.fail("target/luks-uuid", f"no crypto_LUKS UUID found: {blkid_part[:200]}")
+        ct = re.search(r"^cryptroot\s+UUID=([0-9a-fA-F-]{36})\s+none\s+luks\b",
+                       crypttab_part, re.M)
+        if ct and (not luks_uuid or ct.group(1) == luks_uuid):
+            result.add("PASS", "target/crypttab",
+                       f"cryptroot UUID={ct.group(1)} none luks")
+        else:
+            result.fail("target/crypttab", f"unexpected /etc/crypttab: {crypttab_part.strip()[:200]}")
+        hooks_match = re.search(r"^HOOKS=\((.*)\)", hooks_part, re.M)
+        hooks_list = hooks_match.group(1).split() if hooks_match else []
+        if "encrypt" in hooks_list and "filesystems" in hooks_list and \
+                hooks_list.index("encrypt") < hooks_list.index("filesystems"):
+            result.add("PASS", "target/mkinitcpio-hooks",
+                       "encrypt hook is before filesystems: " + " ".join(hooks_list))
+        else:
+            result.fail("target/mkinitcpio-hooks",
+                        f"encrypt hook missing or after filesystems: {hooks_part.strip()[:200]}")
+        if re.search(r"cryptsetup|encrypt", luks_out.partition("---INITRAMFS---")[2]):
+            result.add("PASS", "target/initramfs-crypto",
+                       "initramfs contains encrypt/cryptsetup")
+        else:
+            result.add("WARN", "target/initramfs-crypto",
+                       "lsinitcpio output has no encrypt/cryptsetup entry")
     if root_fst and root_fst.group(1) == filesystem:
         result.add("PASS", "target/root-filesystem", filesystem)
     else:
@@ -103,17 +204,35 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     else:
         result.fail("target/boot-fallback", "fallback entry missing or invalid")
 
-    if root_uuid and f"root=UUID={root_uuid.group(1)}" in cmdline and \
-            f"root=UUID={root_uuid.group(1)}" in entry:
-        result.add("PASS", "target/root-uuid",
-                   f"cmdline and boot entry match root UUID {root_uuid.group(1)}")
+    if encrypted:
+        cmd_id = re.search(r"cryptdevice=UUID=([0-9a-fA-F-]{36}):cryptroot", cmdline)
+        entry_id = re.search(r"cryptdevice=UUID=([0-9a-fA-F-]{36}):cryptroot", entry)
+        if (cmd_id and entry_id and luks_uuid
+                and cmd_id.group(1) == entry_id.group(1) == luks_uuid):
+            result.add("PASS", "target/root-uuid",
+                       f"cmdline, boot entry and LUKS device share UUID {luks_uuid}")
+        else:
+            result.fail("target/root-uuid",
+                        "cryptdevice UUID in cmdline, ESP entry and LUKS device do not match")
+        if (re.search(r"cryptdevice=UUID=[0-9a-fA-F-]{36}:cryptroot", entry)
+                and "root=/dev/mapper/cryptroot" in entry):
+            result.add("PASS", "target/esp-booted",
+                       "systemd-boot loaded the encrypted entry from the target ESP")
+        else:
+            result.fail("target/esp-booted",
+                        "boot entry has no cryptdevice/root=/dev/mapper/cryptroot lines")
     else:
-        result.fail("target/root-uuid",
-                    "root=UUID in cmdline, ESP entry and root block device do not match")
-    if re.search(r"(^|\s)root=UUID=", entry):
-        result.add("PASS", "target/esp-booted", "systemd-boot loaded the entry from the target ESP")
-    else:
-        result.fail("target/esp-booted", "boot entry has no root=UUID= line")
+        if root_uuid and f"root=UUID={root_uuid.group(1)}" in cmdline and \
+                f"root=UUID={root_uuid.group(1)}" in entry:
+            result.add("PASS", "target/root-uuid",
+                       f"cmdline and boot entry match root UUID {root_uuid.group(1)}")
+        else:
+            result.fail("target/root-uuid",
+                        "root=UUID in cmdline, ESP entry and root block device do not match")
+        if re.search(r"(^|\s)root=UUID=", entry):
+            result.add("PASS", "target/esp-booted", "systemd-boot loaded the entry from the target ESP")
+        else:
+            result.fail("target/esp-booted", "boot entry has no root=UUID= line")
     if "console=ttyS0" in entry:
         result.add("PASS", "target/esp-serial-instrumentation",
                    "test-only serial console option seen in target ESP entry")
@@ -197,7 +316,7 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         "/usr/share/angelos/shell/aliases.zsh",
         "/etc/angelos/session-user",
         "/etc/skel/.config/hypr/hyprland.lua",
-        "/etc/zsh/zprofile",
+        "/etc/zsh/zshenv",
         "/etc/skel/.config/yazi/yazi.toml",
         "/etc/skel/.config/yazi/keymap.toml",
         "/etc/skel/.config/yazi/theme.toml",
@@ -355,6 +474,61 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     else:
         result.add("PASS", "target/fstab-uuids",
                    "fstab mounts / and /boot by the block device UUIDs")
+
+    # ---------------- network, pacman sync and angel doctor -----------------
+    _status, net_out = guest.run(
+        "echo '---LINK---'; for d in /sys/class/net/*; do "
+        "[ \"$(basename \"$d\")\" = lo ] && continue; "
+        "echo \"$(basename \"$d\")=$(cat \"$d/operstate\" 2>/dev/null)\"; done; "
+        "echo '---IP---'; ip -4 -o addr show scope global 2>&1; "
+        "echo '---ROUTE---'; ip -4 route show default 2>&1; "
+        "echo '---NM---'; systemctl is-active NetworkManager.service 2>&1; "
+        "echo '---GATEWAY---'; ping -c 1 -W 5 10.0.2.2 2>&1 | tail -n 3", 90)
+    result.findings["Network status"] = net_out.splitlines()
+    ip_part = net_out.partition("---IP---")[2].partition("---ROUTE---")[0]
+    route_part = net_out.partition("---ROUTE---")[2].partition("---NM---")[0]
+    gw_part = net_out.partition("---GATEWAY---")[2]
+    if re.search(r"inet \d+\.\d+\.\d+\.\d+/", ip_part) and \
+            re.search(r"^default via \d+\.\d+\.\d+\.\d+", route_part, re.M):
+        result.add("PASS", "target/network",
+                   "non-loopback IPv4 address and default route present")
+        if "1 received" in gw_part or "0% packet loss" in gw_part:
+            result.add("PASS", "target/network-gateway", "QEMU user-net gateway 10.0.2.2 answers ping")
+        else:
+            result.add("WARN", "target/network-gateway",
+                       "gateway ping unavailable: " + " ".join(gw_part.split())[-160:])
+    else:
+        result.fail("target/network",
+                    "no IPv4 address or default route: " + " | ".join(net_out.splitlines()[-8:])[:300])
+
+    if user_password:
+        _status, sy_out = _run_sudo(guest, "pacman -Sy --noconfirm", user_password, 300)
+    else:
+        _status, sy_out = guest.run("sudo -n pacman -Sy --noconfirm 2>&1", 300)
+    result.findings["pacman -Sy"] = sy_out.splitlines()[-40:]
+    if _status == 0 and "error" not in sy_out.lower() and re.search(
+            r"synchronizing package lists|starting full system upgrade|there is nothing to do",
+            sy_out, re.I):
+        result.add("PASS", "target/pacman-sy", "pacman -Sy synchronized the repository database")
+    else:
+        result.fail("target/pacman-sy",
+                    f"pacman -Sy failed (status {_status}): " + " | ".join(sy_out.splitlines()[-5:])[:300])
+
+    _status, doctor_out = guest.run("angel doctor 2>&1", 180)
+    result.findings["angel doctor"] = doctor_out.splitlines()[-80:]
+    fail_lines = [ln for ln in doctor_out.splitlines() if "[FAIL]" in ln]
+    warn_count = len([ln for ln in doctor_out.splitlines() if "[WARN]" in ln])
+    ok_count = len([ln for ln in doctor_out.splitlines() if "[ OK ]" in ln])
+    if fail_lines:
+        result.fail("target/angel-doctor",
+                    f"{len(fail_lines)} FAIL: " + "; ".join(
+                        " ".join(x.split()) for x in fail_lines[:3])[:300])
+    elif "All checks passed." in doctor_out or "check(s) warned." in doctor_out:
+        result.add("PASS" if warn_count == 0 else "WARN", "target/angel-doctor",
+                   f"{ok_count} OK, {warn_count} WARN, 0 FAIL")
+    else:
+        result.fail("target/angel-doctor",
+                    f"no usable output (status {_status}): {doctor_out[:240]}")
 
     # ---------------- dmesg and journal --------------------------------------
     status, dmesg_out = guest.run("dmesg --level=err,warn --no-pager 2>&1 | tail -n 80", 60)
