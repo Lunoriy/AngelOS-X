@@ -48,6 +48,11 @@ on:
         required: false
         type: string
         default: ""
+      publish_firefox_only:
+        description: "Publish only firefox.png to docs/images on feat/screenshots-real"
+        required: false
+        type: string
+        default: "false"
   workflow_run:
     workflows: ["iso-build", "ISO build"]
     types: [completed]
@@ -73,7 +78,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: tools
+          sparse-checkout: |
+            tools
+            packages/angelos-suite/rootfs/usr/local/bin/angel-firefox-theme
           sparse-checkout-cone-mode: false
 
       - name: Resolve ISO artifact
@@ -200,6 +207,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_ARTIFACT_ID: ${{ github.event.inputs.publish_artifact_id }}
+          PUBLISH_FIREFOX_ONLY: ${{ github.event.inputs.publish_firefox_only }}
         run: |
           set -euo pipefail
           git sparse-checkout add docs/images || true
@@ -220,18 +228,22 @@ jobs:
               echo "missing $1"
             fi
           }
-          copy_if boot-05.png boot-logs.png
-          copy_if shell.png shell.png
-          copy_if terminal-glass.png terminal-glass.png
-          copy_if tiling.png tiling.png
-          copy_if app-launcher.png app-launcher.png
-          copy_if firefox.png firefox.png
-          copy_if yazi.png file-manager.png
-          copy_if image-viewer.png image-viewer.png
-          copy_if settings.png settings.png
-          copy_if control-center.png control-center.png
-          if [ -f screenshots-out/desktop.png ] && [ "$(stat -c%s screenshots-out/desktop.png)" -gt 20000 ]; then
-            cp screenshots-out/desktop.png docs/images/desktop.png
+          if [ "${PUBLISH_FIREFOX_ONLY:-false}" = "true" ]; then
+            copy_if firefox.png firefox.png
+          else
+            copy_if boot-05.png boot-logs.png
+            copy_if shell.png shell.png
+            copy_if terminal-glass.png terminal-glass.png
+            copy_if tiling.png tiling.png
+            copy_if app-launcher.png app-launcher.png
+            copy_if firefox.png firefox.png
+            copy_if yazi.png file-manager.png
+            copy_if image-viewer.png image-viewer.png
+            copy_if settings.png settings.png
+            copy_if control-center.png control-center.png
+            if [ -f screenshots-out/desktop.png ] && [ "$(stat -c%s screenshots-out/desktop.png)" -gt 20000 ]; then
+              cp screenshots-out/desktop.png docs/images/desktop.png
+            fi
           fi
           git config user.name "Lunoriy"
           git config user.email "297418407+Lunoriy@users.noreply.github.com"
