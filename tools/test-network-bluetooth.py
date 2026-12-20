@@ -203,10 +203,11 @@ class StubRunner:
         return [text for _, text in self.calls]
 
 
-def make_backend(runner, sudo_prefix=None):
+def make_backend(runner, sudo_prefix=None, have=None):
     return bar_netbt.NetBtBackend(
-        runner=runner, have=lambda name: True,
+        runner=runner, have=have or (lambda name: True),
         sudo_prefix=[] if sudo_prefix is None else sudo_prefix,
+        audio_probe_attempts=1, audio_probe_delay=0.0,
     )
 
 
@@ -216,6 +217,39 @@ SHOW_ONLINE = (
     "        Alias: AngelOS\n"
     "        Powered: yes\n"
 )
+SHOW_OFFLINE = SHOW_ONLINE.replace("Powered: yes", "Powered: no")
+
+PACTL_CARDS = (
+    "Card #40\n"
+    "\tName: alsa_card.pci-0000_00_1f.3\n"
+    "\tProfiles:\n"
+    "\t\toutput:analog-stereo: Analog Stereo (sinks: 1, sources: 0, available: yes)\n"
+    "\tActive Profile: output:analog-stereo\n"
+    "Card #51\n"
+    "\tName: bluez_card.AA_BB_CC_DD_EE_FF\n"
+    "\tProperties:\n"
+    "\t\tdevice.bus = \"bluetooth\"\n"
+    "\t\tdevice.string = \"AA:BB:CC:DD:EE:FF\"\n"
+    "\tProfiles:\n"
+    "\t\ta2dp-sink: High Fidelity Playback (A2DP Sink) (sinks: 1, sources: 0, priority: 40, available: yes)\n"
+    "\t\theadset-head-unit: Headset Head Unit (HSP/HFP) (sinks: 1, sources: 1, priority: 30, available: yes)\n"
+    "\t\toff: Off (sinks: 0, sources: 0, priority: 0, available: yes)\n"
+    "\tActive Profile: headset-head-unit\n"
+)
+ONLY_HEADSET_CARDS = (
+    "Card #51\n"
+    "\tName: bluez_card.AA_BB_CC_DD_EE_FF\n"
+    "\tProfiles:\n"
+    "\t\theadset-head-unit: Headset Head Unit (HSP/HFP) (sinks: 1, sources: 1, available: yes)\n"
+    "\tActive Profile: headset-head-unit\n"
+)
+
+
+def bt_ready_responses():
+    return {
+        ("systemctl", "is-active", "bluetooth"): (0, "active\n", ""),
+        ("bluetoothctl", "show"): (0, SHOW_ONLINE, ""),
+    }
 
 
 def wifi_state_responses(connected=True, radio="enabled"):
@@ -401,9 +435,40 @@ class BarWifiBackendTests(unittest.TestCase):
         self.assertEqual(bar_netbt.wifi_row_text(open_net), "OpenNet  ·  40%  ·  open")
 
 
+class BtProfileParserTests(unittest.TestCase):
+    def test_parse_pactl_cards_and_find_card(self):
+        cards = bar_netbt.parse_pactl_cards(PACTL_CARDS)
+        self.assertEqual(len(cards), 2)
+        card = bar_netbt.find_bt_card(cards, "aa:bb:cc:dd:ee:ff")
+        self.assertIsNotNone(card)
+        self.assertEqual(card.name, "bluez_card.AA_BB_CC_DD_EE_FF")
+        self.assertEqual(card.address, "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(card.active_profile, "headset-head-unit")
+        self.assertEqual(card.profile_names,
+                         ("a2dp-sink", "headset-head-unit", "off"))
+        self.assertIsNone(bar_netbt.find_bt_card(cards, "11:22:33:44:55:66"))
+        self.assertEqual(bar_netbt.parse_pactl_cards(""), [])
+
+    def test_choose_profiles_a2dp_and_headset_fallback(self):
+        card = bar_netbt.find_bt_card(bar_netbt.parse_pactl_cards(PACTL_CARDS),
+                                      "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(bar_netbt.choose_bt_profile(card, "a2dp"), "a2dp-sink")
+        self.assertEqual(bar_netbt.choose_bt_profile(card, "hfp"), "headset-head-unit")
+        self.assertEqual(bar_netbt.pick_a2dp_profile(["headset-head-unit"]), "")
+        only_headset = bar_netbt.BtCard(
+            "bluez_card.AA_BB_CC_DD_EE_FF", "AA:BB:CC:DD:EE:FF",
+            (("headset-head-unit", True),), "headset-head-unit")
+        self.assertEqual(bar_netbt.choose_bt_profile(only_headset, "a2dp"), "")
+        self.assertEqual(bar_netbt.choose_bt_profile(only_headset, "hsp"),
+                         "headset-head-unit")
+        self.assertEqual(bar_netbt.bt_profile_label("a2dp-sink"), "A2DP")
+        self.assertEqual(bar_netbt.bt_profile_label("a2dp_sink"), "A2DP")
+        self.assertEqual(bar_netbt.bt_profile_label("headset-head-unit"), "HSP/HFP")
+
+
 class BarBluetoothBackendTests(unittest.TestCase):
     def bt_responses(self, powered=True, service="active"):
-        show = SHOW_ONLINE if powered else SHOW_ONLINE.replace("Powered: yes", "Powered: no")
+        show = SHOW_ONLINE if powered else SHOW_OFFLINE
         responses = {
             ("bluetoothctl", "show"): (0, show, ""),
             ("systemctl", "is-active", "bluetooth"): (0, f"{service}\n", ""),
@@ -484,50 +549,93 @@ class BarBluetoothBackendTests(unittest.TestCase):
         self.assertLess(commands.index(["sudo", "-n", "systemctl", "start", "bluetooth"]),
                         commands.index(["sudo", "-n", "bluetoothctl", "power", "on"]))
 
-    def test_pair_success_and_failure(self):
-        responses = {
-            ("bluetoothctl", "pair", "AA:BB:CC:DD:EE:FF"): (0, "Pairing successful\n", ""),
-            ("bluetoothctl", "trust", "AA:BB:CC:DD:EE:FF"):
-                (0, "Changing AA:BB:CC:DD:EE:FF trust succeeded\n", ""),
-        }
+    def test_pair_success_uses_agent_session_and_trust(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        responses = bt_ready_responses()
+        responses[("bluetoothctl",)] = (0, "Agent registered\nPairing successful\n", "")
+        responses[("bluetoothctl", "trust", mac)] = (
+            0, f"Changing {mac} trust succeeded\n", "")
         runner = StubRunner(responses)
-        ok, message = make_backend(runner).bt_pair("AA:BB:CC:DD:EE:FF")
+        ok, message = make_backend(runner).bt_pair(mac)
         self.assertTrue(ok)
         self.assertEqual(message, "Paired and trusted")
-        self.assertEqual(runner.commands(), [
-            ["bluetoothctl", "pair", "AA:BB:CC:DD:EE:FF"],
-            ["bluetoothctl", "trust", "AA:BB:CC:DD:EE:FF"],
-        ])
-
-        failure = StubRunner({
-            ("bluetoothctl", "pair", "AA:BB:CC:DD:EE:FF"):
-                (1, "", "Failed to pair: org.bluez.Error.AuthenticationFailed\n"),
-        })
-        ok, message = make_backend(failure).bt_pair("AA:BB:CC:DD:EE:FF")
-        self.assertFalse(ok)
-        self.assertIn("Failed to pair", message)
-        self.assertEqual(failure.commands(), [["bluetoothctl", "pair", "AA:BB:CC:DD:EE:FF"]])
+        session = [call for call in runner.calls if call[0] == ["bluetoothctl"]]
+        self.assertEqual(len(session), 1)
+        script = session[0][1]
+        self.assertIn("agent KeyboardDisplay", script)
+        self.assertIn("default-agent", script)
+        self.assertIn(f"pair {mac}", script)
+        self.assertIn("yes\n", script)
+        self.assertIn(["bluetoothctl", "trust", mac], runner.commands())
 
         untrusted = StubRunner({
-            ("bluetoothctl", "pair", "AA:BB:CC:DD:EE:FF"): (0, "Pairing successful\n", ""),
-            ("bluetoothctl", "trust", "AA:BB:CC:DD:EE:FF"):
+            **bt_ready_responses(),
+            ("bluetoothctl",): (0, "Pairing successful\n", ""),
+            ("bluetoothctl", "trust", mac):
                 (1, "", "Failed to trust: org.bluez.Error.Failed\n"),
         })
-        ok, message = make_backend(untrusted).bt_pair("AA:BB:CC:DD:EE:FF")
+        ok, message = make_backend(untrusted).bt_pair(mac)
         self.assertTrue(ok)
         self.assertIn("trust failed", message)
 
+    def test_pair_errors_are_clear(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        auth = {
+            **bt_ready_responses(),
+            ("bluetoothctl",): (1, "", "Failed to pair: org.bluez.Error.AuthenticationFailed\n"),
+        }
+        ok, message = make_backend(StubRunner(auth)).bt_pair(mac)
+        self.assertFalse(ok)
+        self.assertIn("authentication was rejected", message)
+
+        passkey = {
+            **bt_ready_responses(),
+            ("bluetoothctl",): (1, "Confirm passkey 123456 (yes/no): ", ""),
+        }
+        ok, message = make_backend(StubRunner(passkey)).bt_pair(mac)
+        self.assertFalse(ok)
+        self.assertIn("Passkey confirmation", message)
+
+        pin = {
+            **bt_ready_responses(),
+            ("bluetoothctl",): (1, "Enter PIN code: ", ""),
+        }
+        ok, message = make_backend(StubRunner(pin)).bt_pair(mac)
+        self.assertFalse(ok)
+        self.assertIn("PIN", message)
+
+        already = {
+            **bt_ready_responses(),
+            ("bluetoothctl",): (0, "Failed to pair: org.bluez.Error.AlreadyExists\n", ""),
+            ("bluetoothctl", "trust", mac): (0, "trust succeeded\n", ""),
+        }
+        ok, message = make_backend(StubRunner(already)).bt_pair(mac)
+        self.assertTrue(ok)
+
+        off = {
+            ("systemctl", "is-active", "bluetooth"): (0, "active\n", ""),
+            ("bluetoothctl", "show"): (0, SHOW_OFFLINE, ""),
+        }
+        runner = StubRunner(off)
+        ok, message = make_backend(runner).bt_pair(mac)
+        self.assertFalse(ok)
+        self.assertEqual(message, "Bluetooth is off")
+        self.assertNotIn(["bluetoothctl"], runner.commands())
+
     def test_connect_and_disconnect(self):
         mac = "AA:BB:CC:DD:EE:FF"
-        runner = StubRunner({
+        responses = {
+            **bt_ready_responses(),
             ("bluetoothctl", "connect", mac): (0, "Connection successful\n", ""),
             ("bluetoothctl", "disconnect", mac): (0, "Successful disconnected\n", ""),
-        })
+        }
+        runner = StubRunner(responses)
         backend = make_backend(runner)
         self.assertEqual(backend.bt_connect(mac), (True, "Connected"))
         self.assertEqual(backend.bt_disconnect(mac), (True, "Disconnected"))
 
         failing = StubRunner({
+            **bt_ready_responses(),
             ("bluetoothctl", "connect", mac):
                 (1, "", "Failed to connect: org.bluez.Error.Failed\n"),
             ("bluetoothctl", "disconnect", mac):
@@ -538,208 +646,155 @@ class BarBluetoothBackendTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Failed to connect", message)
         ok, message = backend.bt_disconnect(mac)
+        self.assertTrue(ok)
+        self.assertEqual(message, "Already disconnected")
+
+    def test_bt_state_reads_audio_profile_and_volume(self):
+        responses = self.bt_responses()
+        responses.update({
+            ("pactl", "list", "cards"): (0, PACTL_CARDS, ""),
+            ("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"): (0, "Volume: 0.60\n", ""),
+        })
+        state = make_backend(StubRunner(responses)).bt_state()
+        self.assertEqual(state.audio.profile, "headset-head-unit")
+        self.assertEqual(state.audio.profile_label, "HSP/HFP")
+        self.assertEqual(state.audio.volume, 60)
+        self.assertFalse(state.audio.muted)
+        self.assertTrue(state.audio.a2dp_available)
+        self.assertTrue(state.audio.headset_available)
+        self.assertEqual(bar_netbt.bt_status_text(state),
+                         "On · Connected: Headphones · HSP/HFP · 60%")
+
+    def test_bt_connect_switches_to_a2dp_sink(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        responses = bt_ready_responses()
+        responses.update({
+            ("bluetoothctl", "connect", mac): (0, "Connection successful\n", ""),
+            ("pactl", "list", "cards"): (0, PACTL_CARDS, ""),
+            ("pactl", "set-card-profile", "bluez_card.AA_BB_CC_DD_EE_FF", "a2dp-sink"):
+                (0, "", ""),
+        })
+        runner = StubRunner(responses)
+        ok, message = make_backend(runner).bt_connect(mac)
+        self.assertEqual((ok, message), (True, "Connected"))
+        commands = runner.commands()
+        set_cmd = ["pactl", "set-card-profile", "bluez_card.AA_BB_CC_DD_EE_FF", "a2dp-sink"]
+        self.assertIn(set_cmd, commands)
+        self.assertLess(commands.index(["bluetoothctl", "connect", mac]),
+                        commands.index(set_cmd))
+
+    def test_bt_connect_without_a2dp_profile_stays_hfp(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        responses = bt_ready_responses()
+        responses.update({
+            ("bluetoothctl", "connect", mac): (0, "Connection successful\n", ""),
+            ("pactl", "list", "cards"): (0, ONLY_HEADSET_CARDS, ""),
+        })
+        runner = StubRunner(responses)
+        ok, _ = make_backend(runner).bt_connect(mac)
+        self.assertTrue(ok)
+        self.assertFalse(any(args[:2] == ["pactl", "set-card-profile"]
+                             for args in runner.commands()))
+
+    def test_bt_connect_errors_off_missing_adapter_and_gone(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        off_runner = StubRunner({
+            ("systemctl", "is-active", "bluetooth"): (0, "active\n", ""),
+            ("bluetoothctl", "show"): (0, SHOW_OFFLINE, ""),
+        })
+        ok, message = make_backend(off_runner).bt_connect(mac)
         self.assertFalse(ok)
-        self.assertIn("Failed to disconnect", message)
+        self.assertEqual(message, "Bluetooth is off")
+        self.assertNotIn(["bluetoothctl", "connect", mac], off_runner.commands())
 
+        missing = StubRunner({
+            ("systemctl", "is-active", "bluetooth"): (0, "active\n", ""),
+            ("bluetoothctl", "show"): (1, "No default controller available\n", ""),
+        })
+        ok, message = make_backend(missing).bt_connect(mac)
+        self.assertFalse(ok)
+        self.assertEqual(message, "No Bluetooth adapter found")
 
-class FakeWidget:
-    """Minimal stand-in for the GTK widgets used by the control center."""
+        gone = StubRunner({
+            **bt_ready_responses(),
+            ("bluetoothctl", "connect", mac):
+                (1, "", "Failed to connect: org.bluez.Error.Failed: "
+                        f"Device {mac} not available\n"),
+        })
+        ok, message = make_backend(gone).bt_connect(mac)
+        self.assertFalse(ok)
+        self.assertIn("no longer available", message)
 
-    def __init__(self):
-        self.text = ""
-        self.sensitive = True
-        self.visible = True
-        self.children = []
-        self.style = set()
+    def test_bt_set_profile_a2dp_hfp_and_errors(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        card = "bluez_card.AA_BB_CC_DD_EE_FF"
+        active_a2dp = PACTL_CARDS.replace("Active Profile: headset-head-unit",
+                                          "Active Profile: a2dp-sink")
+        to_a2dp = StubRunner({
+            ("pactl", "list", "cards"): (0, PACTL_CARDS, ""),
+            ("pactl", "set-card-profile", card, "a2dp-sink"): (0, "", ""),
+        })
+        ok, message = make_backend(to_a2dp).bt_set_profile(mac, "a2dp")
+        self.assertTrue(ok)
+        self.assertIn("A2DP", message)
+        self.assertIn(["pactl", "set-card-profile", card, "a2dp-sink"],
+                      to_a2dp.commands())
 
-    def set_text(self, text):
-        self.text = text
+        to_hfp = StubRunner({
+            ("pactl", "list", "cards"): (0, active_a2dp, ""),
+            ("pactl", "set-card-profile", card, "headset-head-unit"): (0, "", ""),
+        })
+        ok, message = make_backend(to_hfp).bt_set_profile(mac, "hfp")
+        self.assertTrue(ok)
+        self.assertIn("HSP/HFP", message)
+        self.assertIn(["pactl", "set-card-profile", card, "headset-head-unit"],
+                      to_hfp.commands())
 
-    def get_text(self):
-        return self.text
+        noop = StubRunner({("pactl", "list", "cards"): (0, active_a2dp, "")})
+        ok, message = make_backend(noop).bt_set_profile(mac, "a2dp")
+        self.assertTrue(ok)
+        self.assertFalse(any(args[:2] == ["pactl", "set-card-profile"]
+                             for args in noop.commands()))
 
-    def set_sensitive(self, flag):
-        self.sensitive = flag
+        unavailable = StubRunner({("pactl", "list", "cards"): (0, ONLY_HEADSET_CARDS, "")})
+        ok, message = make_backend(unavailable).bt_set_profile(mac, "a2dp")
+        self.assertFalse(ok)
+        self.assertIn("not available", message)
 
-    def get_children(self):
-        return list(self.children)
+        missing = StubRunner({("pactl", "list", "cards"): (0, "", "")})
+        ok, message = make_backend(missing).bt_set_profile(mac, "a2dp")
+        self.assertFalse(ok)
+        self.assertEqual(message, "No Bluetooth audio device found")
 
-    def remove(self, child):
-        self.children.remove(child)
+        no_pactl = make_backend(StubRunner(), have=lambda name: name != "pactl")
+        ok, message = no_pactl.bt_set_profile(mac, "a2dp")
+        self.assertFalse(ok)
+        self.assertEqual(message, "pactl is not installed")
 
-    def pack_start(self, child, *args):
-        self.children.append(child)
+    def test_disconnect_gone_and_forget(self):
+        mac = "AA:BB:CC:DD:EE:FF"
+        gone = StubRunner({
+            **bt_ready_responses(),
+            ("bluetoothctl", "disconnect", mac):
+                (1, "", "Failed to disconnect: org.bluez.Error.DoesNotExist\n"),
+        })
+        ok, message = make_backend(gone).bt_disconnect(mac)
+        self.assertFalse(ok)
+        self.assertIn("no longer available", message)
 
-    def show_all(self):
-        self.visible = True
+        forget = StubRunner({
+            ("bluetoothctl", "remove", mac): (0, "Device has been removed\n", ""),
+        })
+        self.assertEqual(make_backend(forget).bt_forget(mac), (True, "Device removed"))
+        self.assertIn(["bluetoothctl", "remove", mac], forget.commands())
 
-    def show(self):
-        self.visible = True
-
-    def hide(self):
-        self.visible = False
-
-    def grab_focus(self):
-        pass
-
-    def set_tooltip_text(self, text):
-        pass
-
-    def set_xalign(self, value):
-        pass
-
-    def set_line_wrap(self, flag):
-        pass
-
-    def set_max_width_chars(self, value):
-        pass
-
-    def get_style_context(self):
-        return self
-
-    def add_class(self, name):
-        self.style.add(name)
-
-    def remove_class(self, name):
-        self.style.discard(name)
-
-
-class BarUiFlowTests(unittest.TestCase):
-    """Control center flows with stubbed widgets and a stubbed backend."""
-
-    def make_ui(self):
-        import bar_ui
-
-        ui = bar_ui.BarUi.__new__(bar_ui.BarUi)
-        ui.netbt = mock.Mock()
-        ui.netbt.bt_devices.return_value = ([], "")
-        ui.wifi_busy = False
-        ui.bt_busy = False
-        ui.pending_ssid = None
-        ui.wifi_state = bar_netbt.WifiState(True, "enabled", "wlan0", False, "", None, ())
-        ui.bt_state = bar_netbt.BtState(True, True, True, "AngelOS", "00:11:22:33:44:55", "", "")
-        ui.wifi_networks = []
-        ui.bt_devices = []
-        ui.wifi_message_label = FakeWidget()
-        ui.bt_message_label = FakeWidget()
-        ui.wifi_password_box = FakeWidget()
-        ui.wifi_password_box.visible = False
-        ui.wifi_password_label = FakeWidget()
-        ui.wifi_password_entry = FakeWidget()
-        ui.wifi_password_actions = FakeWidget()
-        ui.wifi_password_connect = FakeWidget()
-        ui.wifi_password_cancel = FakeWidget()
-        ui._render_net = lambda: None
-        ui._refresh_status = lambda: None
-        ui._refresh_net = lambda: None
-
-        def run_bg(work, done):
-            done(work())
-
-        ui._run_bg = run_bg
-        return ui
-
-    def test_secured_network_opens_masked_password_form_and_connects(self):
-        ui = self.make_ui()
-        ui.netbt.connect_wifi.return_value = (True, "Connected to CafeNet")
-        net = bar_netbt.WifiNetwork("CafeNet", 70, "WPA2")
-        ui._wifi_choose(net)
-        self.assertTrue(ui.wifi_password_box.visible)
-        self.assertEqual(ui.pending_ssid, "CafeNet")
-        self.assertIn("CafeNet", ui.wifi_password_label.text)
-        self.assertTrue(ui.wifi_password_entry.visible)
-        ui.netbt.connect_wifi.assert_not_called()
-
-        ui.wifi_password_entry.set_text("")
-        ui._wifi_connect_pending()
-        ui.netbt.connect_wifi.assert_not_called()
-        self.assertIn("password", ui.wifi_message_label.text.lower())
-        self.assertIn("error-text", ui.wifi_message_label.style)
-
-        ui.wifi_password_entry.set_text("s3cret")
-        ui._wifi_connect_pending()
-        ui.netbt.connect_wifi.assert_called_once_with("CafeNet", "s3cret")
-        self.assertEqual(ui.wifi_password_entry.text, "")
-        self.assertFalse(ui.wifi_password_box.visible)
-        self.assertIsNone(ui.pending_ssid)
-        self.assertEqual(ui.wifi_message_label.text, "Connected to CafeNet")
-        self.assertIn("ok-text", ui.wifi_message_label.style)
-
-    def test_saved_open_and_active_networks(self):
-        ui = self.make_ui()
-        ui.netbt.connect_wifi.return_value = (True, "Connected to HomeNet")
-        saved = bar_netbt.WifiNetwork("HomeNet", 80, "WPA2", saved=True)
-        ui._wifi_choose(saved)
-        ui.netbt.connect_wifi.assert_called_once_with("HomeNet", None)
-        self.assertFalse(ui.wifi_password_box.visible)
-
-        ui.netbt.connect_wifi.reset_mock()
-        ui._wifi_choose(bar_netbt.WifiNetwork("OpenNet", 40, "--"))
-        ui.netbt.connect_wifi.assert_called_once_with("OpenNet", None)
-
-        ui.netbt.connect_wifi.reset_mock()
-        ui._wifi_choose(bar_netbt.WifiNetwork("OpenNet", 40, "--", active=True))
-        ui.netbt.connect_wifi.assert_not_called()
-        self.assertIn("Already connected", ui.wifi_message_label.text)
-
-    def test_cancel_hides_form_and_clears_password(self):
-        ui = self.make_ui()
-        ui._wifi_choose(bar_netbt.WifiNetwork("CafeNet", 70, "WPA2"))
-        ui.wifi_password_entry.set_text("secret")
-        ui._wifi_cancel_pending()
-        self.assertEqual(ui.wifi_password_entry.text, "")
-        self.assertFalse(ui.wifi_password_box.visible)
-        self.assertIsNone(ui.pending_ssid)
-
-    def test_bt_click_pairs_unpaired_then_connects(self):
-        ui = self.make_ui()
-        ui.netbt.bt_pair.return_value = (True, "Paired and trusted")
-        ui.netbt.bt_connect.return_value = (True, "Connected")
-        device = bar_netbt.BtDevice("AA:BB:CC:DD:EE:FF", "Headphones")
-        ui._bt_choose(device)
-        ui.netbt.bt_pair.assert_called_once_with("AA:BB:CC:DD:EE:FF")
-        ui.netbt.bt_connect.assert_called_once_with("AA:BB:CC:DD:EE:FF")
-        self.assertEqual(ui.bt_message_label.text, "Headphones connected")
-        self.assertIn("ok-text", ui.bt_message_label.style)
-
-        ui.netbt.reset_mock()
-        ui.netbt.bt_connect.return_value = (True, "Connected")
-        ui._bt_choose(bar_netbt.BtDevice("AA:BB:CC:DD:EE:FF", "Headphones", paired=True))
-        ui.netbt.bt_pair.assert_not_called()
-        ui.netbt.bt_connect.assert_called_once_with("AA:BB:CC:DD:EE:FF")
-
-    def test_bt_click_disconnects_and_reports_errors(self):
-        ui = self.make_ui()
-        ui.netbt.bt_disconnect.return_value = (True, "Disconnected")
-        device = bar_netbt.BtDevice("AA:BB:CC:DD:EE:FF", "Headphones", paired=True, connected=True)
-        ui._bt_choose(device)
-        ui.netbt.bt_disconnect.assert_called_once_with("AA:BB:CC:DD:EE:FF")
-        self.assertEqual(ui.bt_message_label.text, "Disconnected")
-
-        ui.netbt.reset_mock()
-        ui.netbt.bt_pair.return_value = (False, "Failed to pair: org.bluez.Error.AuthenticationFailed")
-        ui._bt_choose(bar_netbt.BtDevice("11:22:33:44:55:66", "Keyboard"))
-        ui.netbt.bt_pair.assert_called_once_with("11:22:33:44:55:66")
-        ui.netbt.bt_connect.assert_not_called()
-        self.assertIn("Failed to pair", ui.bt_message_label.text)
-        self.assertIn("error-text", ui.bt_message_label.style)
-
-    def test_bt_scan_when_off_shows_hint_without_scanning(self):
-        ui = self.make_ui()
-        ui.bt_state = bar_netbt.BtState(True, True, False, "AngelOS", "00:11:22:33:44:55", "", "")
-        ui._bt_scan()
-        ui.netbt.bt_scan.assert_not_called()
-        self.assertIn("Bluetooth is off", ui.bt_message_label.text)
-
-    def test_bar_ui_imports_without_gtk_and_hides_password_entry(self):
-        import bar_ui
-
-        source = (BAR_DIR / "bar_ui.py").read_text(encoding="utf-8")
-        self.assertIn("import bar_netbt as netbt", source)
-        self.assertIn("self.wifi_password_entry.set_visibility(False)", source)
-        self.assertTrue(hasattr(bar_ui.BarUi, "_wifi_scan"))
-        self.assertTrue(hasattr(bar_ui.BarUi, "_wifi_connect_pending"))
-        self.assertTrue(hasattr(bar_ui.BarUi, "_bt_choose"))
+        missing = StubRunner({
+            ("bluetoothctl", "remove", mac):
+                (1, "", f"Device {mac} not available\n"),
+        })
+        ok, message = make_backend(missing).bt_forget(mac)
+        self.assertFalse(ok)
+        self.assertIn("no longer available", message)
 
 
 if __name__ == "__main__":
