@@ -495,6 +495,7 @@ AngelOS! – System CLI
   angel clip [list|clear|watch]  Clipboard history via cliphist
   angel preset [status|install|path]  Check or repair the preset (fastfetch/btop)
   angel status [--brief]    System overview
+  angel top [--json|--once] [--interval N] [--top N]  System monitor (no extra packages)
   angel monitor             Live monitoring (btop)
   angel dashboard           Alias for monitor
   angel boot [status|timeline]  Boot phases and timing
@@ -551,6 +552,7 @@ case ${1:-help} in
   clip | clipboard) shift; exec angel-clip "$@" ;;
   preset) shift; cmd_preset "$@" ;;
   status) shift; cmd_status "$@" ;;
+  top | sysmon) shift; exec angel-sysmon "$@" ;;
   monitor) shift; cmd_monitor "$@" ;;
   dashboard) shift; cmd_dashboard "$@" ;;
   boot) shift; cmd_boot "$@" ;;
