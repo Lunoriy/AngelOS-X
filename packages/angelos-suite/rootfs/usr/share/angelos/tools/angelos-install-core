@@ -22,7 +22,8 @@ EXTRA_PICKER="/usr/local/bin/angelos-extra-packages"
 MKINITCPIO_TEMPLATE="${ANGELOS_INSTALL_MKINITCPIO_TEMPLATE:-/usr/share/angelos/install/mkinitcpio.conf}"
 PACMAN_TEMPLATE="${ANGELOS_INSTALL_PACMAN_TEMPLATE:-/usr/share/angelos/install/pacman.conf}"
 PACMAN_LIVE="${ANGELOS_INSTALL_PACMAN_LIVE:-/usr/share/angelos/install/pacman-live.conf}"
-readonly LUKS_NAME="cryptangel"
+readonly LUKS_NAME="cryptroot"
+readonly LUKS_MIN_PASSPHRASE=8
 readonly -a DESIGN_PATHS=(
   /etc/skel/.config/hypr/hyprland.lua
   /etc/skel/.config/kitty/kitty.conf
@@ -61,6 +62,12 @@ ROOT_PART=""
 ROOT_DEV=""
 ROOT_UUID=""
 LUKS_UUID=""
+LUKS_PASS=""
+LUKS_PASSPHRASE_FILE=""
+LUKS_PASSPHRASE_STDIN=0
+# LVM over LUKS is optional and off by default: LUKS2 holds the filesystem
+# directly. Set LUKS_USE_LVM=1 only for a custom LVM layout.
+LUKS_USE_LVM=0
 USER_PASS=""
 ROOT_PASS=""
 
@@ -69,6 +76,7 @@ TARGET_MOUNTED=0
 ESP_MOUNTED=0
 LUKS_OPENED=0
 CLEANUP_DONE=0
+LOOP_DEVICES=()
 
 if [[ -t 1 ]]; then
   C_ACCENT=$'\e[38;5;255m'
@@ -106,10 +114,32 @@ cleanup_target() {
     TARGET_MOUNTED=0
   fi
   if (( LUKS_OPENED )); then
-    cryptsetup close "$LUKS_NAME" 2>/dev/null || true
+    cryptsetup close "$LUKS_NAME" 2>/dev/null ||
+      cryptsetup close --deferred "$LUKS_NAME" 2>/dev/null || true
     LUKS_OPENED=0
   fi
+  local loop
+  for loop in "${LOOP_DEVICES[@]:-}"; do
+    [[ -n $loop ]] || continue
+    if command -v losetup >/dev/null 2>&1; then
+      losetup -d "$loop" 2>/dev/null || true
+    fi
+  done
+  LOOP_DEVICES=()
 }
+
+on_signal() {
+  local name=$1 code=$2
+  trap - ERR INT TERM HUP
+  printf '\n%s✗%s Interrupted (%s); cleaning up.\n' "$C_ERR" "$C_RESET" "$name" >&2
+  log "ERROR: interrupted by $name"
+  cleanup_target
+  exit "$code"
+}
+
+trap 'on_signal INT 130' INT
+trap 'on_signal TERM 143' TERM
+trap 'on_signal HUP 129' HUP
 
 _die() {
   local code=$1
@@ -204,6 +234,7 @@ load_config_file() {
         ;;
       PASSWORD|USER_PASSWORD) USER_PASS=$value ;;
       ROOT_PASSWORD) ROOT_PASS=$value ;;
+      LUKS_PASSPHRASE_FILE) LUKS_PASSPHRASE_FILE=$value ;;
       BOOTLOADER) BOOTLOADER=$value ;;
       UNATTENDED)
         bool_value "$value" && UNATTENDED=1 || UNATTENDED=0
@@ -233,6 +264,12 @@ apply_environment() {
   fi
   [[ -n ${ANGELOS_INSTALL_PASSWORD:-} ]] && USER_PASS=$ANGELOS_INSTALL_PASSWORD
   [[ -n ${ANGELOS_INSTALL_ROOT_PASSWORD:-} ]] && ROOT_PASS=$ANGELOS_INSTALL_ROOT_PASSWORD
+  [[ -n ${ANGELOS_INSTALL_LUKS_PASSPHRASE_FILE:-} ]] &&
+    LUKS_PASSPHRASE_FILE=$ANGELOS_INSTALL_LUKS_PASSPHRASE_FILE
+  if [[ -n ${ANGELOS_INSTALL_LUKS_PASSPHRASE_STDIN:-} ]]; then
+    bool_value "$ANGELOS_INSTALL_LUKS_PASSPHRASE_STDIN" &&
+      LUKS_PASSPHRASE_STDIN=1 || LUKS_PASSPHRASE_STDIN=0
+  fi
   [[ -n ${ANGELOS_INSTALL_BOOTLOADER:-} ]] && BOOTLOADER=$ANGELOS_INSTALL_BOOTLOADER
   if [[ -n ${ANGELOS_INSTALL_UNATTENDED:-} ]]; then
     bool_value "$ANGELOS_INSTALL_UNATTENDED" && UNATTENDED=1 || UNATTENDED=0
@@ -275,6 +312,12 @@ parse_args() {
         FILESYSTEM=$2; shift 2
         ;;
       --encrypt) ENCRYPT=1; shift ;;
+      --passphrase-file)
+        [[ $# -ge 2 ]] || die_usage "--passphrase-file requires a file path."
+        LUKS_PASSPHRASE_FILE=$2; shift 2
+        ;;
+      --passphrase-file=*) LUKS_PASSPHRASE_FILE=${1#--passphrase-file=}; shift ;;
+      --passphrase-stdin) LUKS_PASSPHRASE_STDIN=1; shift ;;
       --timezone)
         [[ $# -ge 2 ]] || die_usage "--timezone requires a value."
         TIMEZONE=$2; shift 2
@@ -335,8 +378,10 @@ validate_unattended() {
     die_usage "Unattended install requires a user password (config PASSWORD or ANGELOS_INSTALL_PASSWORD)."
   [[ -n $ROOT_PASS ]] ||
     die_usage "Unattended install requires a root password (config ROOT_PASSWORD or ANGELOS_INSTALL_ROOT_PASSWORD)."
-  (( ENCRYPT == 0 )) ||
-    die_usage "Unattended install does not support LUKS encryption (--encrypt needs an interactive passphrase)."
+  if (( ENCRYPT == 1 )) && [[ -z $LUKS_PASSPHRASE_FILE ]] &&
+    (( LUKS_PASSPHRASE_STDIN == 0 )); then
+    die_usage "Unattended encrypted install requires a passphrase source: --passphrase-file <file>, --passphrase-stdin, config LUKS_PASSPHRASE_FILE or ANGELOS_INSTALL_LUKS_PASSPHRASE_FILE (the passphrase is never a command-line argument)."
+  fi
 }
 
 validate_password_policy() {
@@ -474,6 +519,7 @@ main() {
   prompt_passwords
   choose_extras
   choose_disk
+  prepare_passphrase
   partition_disk
   prepare_crypto
   make_filesystems
