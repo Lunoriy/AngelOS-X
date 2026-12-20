@@ -11,12 +11,12 @@ Each channel is a small shell file in `profile/airootfs/etc/angelos/channels/`:
 ```bash
 CHANNEL_NAME="stable"
 CHANNEL_DESCRIPTION="Stable releases, fully tested"
-CHANNEL_SERVER="https://github.com/Lunoriy/AngelOS-ArchISO/releases/download/stable"
+CHANNEL_SERVER="https://github.com/Lunoriy/AngelOS-X/releases/download/stable"
 CHANNEL_SIGLEVEL="Required DatabaseRequired"
 ```
 
 The standard `CHANNEL_SERVER` points at the GitHub Releases tag of the channel:
-`https://github.com/Lunoriy/AngelOS-ArchISO/releases/download/<channel>`.
+`https://github.com/Lunoriy/AngelOS-X/releases/download/<channel>`.
 Assets are published flat in that release, so pacman reads `angelos.db`,
 `angelos.files`, the signed packages and their `.sig` files directly from the
 release.

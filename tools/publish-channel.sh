@@ -8,7 +8,7 @@
 #  options:
 #    --repo <dir>     signed repository directory (default: profile/repo)
 #    --tag <name>     GitHub release tag (default: channel name)
-#    --repo-slug <o/r> GitHub repository (default: Lunoriy/AngelOS-ArchISO)
+#    --repo-slug <o/r> GitHub repository (default: Lunoriy/AngelOS-X)
 #    --dry-run        prepare and list assets without uploading
 # ============================================================================
 set -euo pipefail
@@ -26,7 +26,7 @@ usage() {
 channel=""
 repo="profile/repo"
 tag=""
-slug="${ANGELOS_GITHUB_SLUG:-Lunoriy/AngelOS-ArchISO}"
+slug="${ANGELOS_GITHUB_SLUG:-Lunoriy/AngelOS-X}"
 dry_run=0
 
 while (($#)); do

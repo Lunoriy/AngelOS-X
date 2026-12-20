@@ -103,4 +103,4 @@ VLC and the GPU userspace stack are part of the base system; optional
 
 GPL-2.0-only, unless stated otherwise in individual files.
 
-[Wiki](https://github.com/Lunoriy/AngelOS-ArchISO/wiki)
+[Wiki](https://github.com/Lunoriy/AngelOS-X/wiki)

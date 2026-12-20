@@ -87,9 +87,8 @@ select Mono; unknown values resolve to Mono; missing files or keys default to
 Dawn. `angel color set <mode>` writes the setting once and regenerates kitty,
 `~/.config/hypr/hyprlock.conf`, btop, fastfetch and the Firefox profile
 stylesheet; prompt, ls/tree, Wingline, `theme.lua`, TUI apps and boot tools
-(`angel-session`, `angelboot`, `angellog`, installer) read the same value. The
-Firefox theme has a Mono variant (`userChrome-mono.css`); only the profile
-stylesheet is switched, browser internal pages stay unchanged.
+(`angel-session`, `angelboot`, `angellog`, installer) read the same value. Only the Firefox
+profile stylesheet is switched; browser internal pages stay unchanged.
 
 Shortcuts:
 

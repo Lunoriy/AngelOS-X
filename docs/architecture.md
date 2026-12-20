@@ -266,7 +266,7 @@ Installed systems include `[angelos]` in `/etc/pacman.conf` via
 `/etc/angelos/channels/` (`stable`, `preview`, `nightly`) sets `CHANNEL_SERVER`
 and `CHANNEL_SIGLEVEL` (`Required DatabaseRequired`). The standard server is the
 channel tag on GitHub Releases:
-`https://github.com/Lunoriy/AngelOS-ArchISO/releases/download/<channel>`.
+`https://github.com/Lunoriy/AngelOS-X/releases/download/<channel>`.
 
 - `angel channel list` lists the channels; `sudo angel channel set <name>`
   validates the channel, writes `/etc/angelos/channel` and regenerates

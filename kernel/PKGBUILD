@@ -23,7 +23,7 @@ pkgver=7.3.5
 pkgrel=1
 pkgdesc='AngelOS! Kernel 1.0 (Fable) - Linux 7.3.5, terminal-optimized'
 arch=('x86_64')
-url='https://github.com/Lunoriy/AngelOS-ArchISO'
+url='https://github.com/Lunoriy/AngelOS-X'
 license=('GPL-2.0-only')
 makedepends=('bc' 'bison' 'cpio' 'file' 'flex' 'gettext' 'git' 'kmod' 'libelf'
              'pahole' 'perl' 'python' 'tar' 'xz' 'zstd')

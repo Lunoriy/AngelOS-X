@@ -432,6 +432,15 @@ copy_live_assets() {
     run chmod 0755 "$TARGET/usr/local/bin/angel-boot-video" ||
       die_step "Could not set the mode of angel-boot-video (exit $?)."
   fi
+  # Firefox reads enterprise policies from the distribution folder. Copy the
+  # AngelOS Glass policy so the target Firefox gets the same defaults.
+  if [[ -r /usr/lib/firefox/distribution/policies.json ]]; then
+    run install -Dm644 /usr/lib/firefox/distribution/policies.json \
+      "$TARGET/usr/lib/firefox/distribution/policies.json" ||
+      die_step "Could not copy the Firefox policies (exit $?)."
+    [[ -f "$TARGET/usr/lib/firefox/distribution/policies.json" ]] ||
+      die_step "Firefox policies missing in the target system."
+  fi
 
   # Keep the target's own PAM stack when it already configures pam_pwquality.
   # Otherwise inject the quality check into the existing system-auth instead of
