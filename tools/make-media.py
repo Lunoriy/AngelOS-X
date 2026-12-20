@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Create the bundled AngelOS! media.
 
-  profile/.../backgrounds/angelos-auriel.mp4  12 s loop, 1280x720, H.264
-  profile/.../sounds/start.oga                soft startup sound, Vorbis
+  packages/angelos-suite/rootfs/.../backgrounds/angelos-auriel.mp4  12 s loop
+  packages/angelos-suite/rootfs/.../sounds/start.oga                soft startup sound
 
 The video is rendered as a sequence of 640x360 frames and scaled to
 1280x720 by ffmpeg. The sound is synthesized and written as WAV, then
@@ -25,10 +25,10 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BACKGROUNDS = os.path.join(ROOT, "profile", "airootfs", "usr", "share",
-                           "angelos", "backgrounds")
-SOUNDS = os.path.join(ROOT, "profile", "airootfs", "usr", "share",
-                      "angelos", "sounds")
+BACKGROUNDS = os.path.join(ROOT, "packages", "angelos-suite", "rootfs", "usr",
+                           "share", "angelos", "backgrounds")
+SOUNDS = os.path.join(ROOT, "packages", "angelos-suite", "rootfs", "usr",
+                      "share", "angelos", "sounds")
 VIDEO = os.path.join(BACKGROUNDS, "angelos-auriel.mp4")
 SOUND = os.path.join(SOUNDS, "start.oga")
 

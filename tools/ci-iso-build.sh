@@ -234,9 +234,9 @@ prepare_phase() {
   make angelbootd
   test -x build/angelbootd || die "build/angelbootd was not built."
   make media
-  test -s profile/airootfs/usr/share/angelos/backgrounds/angelos-auriel.mp4 ||
+  test -s packages/angelos-suite/rootfs/usr/share/angelos/backgrounds/angelos-auriel.mp4 ||
     die "MP4 background missing after 'make media'."
-  test -s profile/airootfs/usr/share/angelos/sounds/start.oga ||
+  test -s packages/angelos-suite/rootfs/usr/share/angelos/sounds/start.oga ||
     die "Start sound missing after 'make media'."
   end_phase
 }
