@@ -83,6 +83,6 @@ the bar.
 ```
 angel-bar --selftest
 # or
-PYTHONPATH=profile/airootfs/usr/share/angelos/bar \
-  python3 profile/airootfs/usr/share/angelos/bar/tests/test_bar.py -v
+PYTHONPATH=packages/angelos-suite/rootfs/usr/share/angelos/bar \
+  python3 packages/angelos-suite/rootfs/usr/share/angelos/bar/tests/test_bar.py -v
 ```

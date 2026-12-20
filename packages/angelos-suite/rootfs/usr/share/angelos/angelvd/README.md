@@ -82,7 +82,7 @@ angelvd [options] [SOURCE ...]
 ## Checks
 
 ```
-PYTHONPATH=profile/airootfs/usr/share/angelos python3 -m angelvd --selftest
+PYTHONPATH=packages/angelos-suite/rootfs/usr/share/angelos python3 -m angelvd --selftest
 ```
 
 The self test covers the player core (state, seeking, volume, tracks, keys,

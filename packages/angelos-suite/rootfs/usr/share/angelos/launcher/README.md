@@ -56,6 +56,6 @@ a single-shot command; no autostart entry is needed.
 ```
 angel-launcher --selftest
 # or
-PYTHONPATH=profile/airootfs/usr/share/angelos/launcher \
-  python3 profile/airootfs/usr/share/angelos/launcher/tests/test_launcher.py -v
+PYTHONPATH=packages/angelos-suite/rootfs/usr/share/angelos/launcher \
+  python3 packages/angelos-suite/rootfs/usr/share/angelos/launcher/tests/test_launcher.py -v
 ```

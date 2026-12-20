@@ -9,6 +9,9 @@
 set -Eeuo pipefail
 
 readonly VERSION="1.0"
+# The AngelOS! suite is installed as a package from the offline repository.
+# It is not copied file by file from the live system.
+readonly SUITE_PACKAGE="angelos-suite"
 # Live paths. The environment overrides exist for offline tests only; on the
 # live system the defaults apply.
 LOG="${ANGELOS_INSTALL_LOG:-/var/log/angelos-install.log}"
@@ -350,97 +353,25 @@ require_root() {
 }
 
 copy_live_assets() {
-  step "Copying AngelOS! configuration"
-  local path angelos_item live_pam target_pam pam_tmp
+  step "Copying AngelOS! live files"
+  # The suite (angelos-suite: /usr/local/bin/angel*, /usr/share/angelos/**,
+  # desktop entries, /etc/angelos, /etc/zsh, skel configs, systemd units,
+  # Firefox policy) was installed as a package by pacstrap. Only live-only
+  # files and ISO build artifacts that are not in the package are copied.
+  local path live_pam target_pam pam_tmp
   for path in \
-    /etc/angelos \
-    /etc/zsh \
-    /etc/skel \
     /etc/security/pwquality.conf \
-    /etc/pacman.d/angelos-repo.conf \
-    /etc/vconsole.conf \
     /etc/systemd/journald.conf.d/angelos.conf \
-    /etc/polkit-1/rules.d/50-angelos-network-bluetooth.rules \
-    /etc/systemd/system/angelos-boot-video.service \
-    /etc/systemd/system/angelbootd.service \
-    /etc/systemd/system/angelos-bootmode.service \
-    /etc/systemd/system/angelos-update-check.service \
-    /etc/systemd/system/angelos-update-check.timer \
-    /etc/systemd/system/angelos-phase-filesystem.service \
-    /etc/systemd/system/angelos-phase-hardware.service \
-    /etc/systemd/system/angelos-phase-services.service \
-    /usr/local/bin/angel \
-    /usr/local/bin/angelboot \
-    /usr/local/bin/angellog \
-    /usr/local/bin/angelbg \
-    /usr/local/bin/angel-session \
     /usr/local/bin/angelbootd \
-    /usr/local/bin/angel-boot-video \
-    /usr/local/bin/angel-passwd \
-    /usr/local/bin/angelos-install \
-    /usr/local/bin/angelos-extra-packages \
-    /usr/local/bin/angel-vencord \
-    /usr/local/bin/angel-firefox-theme \
-    /usr/local/bin/angelVD \
-    /usr/local/bin/angelvd \
-    /usr/local/bin/angel-vlc \
-    /usr/local/bin/angel-media \
-    /usr/local/bin/angel-bt \
-    /usr/local/bin/angel-net \
-    /usr/local/bin/angel-audio \
-    /usr/local/bin/angel-settings \
-    /usr/local/bin/angel-center \
-    /usr/local/bin/angel-shot \
-    /usr/local/bin/angel-record \
-    /usr/local/bin/angel-clip \
-    /usr/local/bin/angel-ls \
-    /usr/local/bin/angel-tree \
-    /usr/local/bin/angel-wingline \
-    /usr/local/bin/angel-bar \
-    /usr/local/bin/angel-launcher \
-    /usr/local/bin/angel-files \
-    /usr/local/bin/mai \
-    /Wings/Mai \
-    /usr/share/angelos/tools/angel-core-lib.sh \
-    /usr/share/applications/angel-vlc.desktop \
-    /usr/share/applications/angelvd.desktop \
-    /usr/share/applications/angelvd-tui.desktop \
-    /usr/share/doc/angelos; do
+    /usr/share/angelos/keys/angelos-repo.asc \
+    /usr/share/angelos/splash; do
     [[ -e $path ]] || { warn "Not present, skipped: $path"; continue; }
     run cp -a --parents "$path" "$TARGET" || die_step "Could not copy $path to the target (exit $?)."
   done
 
   # The offline repository is not copied to the target system; it is only
   # read during installation by pacstrap.
-  for angelos_item in /usr/share/angelos/*; do
-    [[ -e $angelos_item ]] || continue
-    [[ ${angelos_item##*/} == repo ]] && continue
-    run cp -a --parents "$angelos_item" "$TARGET" ||
-      die_step "Could not copy $angelos_item to the target (exit $?)."
-  done
   run rm -rf "$TARGET/usr/share/angelos/repo"
-
-  # Start the boot video before getty on tty1, like the live system. Copy only
-  # this drop-in; the live autologin.conf is removed further below and must
-  # not reach the target system.
-  if [[ -r /etc/systemd/system/getty@tty1.service.d/boot-video.conf ]]; then
-    run install -Dm644 /etc/systemd/system/getty@tty1.service.d/boot-video.conf \
-      "$TARGET/etc/systemd/system/getty@tty1.service.d/boot-video.conf" ||
-      die_step "Could not copy the boot-video getty drop-in (exit $?)."
-  fi
-  if [[ -e $TARGET/usr/local/bin/angel-boot-video ]]; then
-    run chmod 0755 "$TARGET/usr/local/bin/angel-boot-video" ||
-      die_step "Could not set the mode of angel-boot-video (exit $?)."
-  fi
-  # Firefox reads enterprise policies from the distribution folder. Copy the
-  # AngelOS Glass policy so the target Firefox gets the same defaults.
-  if [[ -r /usr/lib/firefox/distribution/policies.json ]]; then
-    run install -Dm644 /usr/lib/firefox/distribution/policies.json \
-      "$TARGET/usr/lib/firefox/distribution/policies.json" ||
-      die_step "Could not copy the Firefox policies (exit $?)."
-    [[ -f "$TARGET/usr/lib/firefox/distribution/policies.json" ]] ||
-      die_step "Firefox policies missing in the target system."
-  fi
 
   # Keep the target's own PAM stack when it already configures pam_pwquality.
   # Otherwise inject the quality check into the existing system-auth instead of

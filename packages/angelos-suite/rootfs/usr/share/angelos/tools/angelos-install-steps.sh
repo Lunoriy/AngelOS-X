@@ -195,6 +195,8 @@ refresh_package_databases() {
   if (( ! DRY_RUN )); then
     pacman -Si --config "$PACMAN_LIVE" linux-angel >/dev/null 2>&1 ||
       die_env "linux-angel missing in the offline repository – ISO incomplete."
+    pacman -Si --config "$PACMAN_LIVE" "$SUITE_PACKAGE" >/dev/null 2>&1 ||
+      die_env "$SUITE_PACKAGE missing in the offline repository – ISO incomplete."
   fi
 }
 
@@ -225,6 +227,9 @@ install_packages() {
     packages+=("$line")
   done <"$PACKAGE_LIST"
   ((${#packages[@]} > 0)) || die_env "Package list is empty."
+  # The AngelOS! suite is installed as a package from the offline repository
+  # instead of copying loose files from the live system.
+  packages+=("$SUITE_PACKAGE")
 
   for package in "${packages[@]}" "${EXTRA_PACKAGES[@]}"; do
     [[ -n ${seen[$package]:-} ]] && continue
@@ -242,6 +247,8 @@ install_packages() {
     return 0
   fi
   [[ -d $TARGET/etc ]] || die_step "pacstrap did not create $TARGET/etc."
+  [[ -x $TARGET/usr/share/angelos/tools/angel-core ]] ||
+    die_step "$SUITE_PACKAGE was not installed into the target system."
   genfstab -U "$TARGET" >"$TARGET/etc/fstab" || die_step "genfstab failed (exit $?)."
   log "+ genfstab -U $TARGET > $TARGET/etc/fstab"
   verify_fstab_uuids "$TARGET/etc/fstab" ||
@@ -255,7 +262,8 @@ install_packages() {
 }
 
 verify_copied_assets() {
-  # The timer, keyring, wrapper and yazi configuration must really be there.
+  # The suite package files (timer, wrapper, yazi configuration, tools) and
+  # the copied live files (key, splash) must really be there in the target.
   local target=$1 file
   local -a required=(
     /etc/angelos/boot.conf

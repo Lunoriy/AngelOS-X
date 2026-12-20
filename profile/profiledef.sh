@@ -4,6 +4,16 @@
 # archiso profile for AngelOS! 1.0 (Auriel)
 # Builds a UEFI-bootable, offline-installable live system with
 # AngelOS! Kernel 1.0 (Fable) and a terminal-only desktop (Hyprland + kitty + Zsh).
+#
+# The AngelOS! suite (bar, launcher, shell, installer, players, configs) is
+# installed as the package angelos-suite from the offline repository. Only
+# live-only files and build artifacts stay in airootfs:
+#   /etc/sudoers.d/angel            live user `angel` without password
+#   getty autologin drop-in         live autologin on tty1
+#   /usr/local/bin/angelbootd       compiled by `make angelbootd` (build.sh)
+#   /usr/share/angelos/keys/        copied from keys/ (build.sh)
+#   /usr/share/angelos/repo/        offline repository (build.sh)
+#   /usr/share/angelos/splash/      rendered from branding/ (make assets)
 
 iso_name="angelos"
 iso_label="ANGELOS_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
@@ -23,43 +33,7 @@ file_permissions=(
   ["/etc/shadow"]="0:0:400"
   ["/etc/gshadow"]="0:0:400"
   ["/root"]="0:0:750"
-  ["/usr/local/bin/angel"]="0:0:755"
-  ["/usr/local/bin/angellog"]="0:0:755"
-  ["/usr/local/bin/angelboot"]="0:0:755"
-  ["/usr/local/bin/angelbootd"]="0:0:755"
-  ["/usr/local/bin/angelbg"]="0:0:755"
-  ["/usr/local/bin/angel-session"]="0:0:755"
-  ["/usr/local/bin/angel-boot-video"]="0:0:755"
-  ["/usr/share/angelos/boot/angelos-orbital-loop.mp4"]="0:0:644"
-  ["/usr/local/bin/mai"]="0:0:755"
-  ["/Wings/Mai/mai"]="0:0:755"
-  ["/Wings/Mai/assets/mai.png"]="0:0:644"
-  ["/Wings/Mai/assets/mai-extra.png"]="0:0:644"
-  ["/Wings/Mai/assets/mai.mono"]="0:0:644"
-  ["/usr/local/bin/angel-user-setup"]="0:0:755"
-  ["/usr/local/bin/angelos-install"]="0:0:755"
-  ["/usr/local/bin/angelos-extra-packages"]="0:0:755"
-  ["/usr/local/bin/angel-vencord"]="0:0:755"
-  ["/usr/local/bin/angel-firefox-theme"]="0:0:755"
-  ["/usr/local/bin/angel-passwd"]="0:0:755"
-  ["/usr/local/bin/angelVD"]="0:0:755"
-  ["/usr/local/bin/angelvd"]="0:0:755"
-  ["/usr/local/bin/angel-vlc"]="0:0:755"
-  ["/usr/local/bin/angel-media"]="0:0:755"
-  ["/usr/local/bin/angel-bt"]="0:0:755"
-  ["/usr/local/bin/angel-net"]="0:0:755"
-  ["/usr/local/bin/angel-audio"]="0:0:755"
-  ["/usr/local/bin/angel-settings"]="0:0:755"
-  ["/usr/local/bin/angel-center"]="0:0:755"
-  ["/usr/local/bin/angel-shot"]="0:0:755"
-  ["/usr/local/bin/angel-record"]="0:0:755"
-  ["/usr/local/bin/angel-clip"]="0:0:755"
-  ["/usr/local/bin/angel-ls"]="0:0:755"
-  ["/usr/local/bin/angel-tree"]="0:0:755"
-  ["/usr/local/bin/angel-wingline"]="0:0:755"
-  ["/usr/local/bin/angel-bar"]="0:0:755"
-  ["/usr/local/bin/angel-launcher"]="0:0:755"
-  ["/usr/local/bin/angel-files"]="0:0:755"
-  ["/usr/share/angelos/tools/angel-core-lib.sh"]="0:0:755"
   ["/etc/sudoers.d/angel"]="0:0:440"
+  # Build artifact from `make angelbootd`; not part of angelos-suite (arch=any).
+  ["/usr/local/bin/angelbootd"]="0:0:755"
 )

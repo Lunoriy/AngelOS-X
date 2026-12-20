@@ -69,7 +69,7 @@ client uses only the Python standard library.
 ## Checks
 
 ```
-PYTHONPATH=profile/airootfs/usr/share/angelos python3 -m angelvlc --selftest
+PYTHONPATH=packages/angelos-suite/rootfs/usr/share/angelos python3 -m angelvlc --selftest
 ```
 
 The self test covers MRL conversion, RC playlist/status parsing, volume

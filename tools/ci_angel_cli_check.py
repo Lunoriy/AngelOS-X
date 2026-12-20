@@ -6,10 +6,13 @@ import re
 
 
 def check_angel_cli(repo: Repo, report: Report) -> None:
-    core_path = "profile/airootfs/usr/share/angelos/tools/angel-core"
-    wrapper_path = "profile/airootfs/usr/local/bin/angel"
-    install_wrapper = "profile/airootfs/usr/local/bin/angelos-install"
-    helper_dir = "profile/airootfs/usr/local/bin/"
+    # The suite lives in the angelos-suite package source tree since it is
+    # installed as a package, not as loose files in the ISO profile.
+    suite = "packages/angelos-suite/rootfs/"
+    core_path = suite + "usr/share/angelos/tools/angel-core"
+    wrapper_path = suite + "usr/local/bin/angel"
+    install_wrapper = suite + "usr/local/bin/angelos-install"
+    helper_dir = suite + "usr/local/bin/"
     for path in (core_path, wrapper_path, install_wrapper):
         if not repo.is_file(path):
             report.error(f"angel CLI file is missing: {path}")
@@ -67,7 +70,7 @@ def check_angel_cli(repo: Repo, report: Report) -> None:
     core_refs = set(re.findall(r"ANGEL_SHARE/tools/([A-Za-z0-9_.-]+)", core))
     core_refs |= {"angel-core", "angelos-install-core"}
     for name in sorted(core_refs):
-        path = "profile/airootfs/usr/share/angelos/tools/" + name
+        path = suite + "usr/share/angelos/tools/" + name
         if not repo.is_file(path):
             report.error(f"{path}: referenced script is not tracked")
 
@@ -77,7 +80,7 @@ def check_angel_cli(repo: Repo, report: Report) -> None:
     if not source_match:
         report.error(f"{core_path}: sourced helper library is not declared")
     elif not repo.is_file(
-        "profile/airootfs/usr/share/angelos/tools/" + source_match.group(1)
+        suite + "usr/share/angelos/tools/" + source_match.group(1)
     ):
         report.error(
             f"{core_path}: sourced library {source_match.group(1)} is not tracked"

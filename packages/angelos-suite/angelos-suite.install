@@ -1,0 +1,27 @@
+# Install script for angelos-suite.
+#
+# Deliberately minimal: it never enables services and makes no user or
+# keyring changes. It only refreshes the desktop database and prints a note.
+# The installer enables the units and imports the repository key on the target.
+
+_refresh_desktop_database() {
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+  fi
+}
+
+post_install() {
+  _refresh_desktop_database
+  printf '%s\n' \
+    'angelos-suite: services are not enabled automatically.' \
+    'The AngelOS! installer enables them on the target system.'
+}
+
+post_upgrade() {
+  _refresh_desktop_database
+}
+
+pre_remove() {
+  printf '%s\n' \
+    'angelos-suite: configuration files under /etc/angelos and /etc/skel are kept with a .pacsave suffix.'
+}

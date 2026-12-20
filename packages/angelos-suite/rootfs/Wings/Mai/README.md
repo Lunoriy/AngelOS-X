@@ -30,7 +30,7 @@ Pillow is required for this build script only; the live system does not need
 Pillow. Run it from the repository root:
 
 ```sh
-python3 profile/airootfs/Wings/Mai/build-sprites.py
+python3 packages/angelos-suite/rootfs/Wings/Mai/build-sprites.py
 ```
 
 Optional straight ARGB frames (for the old kernel surface) can be written with

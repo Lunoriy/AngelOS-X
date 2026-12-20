@@ -32,15 +32,18 @@ compgen -G "$PROFILE/repo/*.pkg.tar.zst" >/dev/null ||
   fail "No packages in the offline repository - run 'make iso-repo'."
 compgen -G "$PROFILE/repo/linux-angel-*.pkg.tar.zst" >/dev/null ||
   fail "AngelOS! kernel missing from the offline repository - run 'make kernel'."
+compgen -G "$PROFILE/repo/angelos-suite-*.pkg.tar.zst" >/dev/null ||
+  fail "angelos-suite missing from the offline repository - run 'make suite'."
 
 compgen -G "$PROFILE/airootfs/usr/share/angelos/splash/dark-angel/logo.rgba" >/dev/null ||
   fail "Splash assets missing - run 'make assets'."
 
-[[ -s $PROFILE/airootfs/usr/share/angelos/backgrounds/angelos-auriel.jpg ]] ||
-  fail "Static wallpaper missing: profile/airootfs/usr/share/angelos/backgrounds/angelos-auriel.jpg."
-[[ -s $PROFILE/airootfs/usr/share/angelos/backgrounds/angelos-auriel.mp4 ]] ||
+SUITE_ROOT="$ROOT/packages/angelos-suite/rootfs"
+[[ -s $SUITE_ROOT/usr/share/angelos/backgrounds/angelos-auriel.jpg ]] ||
+  fail "Static wallpaper missing: packages/angelos-suite/rootfs/usr/share/angelos/backgrounds/angelos-auriel.jpg."
+[[ -s $SUITE_ROOT/usr/share/angelos/backgrounds/angelos-auriel.mp4 ]] ||
   fail "MP4 background missing - run 'make media'."
-[[ -s $PROFILE/airootfs/usr/share/angelos/sounds/start.oga ]] ||
+[[ -s $SUITE_ROOT/usr/share/angelos/sounds/start.oga ]] ||
   fail "Startup sound missing - run 'make media'."
 
 # Optional repository key for installed systems.
@@ -53,17 +56,19 @@ fi
 install -Dm755 "$ROOT/build/angelbootd" \
   "$PROFILE/airootfs/usr/local/bin/angelbootd"
 
-# Boot video: the Orbital loop is vendored in the profile as
-# usr/share/angelos/boot/angelos-orbital-loop.mp4. A local recording at
-# build/boot-video/angelos-orbital-loop.mp4 overrides it. If neither exists, the
+# Boot video: the Orbital loop is vendored in the angelos-suite package
+# (rootfs/usr/share/angelos/boot/angelos-orbital-loop.mp4). A local recording at
+# build/boot-video/angelos-orbital-loop.mp4 overrides it through airootfs, which
+# mkarchiso copies over the installed package files. If neither exists, the
 # current boot splash stays.
 BOOT_VIDEO_SRC="$ROOT/build/boot-video/angelos-orbital-loop.mp4"
-BOOT_VIDEO_DST="$PROFILE/airootfs/usr/share/angelos/boot/angelos-orbital-loop.mp4"
+BOOT_VIDEO_DST="$SUITE_ROOT/usr/share/angelos/boot/angelos-orbital-loop.mp4"
+BOOT_VIDEO_OVERRIDE="$PROFILE/airootfs/usr/share/angelos/boot/angelos-orbital-loop.mp4"
 if [[ -s "$BOOT_VIDEO_SRC" ]]; then
-  install -Dm644 "$BOOT_VIDEO_SRC" "$BOOT_VIDEO_DST"
-  printf '>>> Boot video copied in: %s\n' "$BOOT_VIDEO_SRC"
+  install -Dm644 "$BOOT_VIDEO_SRC" "$BOOT_VIDEO_OVERRIDE"
+  printf '>>> Boot video override copied in: %s\n' "$BOOT_VIDEO_SRC"
 elif [[ -s "$BOOT_VIDEO_DST" ]]; then
-  printf '>>> Boot video from profile: %s\n' "$BOOT_VIDEO_DST"
+  printf '>>> Boot video from angelos-suite: %s\n' "$BOOT_VIDEO_DST"
 else
   printf '>>> Note: boot video missing (%s) - boot splash stays unchanged.\n' "$BOOT_VIDEO_DST"
 fi

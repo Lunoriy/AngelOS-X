@@ -60,7 +60,7 @@ session. `hypr/conf/autostart.lua` starts it with Hyprland.
 ## Tests
 
 ```
-python3 -m unittest discover -s profile/airootfs/usr/share/angelos/tools/tests -v
+python3 -m unittest discover -s packages/angelos-suite/rootfs/usr/share/angelos/tools/tests -v
 ```
 
 The tests use stub executables on `PATH`; they do not need Hyprland or a

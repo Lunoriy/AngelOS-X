@@ -1,6 +1,9 @@
 # AngelOS! 1.0 (Auriel) - package list for the live system
 # AngelOS! Kernel 1.0 (Fable), built from the Arch configuration
 linux-angel
+# AngelOS! suite (shell, bar, launcher, files, players, installer, configs)
+# from the offline repository; no suite files live in profile/airootfs.
+angelos-suite
 linux-firmware
 intel-ucode
 amd-ucode

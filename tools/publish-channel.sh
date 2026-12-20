@@ -46,7 +46,7 @@ done
 
 [[ -n $channel ]] || { usage >&2; exit 1; }
 tag=${tag:-$channel}
-conf="$ROOT/profile/airootfs/etc/angelos/channels/$channel.conf"
+conf="$ROOT/packages/angelos-suite/rootfs/etc/angelos/channels/$channel.conf"
 [[ -r $conf ]] || die "Unknown channel: $channel ($conf missing)."
 
 # shellcheck source=/dev/null
