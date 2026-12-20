@@ -308,7 +308,7 @@ mkdir -p /overlay/upper /overlay/work
 if ! mount -t overlay overlay -o lowerdir=/squash,upperdir=/overlay/upper,workdir=/overlay/work /sysroot; then
   echo "ANGEL-INIT: overlay mount failed"; exec /bin/sh
 fi
-mkdir -p /sysroot/run/archiso/sfs /sysroot/run/archiso/cow /sysroot/dev /sysroot/proc /sysroot/sys
+mkdir -p /sysroot/run/archiso/sfs/airootfs /sysroot/run/archiso/cow /sysroot/dev /sysroot/proc /sysroot/sys
 mount --move /squash /sysroot/run/archiso/sfs/airootfs
 mount --move /overlay /sysroot/run/archiso/cow
 mount --move /dev /sysroot/dev

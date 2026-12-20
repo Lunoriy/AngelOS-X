@@ -20,6 +20,9 @@ from .scenes import (DESKTOP_SCENES, INSTALLER_SCENES, OPTIONAL_SCENES,
                      capture_boot_display, capture_installer_display,
                      run_desktop_scenes)
 
+# Disable systemd-firstboot (the live image has no machine-id) and audit spam.
+BOOT_EXTRA = "systemd.firstboot=off systemd.mask=systemd-firstboot.service audit=0"
+
 PLANNED_SCENES = (
     "boot display (splash/video frames)",
     *DESKTOP_SCENES,
@@ -62,7 +65,7 @@ def _run_installer_boot(iso: Path, work: Path, out: Path, extract_dir: Path,
     try:
         esp = install_work / "esp.img"
         info = build_esp(str(iso), extract_dir, esp, "installer",
-                         extra_initrd=overlay_initrd)
+                         extra_options=BOOT_EXTRA, extra_initrd=overlay_initrd)
         report.add("PASS", "installer/esp",
                    f"entry {info['entry']} selected (angelos.boot=installer)")
         vm = QemuVm(iso=iso, esp=esp, work=install_work, out=out,
@@ -158,7 +161,7 @@ def main() -> int:
         overlay_initrd = write_overlay_initrd(work / "init-overlay.cpio.gz")
         esp = work / "esp.img"
         info = build_esp(str(iso), extract_dir, esp, args.mode,
-                         extra_initrd=overlay_initrd)
+                         extra_options=BOOT_EXTRA, extra_initrd=overlay_initrd)
         report.add("PASS", "iso/esp",
                    f"entry {info['entry']} selected (angelos.boot={args.mode})")
 
