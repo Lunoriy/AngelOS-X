@@ -4,8 +4,8 @@ local theme = require("conf/theme")
 
 hl.config({
   general = {
-    gaps_in     = 10,
-    gaps_out    = 18,
+    gaps_in     = 8,
+    gaps_out    = 16,
     border_size = 2,
 
     col = {
@@ -22,23 +22,23 @@ hl.config({
   },
 
   decoration = {
-    rounding       = 8,
+    rounding       = 12,
     rounding_power = 2,
     active_opacity   = 1.0,
     inactive_opacity = 1.0,
 
     shadow = {
       enabled      = true,
-      range        = 14,
+      range        = 24,
       render_power = 3,
-      color        = 0x88000000,
+      color        = 0x66000000,
     },
 
     blur = {
       enabled  = true,
       size     = 8,
       passes   = 3,
-      vibrancy = 0.20,
+      vibrancy = 0.0,
     },
   },
 
@@ -61,12 +61,12 @@ hl.config({
 hl.curve("angelEase", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
 hl.curve("angelQuick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
 
-hl.animation({ leaf = "global", enabled = true, speed = 8, bezier = "angelEase" })
-hl.animation({ leaf = "windows", enabled = true, speed = 4.6, bezier = "angelEase", style = "popin 92%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.6, bezier = "angelQuick", style = "popin 92%" })
-hl.animation({ leaf = "fade", enabled = true, speed = 2.8, bezier = "angelQuick" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 2.4, bezier = "angelEase", style = "fade" })
-hl.animation({ leaf = "border", enabled = true, speed = 5, bezier = "angelEase" })
+hl.animation({ leaf = "global", enabled = true, speed = 2.0, bezier = "angelEase" })
+hl.animation({ leaf = "windows", enabled = true, speed = 2.0, bezier = "angelEase", style = "popin 97%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.6, bezier = "angelQuick", style = "popin 97%" })
+hl.animation({ leaf = "fade", enabled = true, speed = 1.6, bezier = "angelQuick" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 2.0, bezier = "angelEase", style = "fade" })
+hl.animation({ leaf = "border", enabled = true, speed = 1.6, bezier = "angelEase" })
 
 hl.config({
   group = {
@@ -77,16 +77,16 @@ hl.config({
 
     groupbar = {
       enabled               = true,
-      height                = 22,
-      font_size             = 10,
+      height                = 24,
+      font_size             = 12,
       gradients             = true,
       render_titles         = true,
       scrolling             = true,
       text_color            = theme.rgba(theme.fg, "ff"),
-      text_color_inactive   = theme.rgba(theme.dim, "ff"),
+      text_color_inactive   = theme.rgba(theme.fg, "dd"),
       col = {
-        active   = theme.rgba(theme.accent, "33"),
-        inactive = theme.rgba(theme.dim, "22"),
+        active   = theme.rgba(theme.track, "eb"),
+        inactive = theme.rgba(theme.bg, "d1"),
       },
     },
   },
