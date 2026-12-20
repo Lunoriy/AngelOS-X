@@ -524,6 +524,7 @@ AngelOS! – System CLI
   angel firefox glass [on|off|status]  AngelOS Glass for Firefox
   angel firefox-theme [on|off|status]  Alias for angel firefox glass
   angel media               Media player (VLC-based, mpv)
+  angel mai                 Mai terminal suite
   angel vlc [file|URL]      VLC with the AngelOS glass interface
   angel files [folder]      Start file manager (Yazi via angel-files)
   angel bt                  Bluetooth manager
@@ -580,6 +581,7 @@ case ${1:-help} in
   vencord | venCord) shift; exec angel-vencord "$@" ;;
   firefox-theme | firefox) shift; exec angel-firefox-theme "$@" ;;
   media | player) shift; exec angel-media "$@" ;;
+  mai) shift; exec mai "$@" ;;
   vlc) shift; exec angel-vlc "$@" ;;
   files | yazi) shift; exec angel-files "$@" ;;
   bt | bluetooth) shift; exec angel-bt "$@" ;;
