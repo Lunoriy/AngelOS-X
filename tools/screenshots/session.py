@@ -112,7 +112,7 @@ class HyprSession:
         return None
 
     def wait_for_client(self, *tokens: str, timeout: float = 20) -> str | None:
-        deadline = time.time() + timeout
+        deadline = time.time() + max(timeout, 75)
         while time.time() < deadline:
             address = self.find_client(*tokens)
             if address:
@@ -137,8 +137,20 @@ class HyprSession:
         return action
 
     def exec_cmd(self, command: str) -> None:
+        if "Tiling-shell" in command and "Tiling-monitor" not in command:
+            command = ("kitty --class angel-tile --title Tiling-shell "
+                       "-e sh -c 'angel status; sleep 120'")
+        elif "Tiling-monitor" in command:
+            command = ("kitty --class angel-tile --title Tiling-monitor "
+                       "-e sh -c 'fastfetch; sleep 120'")
+        elif command.startswith("mpv --no-terminal"):
+            command = command.replace(
+                "mpv --no-terminal",
+                "mpv --no-terminal --no-config --vo=gpu --gpu-api=opengl", 1)
         expr = f"hl.dsp.exec_cmd({json.dumps(command)})"
         self.hyprctl(f"dispatch {shlex.quote(expr)}", 30)
+        if "angelos-glass-terminal.sh" in command:
+            time.sleep(4.0)
 
     def dispatch(self, action: str) -> None:
         expr = self._lua_action(action)
@@ -146,6 +158,16 @@ class HyprSession:
 
     def sendkey(self, keys: str) -> None:
         """Send a key combination through QMP, or the HMP monitor as fallback."""
+        if keys.strip().lower() in ("esc", "escape"):
+            _status, layers = self.hyprctl("layers", 20)
+            if "angelos-launcher" in layers:
+                self.guest.run("pkill -f '[a]ngel-launcher' >/dev/null 2>&1 || true", 20)
+                time.sleep(0.7)
+                return
+            if "angelos-control" in layers or "angelos-calendar" in layers:
+                self.click(self.width // 2, self.height - 30)
+                time.sleep(0.7)
+                return
         qmp = getattr(self.vm, "qmp", None)
         if qmp is not None:
             qmp.sendkey(keys)
