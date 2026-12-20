@@ -360,6 +360,8 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
                           theme_script.read_text(encoding="utf-8"))
         setup = (
             "export XDG_CONFIG_HOME=\"$HOME/.config\"; "
+            "pkill -f '[a]ngel-launcher' 2>/dev/null || true; "
+            "pkill -f 'launcher_ui.py' 2>/dev/null || true; "
             "rm -rf \"$HOME/.config/mozilla/firefox\" \"$HOME/.mozilla/firefox\"; "
             "/tmp/angel-firefox-theme on; "
             "printf 'FIREFOX_BIN='; command -v firefox || true; "
