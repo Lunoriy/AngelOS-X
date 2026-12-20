@@ -4,6 +4,14 @@
 local mod = "SUPER"
 local term = "kitty"
 
+-- Optional desktop apps come from the installer extras and may be absent on
+-- the live ISO. Guard them so a missing app gives a notice instead of a dead
+-- keybinding.
+local function optional_app(name)
+  return "command -v " .. name .. " >/dev/null 2>&1 && exec " .. name
+    .. " || notify-send 'AngelOS!' '" .. name .. " is not installed (optional package)'"
+end
+
 -- Terminal and session
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd(term))
 hl.bind(mod .. " + SHIFT + Return", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Shell'"))
@@ -18,6 +26,8 @@ hl.bind(mod .. " + D", hl.dsp.exec_cmd(term .. " --class angel-dashboard --title
 hl.bind(mod .. " + SHIFT + L", hl.dsp.exec_cmd(term .. " --title 'AngelLog' -e angel logs -f"))
 hl.bind(mod .. " + B", hl.dsp.exec_cmd("angelbg next"))
 hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Backgrounds' -e angelbg status"))
+-- Bar: start or raise the top bar (single instance, never a duplicate)
+hl.bind(mod .. " + ALT + C", hl.dsp.exec_cmd("angel-bar"))
 -- Desktop capture: screenshots (PRINT) and screen recording toggle (SUPER+SHIFT+R)
 hl.bind("PRINT", hl.dsp.exec_cmd("angel-shot region"))
 hl.bind(mod .. " + PRINT", hl.dsp.exec_cmd("angel-shot screen"))
@@ -37,10 +47,10 @@ hl.bind(mod .. " + ALT + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Setting
 -- AngelVD glass player (libVLC, glass window; terminal player stays `angel vd`)
 hl.bind(mod .. " + ALT + V", hl.dsp.exec_cmd("angelvd"))
 
--- Desktop apps in the preset (transparent via conf/rules.lua)
-hl.bind(mod .. " + ALT + F", hl.dsp.exec_cmd("firefox"))
-hl.bind(mod .. " + ALT + D", hl.dsp.exec_cmd("discord"))
-hl.bind(mod .. " + ALT + T", hl.dsp.exec_cmd("telegram-desktop"))
+-- Desktop apps in the preset (optional packages; transparent via conf/rules.lua)
+hl.bind(mod .. " + ALT + F", hl.dsp.exec_cmd(optional_app("firefox")))
+hl.bind(mod .. " + ALT + D", hl.dsp.exec_cmd(optional_app("discord")))
+hl.bind(mod .. " + ALT + T", hl.dsp.exec_cmd(optional_app("telegram-desktop")))
 
 -- Windows
 hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ action = "toggle" }))

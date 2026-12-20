@@ -3,7 +3,8 @@ Description=AngelOS! Boot video (boot splash on DRM before tty1)
 DefaultDependencies=no
 After=systemd-udev-trigger.service angelbootd.service angelos-bootmode.service
 Before=sysinit.target getty@tty1.service
-Conflicts=angelbootd.service
+# angelbootd and this unit are mutually exclusive through ExecCondition
+# (`--splash` vs `--selected`); no Conflicts= is needed in the boot transaction.
 ConditionPathExists=/dev/dri
 ConditionPathExists=/etc/angelos/boot.conf
 
