@@ -32,8 +32,9 @@ WRAPPERS = [
     "angel-bt", "angel-net", "angel-audio", "angel-settings", "angelos-settings", "angel-center",
     "angel-shot", "angel-record", "angel-clip", "angel-ls", "angel-tree",
     "angel-wingline", "angel-bar", "angel-launcher", "angel-keys", "angel-files",
-    "angel-find", "mai",
+    "angel-find", "angel-game", "mai",
 ]
+GAMING_PACKAGES = ["steam", "mangohud", "gamemode"]
 SYSTEM_UNITS = [
     "NetworkManager.service", "bluetooth.service",
     "cups.service", "avahi-daemon.service",
@@ -115,6 +116,15 @@ exit 0
     write(bin_dir / "journalctl", """#!/bin/sh
 exit 0
 """, 0o755)
+    write(bin_dir / "vulkaninfo", """#!/bin/sh
+if [ "$1" = "--summary" ]; then
+  echo "deviceName = Fake Vulkan Device"
+  echo "driverName = fake"
+  exit 0
+fi
+echo "fake vulkaninfo: unsupported arguments: $*" >&2
+exit 1
+""", 0o755)
     write(bin_dir / "wpctl", """#!/bin/sh
 cat <<'EOF'
 PipeWire status
@@ -145,7 +155,8 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
           'NAME="AngelOS!"\nPRETTY_NAME="AngelOS! 1.0 (Auriel)"\nID=angelos\nID_LIKE=arch\n')
     write(root / "etc/pacman.conf",
           "[options]\nHoldPkg     = pacman glibc\nArchitecture = auto\n\n"
-          "[angelos]\nInclude = /etc/pacman.d/angelos-repo.conf\n")
+          "[angelos]\nInclude = /etc/pacman.d/angelos-repo.conf\n\n"
+          "[multilib]\nInclude = /etc/pacman.d/mirrorlist\n")
     write(root / "etc/pacman.d/angelos-repo.conf",
           "SigLevel = Required DatabaseRequired\nServer = https://repo.angelos.example/$arch\n")
     write(root / "usr/share/angelos/keys/angelos-repo.asc",
@@ -200,7 +211,9 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
         write(root / "sys/class/drm/card0/device/vendor", gpu_vendor + "\n")
 
     db_path = base / "pacman-db.txt"
-    db_path.write_text("\n".join(package_names() if packages is None else packages) + "\n", encoding="utf-8")
+    if packages is None:
+        packages = package_names() + [p for p in GAMING_PACKAGES if p not in package_names()]
+    db_path.write_text("\n".join(packages) + "\n", encoding="utf-8")
     lpstat_path = base / "lpstat.txt"
     lpstat_path.write_text(lpstat_output, encoding="utf-8")
     write_fake_commands(bin_dir, db_path, lpstat_path,
@@ -321,6 +334,36 @@ def main() -> int:
         check("no printers: WARN with hint",
               "No printer is configured." in res_np.stdout
               and "lpadmin -p <name>" in res_np.stdout, res_np.stdout[:900])
+        # Gaming packages missing -> gaming.* WARN only, never FAIL.
+        gp_dir = base / "gaming-missing"
+        gp_pkgs = [p for p in package_names() + GAMING_PACKAGES if p != "steam"]
+        root_g, home_g, bin_g = make_fixture(gp_dir / "sys", packages=gp_pkgs)
+        res_g = run_doctor(root_g, home_g, bin_g)
+        check("gaming missing Steam: exit code 1 (WARN)", res_g.returncode == 1,
+              f"rc={res_g.returncode}")
+        check("gaming missing Steam: no FAIL", "[FAIL]" not in res_g.stdout, res_g.stdout[:600])
+        check("gaming missing Steam: WARN with hint",
+              "Steam is not installed" in res_g.stdout and "angel game setup" in res_g.stdout,
+              res_g.stdout[:600])
+        res_gj = run_doctor(root_g, home_g, bin_g, ("--json",))
+        try:
+            gaming_checks = {c["id"]: c for c in json.loads(res_gj.stdout).get("checks", [])}
+        except json.JSONDecodeError:
+            gaming_checks = {}
+        check("gaming missing Steam: JSON status WARN",
+              gaming_checks.get("gaming.steam", {}).get("status") == "WARN",
+              json.dumps(gaming_checks.get("gaming.steam")))
+
+        # Multilib missing -> gaming.multilib WARN only.
+        ml_dir = base / "multilib-missing"
+        root_ml, home_ml, bin_ml = make_fixture(ml_dir / "sys")
+        write(root_ml / "etc/pacman.conf",
+              "[options]\nArchitecture = auto\n\n[angelos]\n"
+              "Include = /etc/pacman.d/angelos-repo.conf\n")
+        res_ml = run_doctor(root_ml, home_ml, bin_ml)
+        check("multilib missing: exit code 1 and WARN",
+              res_ml.returncode == 1 and "[multilib] is not enabled" in res_ml.stdout
+              and "[FAIL]" not in res_ml.stdout, res_ml.stdout[:600])
 
         # ------------------------------------------------- WARN only (exit 1)
         warn_dir = base / "warn"
@@ -423,7 +466,8 @@ def main() -> int:
                             "bootvideo.service", "wrappers", "hypr", "skins", "wallpaper",
                             "printing.cups", "printing.avahi", "printing.printers",
                             "printing.default",
-                            "gpu.drivers", "audio", "wlan", "system.settings",
+                            "gpu.drivers", "gaming.vulkan", "gaming.steam",
+                            "gaming.multilib", "audio", "wlan", "system.settings",
                             "home.write", "config.write", "backup", "logs"}
             check("JSON OK: expected check ids", expected_ids <= ids, str(sorted(expected_ids - ids)))
             check("JSON OK: each check has a message",

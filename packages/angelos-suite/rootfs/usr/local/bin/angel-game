@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""AngelOS! gaming helper: drivers, Vulkan, Proton, setup and game launch.
+
+  angel game status            drivers, Vulkan, Steam, Proton, gamemode, multilib
+  angel game setup [--yes]     install the gaming packages after confirmation
+  angel game launch <appid>    start a Steam game with gamemode and mangohud
+
+The helper never asks for Steam credentials, never stores an account and never
+logs in automatically. Steam starts normally and the user signs in there.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# Packages installed on request by `angel game setup` (multilib must be active).
+GAMING_PACKAGES = (
+    "steam",
+    "lib32-vulkan-icd-loader",
+    "lib32-mesa",
+    "vulkan-icd-loader",
+    "vulkan-tools",
+    "mesa-utils",
+    "gamemode",
+    "lib32-gamemode",
+    "mangohud",
+    "lib32-mangohud",
+    "gamescope",
+    "wine-staging",
+    "winetricks",
+)
+
+VENDOR_NAMES = {
+    "0x10de": "NVIDIA",
+    "0x1002": "AMD",
+    "0x8086": "Intel",
+}
+
+DEFAULT_PACMAN_CONF = "/etc/pacman.conf"
+PROTON_DIRS = (
+    ".steam/steam/steamapps/common",
+    ".steam/root/steamapps/common",
+    ".local/share/Steam/steamapps/common",
+    ".steam/steam/compatibilitytools.d",
+    ".steam/root/compatibilitytools.d",
+    ".local/share/Steam/compatibilitytools.d",
+)
+SYSTEM_PROTON_DIRS = (
+    "/usr/share/steam/compatibilitytools.d",
+    "/var/lib/flatpak/app/com.valvesoftware.Steam/current/active/files/compatibilitytools.d",
+)
+
+
+def pacman_conf_path() -> Path:
+    return Path(os.environ.get("ANGEL_GAME_PACMAN_CONF", DEFAULT_PACMAN_CONF))
+
+
+def multilib_enabled(conf: Path | str | None = None) -> bool:
+    """Return True when pacman.conf has an active [multilib] section."""
+    path = Path(conf) if conf is not None else pacman_conf_path()
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    in_section = False
+    has_source = False
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            if in_section and has_source:
+                return True
+            in_section = line == "[multilib]"
+            has_source = False
+            continue
+        if in_section and line.startswith(("Include", "Server")):
+            has_source = True
+    return in_section and has_source
+
+
+def extraction_error(output: str, rc: int, fallback: str = "") -> str:
+    """Pick one clear English error line from command output."""
+    for raw in output.splitlines():
+        line = raw.strip()
+        if line.lower().startswith("error:"):
+            message = line.split(":", 1)[1].strip()
+            if message:
+                return message
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if lines:
+        return lines[-1][:300]
+    return fallback or f"Command failed with exit code {rc}."
+
+
+def _run(args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                              stdin=subprocess.DEVNULL)
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    except FileNotFoundError:
+        return 127, "", f"{args[0]}: not installed"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"{args[0]} timed out."
+    except OSError as exc:
+        return 126, "", str(exc)
+
+
+def installed_packages() -> set[str]:
+    rc, out, _err = _run(["pacman", "-Qq"], timeout=15.0)
+    if rc != 0:
+        return set()
+    return {line.strip() for line in out.splitlines() if line.strip()}
+
+
+def gpu_driver() -> str:
+    root = Path(os.environ.get("ANGEL_GAME_DRM_ROOT", "/sys/class/drm"))
+    for link in sorted(root.glob("card*/device/driver")):
+        try:
+            driver = Path(os.path.realpath(link)).name
+        except OSError:
+            continue
+        vendor = ""
+        vendor_file = link.parent / "vendor"
+        try:
+            vendor_id = vendor_file.read_text(encoding="utf-8").strip().lower()
+            vendor = VENDOR_NAMES.get(vendor_id, "")
+        except OSError:
+            pass
+        if driver:
+            return f"{driver} ({vendor})" if vendor else driver
+    return "unknown"
+
+
+def vulkan_status() -> tuple[bool, str]:
+    """Run vulkaninfo. Returns (ok, summary text)."""
+    exe = shutil.which("vulkaninfo")
+    if not exe:
+        return False, "unavailable (vulkaninfo is not installed)"
+    rc, out, err = _run([exe, "--summary"], timeout=20.0)
+    if rc != 0:
+        detail = extraction_error(f"{err}\n{out}", rc, "Vulkan initialization failed.")
+        return False, f"unavailable ({detail})"
+    devices: list[str] = []
+    driver = ""
+    for raw in out.splitlines():
+        line = raw.strip()
+        if "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key == "deviceName" and value:
+            devices.append(value)
+        elif key == "driverName" and value and not driver:
+            driver = value
+    if not devices:
+        return False, "unavailable (no Vulkan device reported)"
+    summary = ", ".join(devices[:2])
+    if driver:
+        summary += f" [{driver}]"
+    return True, summary
+
+
+def proton_versions(home: Path | None = None) -> list[str]:
+    home = home or Path(os.environ.get("HOME", str(Path.home())))
+    found: list[str] = []
+    seen: set[str] = set()
+    bases = [home / rel for rel in PROTON_DIRS] + [Path(p) for p in SYSTEM_PROTON_DIRS]
+    for base in bases:
+        try:
+            entries = sorted(base.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            name = entry.name
+            if not entry.is_dir() or "proton" not in name.lower():
+                continue
+            if name not in seen:
+                seen.add(name)
+                found.append(name)
+    return found
+
+
+def collect_status() -> dict:
+    packages = installed_packages()
+    have_steam = bool(shutil.which("steam")) or "steam" in packages
+    gamemode_bin = shutil.which("gamemoderun")
+    mangohud_bin = shutil.which("mangohud")
+    vulkan_ok, vulkan_text = vulkan_status()
+    conf = pacman_conf_path()
+    protons = proton_versions()
+    have_game_mode = bool(gamemode_bin) or "gamemode" in packages
+    have_mangohud = bool(mangohud_bin) or "mangohud" in packages
+    status = {
+        "driver": gpu_driver(),
+        "vulkan_ok": vulkan_ok,
+        "vulkan": vulkan_text,
+        "steam": have_steam,
+        "steam_package": "steam" in packages,
+        "proton": protons,
+        "gamemode": have_game_mode,
+        "mangohud": have_mangohud,
+        "multilib": multilib_enabled(conf),
+        "pacman_conf": str(conf),
+        "missing_packages": [pkg for pkg in GAMING_PACKAGES if pkg not in packages],
+        "setup_available": multilib_enabled(conf),
+    }
+    return status
+
+
+def print_status(as_json: bool) -> int:
+    status = collect_status()
+    if as_json:
+        print(json.dumps(status, indent=2))
+        return 0
+    yes_no = lambda flag: "yes" if flag else "no"  # noqa: E731
+    print("AngelOS! Gaming status")
+    print(f"  GPU driver:  {status['driver']}")
+    print(f"  Vulkan:      {'ok' if status['vulkan_ok'] else 'not ready'} - {status['vulkan']}")
+    if status["steam"]:
+        print("  Steam:       installed")
+    else:
+        print("  Steam:       not installed (run: angel game setup)")
+    if status["proton"]:
+        print(f"  Proton:      {', '.join(status['proton'])}")
+    else:
+        print("  Proton:      none found (Steam installs Proton under ~/.steam)")
+    print(f"  gamemode:    {yes_no(status['gamemode'])}")
+    print(f"  mangohud:    {yes_no(status['mangohud'])}")
+    if status["multilib"]:
+        print(f"  Multilib:    enabled ({status['pacman_conf']})")
+    else:
+        print(f"  Multilib:    disabled in {status['pacman_conf']} (Steam needs [multilib])")
+    missing = status["missing_packages"]
+    if missing:
+        print(f"  Packages:    {len(missing)} of {len(GAMING_PACKAGES)} gaming packages missing")
+    else:
+        print("  Packages:    all gaming packages installed")
+    return 0
+
+
+def install_command(packages: tuple[str, ...] | list[str]) -> tuple[list[str] | None, str]:
+    """Build the pacman install command; never embeds a password."""
+    base = ["pacman", "-S", "--needed", "--noconfirm", *packages]
+    if os.geteuid() == 0:
+        return base, ""
+    pkexec = shutil.which("pkexec")
+    if pkexec:
+        return [pkexec, *base], ""
+    sudo = shutil.which("sudo")
+    if sudo:
+        return [sudo, *base], ""
+    return None, "Root rights are required to install packages (sudo or pkexec is missing)."
+
+
+def cmd_setup(args: list[str]) -> int:
+    assume_yes = False
+    for arg in args:
+        if arg in ("--yes", "-y"):
+            assume_yes = True
+        elif arg in ("-h", "--help"):
+            print("Usage: angel game setup [--yes]")
+            print("Installs Steam, Wine, Vulkan, mangohud and gamemode with pacman.")
+            return 0
+        else:
+            print(f"Unknown setup option: {arg}", file=sys.stderr)
+            return 2
+
+    conf = pacman_conf_path()
+    if not multilib_enabled(conf):
+        print(f"Error: multilib is not enabled in {conf}.", file=sys.stderr)
+        print("Enable the [multilib] repository (Include = /etc/pacman.d/mirrorlist) and retry.",
+              file=sys.stderr)
+        return 3
+
+    packages = list(GAMING_PACKAGES)
+    print(f"This installs {len(packages)} gaming packages with pacman:")
+    print("  " + " ".join(packages))
+    print("  Needs internet access and the [multilib] repository.")
+    if not assume_yes:
+        print("Packages are installed with pacman; Steam asks for your account on first start.")
+        try:
+            answer = input("Install gaming packages now? [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Cancelled. No packages were installed.")
+            return 0
+
+    command, error = install_command(packages)
+    if command is None:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    print("Installing gaming packages ...")
+    try:
+        proc = subprocess.run(command)
+    except FileNotFoundError:
+        print(f"Error: {command[0]} is not installed.", file=sys.stderr)
+        return 127
+    except OSError as exc:
+        print(f"Error: could not start the package manager: {exc}", file=sys.stderr)
+        return 1
+    if proc.returncode != 0:
+        print(f"Error: package installation failed (exit code {proc.returncode}).", file=sys.stderr)
+        return proc.returncode or 1
+    print("Gaming setup complete. Start Steam once and sign in to your Steam account.")
+    print("Then launch a game with: angel game launch <appid>")
+    return 0
+
+
+def protondb_hint(appid: str) -> list[str]:
+    return [
+        f"The game did not start. Check reports for App {appid} on ProtonDB: "
+        f"https://www.protondb.com/app/{appid}",
+        "In Steam open the game properties, tab Compatibility, and try another "
+        "Proton version or GE-Proton.",
+        "Check drivers and packages with: angel game status",
+    ]
+
+
+def build_launch_command(appid: str, use_gamemode: bool = True,
+                         use_mangohud: bool = True) -> list[str]:
+    """Compose the launch command: gamemoderun mangohud steam -applaunch ID."""
+    command = ["steam", "-applaunch", appid]
+    if use_mangohud and shutil.which("mangohud"):
+        command.insert(0, "mangohud")
+    if use_gamemode and shutil.which("gamemoderun"):
+        command.insert(0, "gamemoderun")
+    return command
+
+
+def cmd_launch(args: list[str]) -> int:
+    appid = ""
+    use_gamemode = True
+    use_mangohud = True
+    for arg in args:
+        if arg == "--no-gamemode":
+            use_gamemode = False
+        elif arg == "--no-mangohud":
+            use_mangohud = False
+        elif arg in ("-h", "--help"):
+            print("Usage: angel game launch <appid> [--no-gamemode] [--no-mangohud]")
+            print("Starts a Steam game with gamemode and mangohud when available.")
+            return 0
+        elif arg.startswith("-"):
+            print(f"Unknown launch option: {arg}", file=sys.stderr)
+            return 2
+        elif not appid:
+            appid = arg
+        else:
+            print(f"Unexpected argument: {arg}", file=sys.stderr)
+            return 2
+    if not appid:
+        print("Usage: angel game launch <appid> [--no-gamemode] [--no-mangohud]",
+              file=sys.stderr)
+        return 2
+    if not appid.isdigit():
+        print(f"Error: App ID must be a number (got '{appid}').", file=sys.stderr)
+        return 2
+
+    steam = shutil.which("steam")
+    if not steam:
+        print("Error: Steam is not installed. Run: angel game setup", file=sys.stderr)
+        for line in protondb_hint(appid):
+            print(line, file=sys.stderr)
+        return 127
+    command = build_launch_command(appid, use_gamemode, use_mangohud)
+    if use_mangohud and "mangohud" not in command:
+        print("Note: mangohud is not installed; starting without the overlay.")
+    if use_gamemode and "gamemoderun" not in command:
+        print("Note: gamemode is not installed; starting without gamemode.")
+    print("Launching App " + appid + ": " + " ".join(command))
+    try:
+        proc = subprocess.run(command)
+    except OSError as exc:
+        print(f"Error: could not start Steam: {exc}", file=sys.stderr)
+        for line in protondb_hint(appid):
+            print(line, file=sys.stderr)
+        return 1
+    if proc.returncode != 0:
+        print(f"Error: the launch command failed (exit code {proc.returncode}).",
+              file=sys.stderr)
+        for line in protondb_hint(appid):
+            print(line, file=sys.stderr)
+        return proc.returncode or 1
+    return 0
+
+
+USAGE = """Usage: angel game <action>
+
+  status [--json]     Show GPU driver, Vulkan, Steam, Proton, gamemode, multilib
+  setup [--yes]       Install Steam, Wine and gaming packages (asks first)
+  launch <appid>      Start a Steam game with gamemode and mangohud
+                      Options: --no-gamemode, --no-mangohud
+  help                Show this help
+
+angel game never handles Steam credentials and never logs in automatically.
+"""
+
+
+def cmd_help() -> int:
+    print(USAGE, end="")
+    return 0
+
+
+def cmd_status(args: list[str]) -> int:
+    as_json = False
+    for arg in args:
+        if arg == "--json":
+            as_json = True
+        elif arg in ("-h", "--help"):
+            return cmd_help()
+        else:
+            print(f"Unknown status option: {arg}", file=sys.stderr)
+            return 2
+    return print_status(as_json)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    action = args[0] if args else "status"
+    rest = args[1:]
+    if action == "status":
+        return cmd_status(rest)
+    if action == "setup":
+        return cmd_setup(rest)
+    if action == "launch":
+        return cmd_launch(rest)
+    if action in ("help", "--help", "-h"):
+        return cmd_help()
+    print(f"Unknown game action: {action}", file=sys.stderr)
+    print(USAGE, end="", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

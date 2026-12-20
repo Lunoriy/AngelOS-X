@@ -526,6 +526,9 @@ AngelOS! – System CLI
   angel net                 WLAN/LAN manager
   angel audio               Audio input/output and streams
   angel settings            Settings
+  angel game status         Gaming: drivers, Vulkan, Proton, gamemode, multilib
+  angel game setup          Install Steam, Wine and gaming packages (asks first)
+  angel game launch <appid> Start a Steam game with gamemode and mangohud
   angel launcher            App launcher and overview (SUPER+Space)
   angel keybinds            Key binding overview (SUPER+/)
   angel screenshot [mode]   Screenshot (region/screen/window) via grim/slurp
@@ -589,6 +592,7 @@ case ${1:-help} in
   net | network | wlan) shift; exec angel-net "$@" ;;
   audio | sound | mixer) shift; exec angel-audio "$@" ;;
   settings) shift; exec angel-settings "$@" ;;
+  game | gaming) shift; exec angel-game "$@" ;;
   screenshot | shot) shift; exec angel-shot "$@" ;;
   record | rec) shift; exec angel-record "$@" ;;
   clip | clipboard) shift; exec angel-clip "$@" ;;

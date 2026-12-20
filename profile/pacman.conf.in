@@ -24,3 +24,7 @@ Include = /etc/pacman.d/mirrorlist
 
 [extra]
 Include = /etc/pacman.d/mirrorlist
+
+# 32-bit repositories for Steam and Wine (live system).
+[multilib]
+Include = /etc/pacman.d/mirrorlist
