@@ -331,24 +331,280 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(model.command_volume(150), ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "100%"])
         self.assertEqual(model.command_mute_toggle(), ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
         self.assertEqual(model.command_brightness(0), ["brightnessctl", "set", "1%"])
-        self.assertEqual(model.command_power("lock"), ["hyprlock"])
+        self.assertEqual(model.command_power("lock"), ["loginctl", "lock-session"])
         self.assertEqual(model.command_power("logout"), ["hyprctl", "dispatch", "exit"])
+        self.assertEqual(model.command_power("suspend"), ["systemctl", "suspend"])
         self.assertEqual(model.command_power("reboot"), ["systemctl", "reboot"])
         self.assertEqual(model.command_power("shutdown"), ["systemctl", "poweroff"])
         self.assertEqual(model.command_power("unknown"), [])
+        self.assertEqual(model.command_power_profile("performance"),
+                         ["powerprofilesctl", "set", "performance"])
+        self.assertEqual(model.command_power_profile("turbo"), [])
         self.assertEqual(model.command_open_tui("settings")[:6],
                          ["kitty", "--class", "angel-portal", "--title", "AngelOS! Settings", "-e"])
         self.assertEqual(model.command_open_tui("net")[-2:], ["angel", "net"])
         self.assertEqual(model.command_workspace(3), ["hyprctl", "dispatch", "workspace", "3"])
 
     def test_action_lists_are_english(self):
-        self.assertEqual([a[0] for a in model.POWER_ACTIONS], ["lock", "logout", "reboot", "shutdown"])
+        self.assertEqual([a[0] for a in model.POWER_ACTIONS],
+                         ["lock", "logout", "suspend", "reboot", "shutdown"])
         labels = [a[1] for a in model.POWER_ACTIONS] + [a[1] for a in model.TUI_ACTIONS]
         self.assertIn("Lock", labels)
         self.assertIn("Log out", labels)
+        self.assertIn("Suspend", labels)
         self.assertIn("Restart", labels)
         self.assertIn("Power off", labels)
         self.assertIn("Settings", labels)
+
+
+class PowerControlModelTests(unittest.TestCase):
+    def test_battery_time_discharging_and_charging(self):
+        self.assertEqual(model.battery_time_minutes("Discharging", "25000000", "50000000", "10000000"), 150)
+        self.assertEqual(model.battery_time_minutes("Charging", "25000000", "50000000", "10000000"), 150)
+        self.assertEqual(model.battery_time_minutes("Full", "50000000", "50000000"), 0)
+        # charge_now/current_now fallback when energy files are missing
+        self.assertEqual(model.battery_time_minutes("Discharging", "", "", "", "2000000", "4000000", "1000000"), 120)
+        self.assertIsNone(model.battery_time_minutes("Discharging", "", "", ""))
+        self.assertIsNone(model.battery_time_minutes("Unknown", "25000000", "50000000", "10000000"))
+        self.assertEqual(model.format_battery_time(150), "2h 30m")
+        self.assertEqual(model.format_battery_time(45), "45m")
+        self.assertEqual(model.format_battery_time(None), "")
+
+    def test_battery_summary_and_tooltip(self):
+        discharging = BatteryState(78, False, 130)
+        self.assertEqual(model.battery_summary(discharging), "78%, discharging, 2h 10m left")
+        charging = BatteryState(40, True, 90)
+        self.assertEqual(model.battery_summary(charging), "40%, charging, 1h 30m to full")
+        full = BatteryState(100, True, 0)
+        self.assertEqual(model.battery_summary(full), "100%, full")
+        self.assertEqual(model.battery_summary(BatteryState()), "")
+        state = StatusState(battery=discharging)
+        items = {i.id: i for i in model.status_items(state)}
+        self.assertIn("2h 10m left", items["battery"].tooltip)
+        self.assertIn("78%", items["battery"].text)
+
+    def test_battery_warning_once_per_threshold(self):
+        warning = model.BatteryWarning(low=20, critical=10)
+        self.assertIsNone(warning.update(BatteryState(50, False)))
+        low = warning.update(BatteryState(19, False))
+        self.assertIsNotNone(low)
+        self.assertEqual(low.key, "low")
+        self.assertIsNone(warning.update(BatteryState(18, False)))
+        self.assertIsNone(warning.update(BatteryState(11, False)))
+        critical = warning.update(BatteryState(9, False))
+        self.assertIsNotNone(critical)
+        self.assertEqual(critical.key, "critical")
+        self.assertIsNone(warning.update(BatteryState(8, False)))
+        # Charging re-arms both thresholds
+        self.assertIsNone(warning.update(BatteryState(8, True)))
+        self.assertIsNotNone(warning.update(BatteryState(15, False)))
+        self.assertIsNone(warning.update(BatteryState(15, False)))
+
+    def test_battery_warning_rearms_above_threshold_and_ignores_absent(self):
+        warning = model.BatteryWarning(low=15, critical=5)
+        self.assertIsNotNone(warning.update(BatteryState(14, False)))
+        self.assertIsNone(warning.update(BatteryState(15, False)))
+        self.assertIsNone(warning.update(BatteryState(30, False)))
+        self.assertIsNotNone(warning.update(BatteryState(12, False)))
+        # Desktop without a battery: no warning, no error
+        warning = model.BatteryWarning()
+        self.assertIsNone(warning.update(BatteryState()))
+        self.assertNotIn("battery", [item.id for item in model.status_items(StatusState())])
+
+    def test_battery_thresholds_from_settings(self):
+        self.assertEqual(model.battery_thresholds({}), (20, 10))
+        self.assertEqual(model.battery_thresholds({"BATTERY_WARN_THRESHOLD": "30",
+                                                   "BATTERY_CRITICAL_THRESHOLD": "15"}), (30, 15))
+        self.assertEqual(model.battery_thresholds({"BATTERY_WARN_THRESHOLD": "abc"}), (20, 10))
+        self.assertEqual(model.battery_thresholds({"BATTERY_WARN_THRESHOLD": "25",
+                                                   "BATTERY_CRITICAL_THRESHOLD": "40"}), (25, 25))
+
+    def test_parse_powerprofiles_list(self):
+        text = (
+            "  performance:\n      CpuDriver:  intel_pstate\n\n"
+            "* balanced:\n      CpuDriver:  intel_pstate\n\n"
+            "  power-saver:\n      CpuDriver:  intel_pstate\n")
+        choices, active = model.parse_powerprofiles_list(text)
+        self.assertEqual(choices, ("power-saver", "balanced", "performance"))
+        self.assertEqual(active, "balanced")
+        self.assertEqual(model.parse_powerprofiles_list(""), ((), ""))
+
+    def test_power_confirmation_requires_request_and_confirm(self):
+        confirm = model.PowerConfirmation()
+        # Without a request there is nothing to confirm
+        self.assertEqual(confirm.confirm(), [])
+        self.assertEqual(confirm.confirm("shutdown"), [])
+        prompt = confirm.request("shutdown")
+        self.assertIn("Power off", prompt)
+        self.assertEqual(confirm.pending, "shutdown")
+        # A different action cannot consume the pending request
+        self.assertEqual(confirm.confirm("reboot"), [])
+        self.assertEqual(confirm.pending, "shutdown")
+        self.assertEqual(confirm.confirm(), ["systemctl", "poweroff"])
+        self.assertIsNone(confirm.pending)
+        # A second confirm runs nothing
+        self.assertEqual(confirm.confirm(), [])
+        # Cancel discards the request
+        confirm.request("suspend")
+        confirm.cancel()
+        self.assertEqual(confirm.confirm(), [])
+        # Unknown actions are refused
+        self.assertEqual(confirm.request("format"), "")
+        self.assertIsNone(confirm.pending)
+
+
+class LaptopProbeTests(unittest.TestCase):
+    """Fake /sys and commands for battery, brightness, profile and actions."""
+
+    def _probe(self, files=None, outputs=None, tools=None, calls=None, spawned=None,
+               batteries=None):
+        files = files or {}
+        outputs = outputs or {}
+        tools = {"brightnessctl", "powerprofilesctl"} if tools is None else tools
+        calls = calls if calls is not None else []
+        spawned = spawned if spawned is not None else []
+        if batteries is None:
+            batteries = sorted({path.rsplit("/", 1)[0] for path in files
+                                if path.startswith("/sys/class/power_supply/BAT")})
+
+        def runner(args, timeout=3.0):
+            calls.append(list(args))
+            return outputs.get(tuple(args), (127, "", "not stubbed"))
+
+        def spawn(args):
+            spawned.append(list(args))
+            return True
+
+        probe = bar_system.SystemProbe(
+            runner=runner, reader=lambda path: files.get(path, ""),
+            have=lambda name: name in tools, spawn=spawn,
+            lister=lambda pattern: list(batteries))
+        return probe, calls, spawned
+
+    def _battery_files(self, base="/sys/class/power_supply/BAT0", **values):
+        files = {f"{base}/type": "Battery\n"}
+        for key, value in values.items():
+            files[f"{base}/{key}"] = f"{value}\n"
+        return files
+
+    def test_battery_full(self):
+        files = self._battery_files(capacity=100, status="Full", energy_now=50000000,
+                                    energy_full=50000000, power_now=0)
+        probe, _, _ = self._probe(files)
+        state = probe.probe_battery()
+        self.assertEqual(state, BatteryState(100, True, 0))
+        self.assertEqual(model.battery_summary(state), "100%, full")
+        status = StatusState(battery=state)
+        items = {i.id: i for i in model.status_items(status)}
+        self.assertEqual(items["battery"].icon, model.ICONS["bolt"])
+
+    def test_battery_empty_discharging(self):
+        files = self._battery_files(capacity=0, status="Discharging", energy_now=0,
+                                    energy_full=50000000, power_now=10000000)
+        probe, _, _ = self._probe(files)
+        state = probe.probe_battery()
+        self.assertEqual(state, BatteryState(0, False, None))
+        items = {i.id: i for i in model.status_items(StatusState(battery=state))}
+        self.assertEqual(items["battery"].level, "critical")
+        self.assertEqual(items["battery"].text, "0%")
+
+    def test_battery_discharge_and_charge_time(self):
+        files = self._battery_files(capacity=50, status="Discharging", energy_now=25000000,
+                                    energy_full=50000000, power_now=10000000)
+        probe, _, _ = self._probe(files)
+        self.assertEqual(probe.probe_battery().time_remaining_min, 150)
+        files = self._battery_files(capacity=50, status="Charging", energy_now=25000000,
+                                    energy_full=50000000, power_now=10000000)
+        probe, _, _ = self._probe(files)
+        state = probe.probe_battery()
+        self.assertTrue(state.charging)
+        self.assertEqual(state.time_remaining_min, 150)
+
+    def test_battery_missing_on_desktop(self):
+        # AC adapter only: no BAT* directory -> no battery, no errors
+        files = {"/sys/class/power_supply/AC/type": "Mains\n",
+                 "/sys/class/power_supply/AC/online": "1\n"}
+        probe, _, _ = self._probe(files, batteries=["/sys/class/power_supply/AC"])
+        state = probe.probe_battery()
+        self.assertEqual(state, BatteryState())
+        self.assertFalse(state.present)
+        ids = [item.id for item in model.status_items(StatusState(battery=state))]
+        self.assertNotIn("battery", ids)
+
+    def test_missing_powerprofilesctl_is_available_false(self):
+        probe, calls, _ = self._probe(tools=set())
+        state = probe.probe_power_profile()
+        self.assertFalse(state.available)
+        self.assertEqual(state.choices, ())
+        self.assertEqual(calls, [])
+        ok, message = probe.set_power_profile("performance")
+        self.assertFalse(ok)
+        self.assertIn("powerprofilesctl", message)
+
+    def test_power_profile_probe_and_set(self):
+        listing = ("  performance:\n\n* balanced:\n\n  power-saver:\n")
+        outputs = {
+            ("powerprofilesctl", "list"): (0, listing, ""),
+            ("powerprofilesctl", "get"): (0, "balanced\n", ""),
+            ("powerprofilesctl", "set", "power-saver"): (0, "", ""),
+        }
+        probe, calls, _ = self._probe(outputs=outputs)
+        state = probe.probe_power_profile()
+        self.assertTrue(state.available)
+        self.assertEqual(state.active, "balanced")
+        self.assertEqual(state.choices, ("power-saver", "balanced", "performance"))
+        ok, message = probe.set_power_profile("power-saver")
+        self.assertTrue(ok)
+        self.assertIn("Saver", message)
+        self.assertIn(["powerprofilesctl", "set", "power-saver"], calls)
+
+    def test_power_profile_tool_error_degrades(self):
+        outputs = {("powerprofilesctl", "list"): (1, "", "dbus error")}
+        probe, _, _ = self._probe(outputs=outputs)
+        self.assertFalse(probe.probe_power_profile().available)
+
+    def test_brightness_saved_and_restored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"XDG_CONFIG_HOME": tmp, "HOME": tmp}
+            self.assertIsNone(bar_system.load_saved_brightness(env))
+            self.assertTrue(bar_system.save_brightness(42, env))
+            self.assertEqual(bar_system.load_saved_brightness(env), 42)
+            self.assertTrue(bar_system.save_brightness(250, env))
+            self.assertEqual(bar_system.load_saved_brightness(env), 100)
+            bar_system.brightness_file(env).write_text("garbage\n", encoding="utf-8")
+            self.assertIsNone(bar_system.load_saved_brightness(env))
+        outputs = {("brightnessctl", "set", "42%"): (0, "", "")}
+        probe, calls, _ = self._probe(outputs=outputs)
+        self.assertTrue(probe.execute(model.command_brightness(42)))
+        self.assertIn(["brightnessctl", "set", "42%"], calls)
+        self.assertTrue(probe.last_error == "")
+
+    def test_confirmed_action_executes_only_after_confirm(self):
+        outputs = {("systemctl", "poweroff"): (0, "", ""),
+                   ("loginctl", "lock-session"): (0, "", "")}
+        probe, calls, spawned = self._probe(outputs=outputs)
+        confirm = model.PowerConfirmation()
+        confirm.request("shutdown")
+        self.assertEqual(calls, [])
+        self.assertEqual(spawned, [])
+        command = confirm.confirm()
+        self.assertTrue(probe.execute(command))
+        self.assertIn(["systemctl", "poweroff"], calls)
+        self.assertEqual(spawned, [])
+        confirm.request("lock")
+        self.assertTrue(probe.execute(confirm.confirm()))
+        self.assertIn(["loginctl", "lock-session"], calls)
+        # Cancelled action runs nothing
+        confirm.request("suspend")
+        confirm.cancel()
+        self.assertEqual(confirm.confirm(), [])
+        self.assertNotIn(["systemctl", "suspend"], calls)
+
+    def test_failed_action_reports_error(self):
+        outputs = {("systemctl", "suspend"): (1, "", "Access denied")}
+        probe, _, _ = self._probe(outputs=outputs)
+        self.assertFalse(probe.execute(model.command_power("suspend")))
+        self.assertEqual(probe.last_error, "Access denied")
 
 
 class StubProbeTests(unittest.TestCase):
@@ -375,7 +631,7 @@ class StubProbeTests(unittest.TestCase):
             ("brightnessctl", "-m"): (0, "intel_backlight,backlight,500,1000,50%\n", ""),
             ("hyprctl", "-j", "workspaces"): (0, json.dumps([{"id": 1}, {"id": 2}]), ""),
             ("hyprctl", "-j", "activeworkspace"): (0, json.dumps({"id": 2}), ""),
-            ("hyprlock",): (0, "", ""),
+            ("loginctl", "lock-session"): (0, "", ""),
         }
 
     def _probe(self):
