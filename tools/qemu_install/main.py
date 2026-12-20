@@ -84,8 +84,9 @@ def _dry_run(out: Path, args: argparse.Namespace, iso: Path | None,
     result.findings["Planned installed-system checks"] = [
         "kernel boot and systemd target reached (login prompt on ttyS0)",
         "serial login with the generated user password",
-        "hostname, user in wheel, linux-angel package, root=UUID cmdline",
+        "hostname, user in wheel, linux-angel package, root=UUID or cryptdevice cmdline",
         "root and ESP mounts, fstab UUIDs, boot entries and fallback entry",
+        "LUKS2 cryptroot, crypttab and encrypt hook when --encrypt is set",
         "systemd state, failed units, enabled AngelOS services and update timer",
         "getty on tty1/ttyS0, autologin removed",
         "AngelOS files, keyring, wrapper, yazi config, permissions (755/644/440)",
@@ -140,6 +141,9 @@ def main() -> int:
                         default=DEFAULT_SETTINGS["filesystem"])
     parser.add_argument("--bootloader", choices=["systemd-boot"],
                         default=DEFAULT_SETTINGS["bootloader"])
+    parser.add_argument("--encrypt", action="store_true",
+                        help="encrypt the root partition with LUKS2; the passphrase "
+                             "goes through a 0600 file in the live guest")
     parser.add_argument("--dry-run", action="store_true",
                         help="do not start QEMU; print the plan and write a SKIP summary")
     args = parser.parse_args()
@@ -156,6 +160,7 @@ def main() -> int:
         "keymap": args.keymap,
         "filesystem": args.filesystem,
         "bootloader": args.bootloader,
+        "encrypt": "yes" if args.encrypt else "no",
     }
     iso = Path(args.iso).resolve() if args.iso else None
 
@@ -169,7 +174,7 @@ def main() -> int:
         f"hostname={settings['hostname']}, user={settings['user']}, "
         f"locale={settings['locale']}, keymap={settings['keymap']}, "
         f"timezone={settings['timezone']}, fs={settings['filesystem']}, "
-        f"bootloader={settings['bootloader']}"
+        f"bootloader={settings['bootloader']}, encrypt={settings['encrypt']}"
     )
     result.meta["Timeouts"] = (
         f"boot={args.boot_timeout}s, install={args.install_timeout}s, "
@@ -195,6 +200,7 @@ def main() -> int:
     target_raw = work / "target.raw"
     user_pass = generate_password(settings["user"])
     root_pass = generate_password("root")
+    luks_pass = generate_password("luks") if settings["encrypt"] == "yes" else ""
 
     try:
         for path in (target_qcow2, target_raw):
@@ -204,7 +210,7 @@ def main() -> int:
         result.add("PASS", "target/qcow2", f"created {args.disk_size} qcow2 disk")
 
         esp = _boot_live(iso, out, work, target_qcow2, settings,
-                         user_pass, root_pass, result, args)
+                         user_pass, root_pass, luks_pass, result, args)
 
         check = subprocess.run(["qemu-img", "check", str(target_qcow2)],
                                capture_output=True, text=True, timeout=120)
@@ -231,7 +237,7 @@ def main() -> int:
         result.findings["Target ESP entry after test patch"] = entry["patched"].splitlines()
 
         _boot_target(iso, esp, out, work, target_raw, settings,
-                     user_pass, result, args)
+                     user_pass, luks_pass, result, args)
 
         verdict = result.verdict()
         title = ("unattended install succeeded and the installed system booted to login"
