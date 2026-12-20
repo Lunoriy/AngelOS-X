@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Apply the AngelOS! monitor layout (extended or mirror) to extra outputs.
+
+Reads MONITOR_LAYOUT from settings.conf (extended default, mirror optional),
+asks `hyprctl -j monitors` for the connected outputs and configures each
+secondary output with `hyprctl eval 'hl.monitor({...})'`. With zero or one
+monitor it exits cleanly and changes nothing.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+CANDIDATES = (
+    Path(os.environ.get("ANGELOS_SHARE_DIR", "")) / "monitors" / "monitor.py" if os.environ.get("ANGELOS_SHARE_DIR") else None,
+    Path(__file__).resolve().parents[2] / "share" / "angelos" / "monitors" / "monitor.py",
+    Path("/usr/share/angelos/monitors/monitor.py"),
+)
+
+SETTING_FILES = (
+    "~/.config/angelos/settings.conf",
+    "/etc/angelos/settings.conf",
+    "/etc/angelos/terminal.conf",
+    "/etc/angelos/boot.conf",
+)
+
+
+def _load_monitor():
+    for candidate in CANDIDATES:
+        if candidate is not None and candidate.is_file():
+            spec = importlib.util.spec_from_file_location("angelos_monitor", candidate)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+            return module
+    return None
+
+
+def _read_kv(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return values
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip().upper()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def _setting(name: str, default: str) -> str:
+    env = os.environ.get("ANGELOS_" + name, "").strip()
+    if env:
+        return env
+    value = default
+    for pattern in SETTING_FILES:
+        values = _read_kv(Path(os.path.expanduser(pattern)))
+        if name in values and values[name]:
+            value = values[name]
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    module = _load_monitor()
+    if module is None:
+        print("angel-monitors: shared monitor helper not found", file=sys.stderr)
+        return 1
+    layout = _setting("MONITOR_LAYOUT", "extended").strip().lower()
+    for arg in argv:
+        value = arg.strip().lower()
+        if value in ("extended", "mirror"):
+            layout = value
+    if layout not in ("extended", "mirror"):
+        layout = "extended"
+    monitors = module.query_hyprctl_monitors()
+    if not monitors:
+        print("angel-monitors: no monitors reported by hyprctl; layout unchanged")
+        return 0
+    commands = module.monitor_apply_commands(monitors, layout)
+    if not commands:
+        print("angel-monitors: single monitor; nothing to do")
+        return 0
+    applied = 0
+    for command in commands:
+        rc, _out, err = module.run_command(command, 5.0)
+        if rc == 0:
+            applied += 1
+        else:
+            print(f"angel-monitors: {layout} failed: {err.strip()}", file=sys.stderr)
+    return 0 if applied else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
