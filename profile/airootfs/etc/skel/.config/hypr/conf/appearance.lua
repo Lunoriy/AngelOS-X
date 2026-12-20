@@ -1,12 +1,15 @@
 -- AngelOS! - appearance
+-- Glass, radius, blur, spacing and motion come from conf/glass.lua,
+-- which angel_glass.py generates. Do not add loose numbers here.
 
 local theme = require("conf/theme")
+local glass = require("conf/glass")
 
 hl.config({
   general = {
-    gaps_in     = 10,
-    gaps_out    = 18,
-    border_size = 2,
+    gaps_in     = glass.gap_in,
+    gaps_out    = glass.gap_out,
+    border_size = glass.border_size,
 
     col = {
       active_border = {
@@ -22,23 +25,23 @@ hl.config({
   },
 
   decoration = {
-    rounding       = 8,
-    rounding_power = 2,
+    rounding       = glass.window_radius,
+    rounding_power = glass.shadow_power,
     active_opacity   = 1.0,
     inactive_opacity = 1.0,
 
     shadow = {
       enabled      = true,
-      range        = 14,
-      render_power = 3,
-      color        = 0x88000000,
+      range        = glass.shadow_range,
+      render_power = glass.shadow_power,
+      color        = glass.shadow_color,
     },
 
     blur = {
       enabled  = true,
-      size     = 8,
-      passes   = 3,
-      vibrancy = 0.20,
+      size     = glass.blur_size,
+      passes   = glass.blur_passes,
+      vibrancy = glass.blur_vibrancy,
     },
   },
 
@@ -61,12 +64,12 @@ hl.config({
 hl.curve("angelEase", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
 hl.curve("angelQuick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
 
-hl.animation({ leaf = "global", enabled = true, speed = 8, bezier = "angelEase" })
-hl.animation({ leaf = "windows", enabled = true, speed = 4.6, bezier = "angelEase", style = "popin 92%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.6, bezier = "angelQuick", style = "popin 92%" })
-hl.animation({ leaf = "fade", enabled = true, speed = 2.8, bezier = "angelQuick" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 2.4, bezier = "angelEase", style = "fade" })
-hl.animation({ leaf = "border", enabled = true, speed = 5, bezier = "angelEase" })
+hl.animation({ leaf = "global", enabled = true, speed = glass.anim_global, bezier = "angelEase" })
+hl.animation({ leaf = "windows", enabled = true, speed = glass.anim_windows, bezier = "angelEase", style = "popin " .. glass.popin .. "%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = glass.anim_windows_out, bezier = "angelQuick", style = "popin " .. glass.popin .. "%" })
+hl.animation({ leaf = "fade", enabled = true, speed = glass.anim_fade, bezier = "angelQuick" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = glass.anim_workspaces, bezier = "angelEase", style = "fade" })
+hl.animation({ leaf = "border", enabled = true, speed = glass.anim_border, bezier = "angelEase" })
 
 hl.config({
   group = {
@@ -77,8 +80,8 @@ hl.config({
 
     groupbar = {
       enabled               = true,
-      height                = 22,
-      font_size             = 10,
+      height                = glass.bar_height - glass.space_sm,
+      font_size             = glass.font_caption,
       gradients             = true,
       render_titles         = true,
       scrolling             = true,

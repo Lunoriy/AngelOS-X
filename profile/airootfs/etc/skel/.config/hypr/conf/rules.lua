@@ -1,4 +1,7 @@
 -- AngelOS! - window rules
+-- Radius, opacity and kitty geometry come from conf/glass.lua (angel_glass.py).
+
+local glass = require("conf/glass")
 
 -- Ignore maximize requests from applications
 hl.window_rule({
@@ -33,15 +36,18 @@ hl.window_rule({
   no_focus   = true,
 })
 
--- Terminal windows: no forced floating, no maximizing, glass corners.
+-- Terminal windows: kitty starts as a free floating glass window, centered
+-- at 80% x 70% of the screen. SUPER + V toggles it back to tiling.
 -- Transparency comes from kitty itself (background_opacity), so text stays
 -- sharp; Hyprland blurs the wallpaper behind it.
 hl.window_rule({
   name  = "angelos-terminals",
   match = { class = "^(kitty|Kitten)$" },
 
-  float    = false,
-  rounding = 12,
+  float    = true,
+  size     = { glass.kitty_width, glass.kitty_height },
+  center   = true,
+  rounding = glass.window_radius,
 })
 
 -- AngelOS! Files (angel-files): tiled glass window like the other kitty
@@ -53,7 +59,7 @@ hl.window_rule({
 
   float    = false,
   blur     = true,
-  rounding = 12,
+  rounding = glass.window_radius,
 })
 
 -- Desktop apps in the preset: transparent, opaque in fullscreen.
@@ -78,7 +84,7 @@ hl.window_rule({
   },
 
   blur     = true,
-  rounding = 12,
+  rounding = glass.window_radius,
   opacity  = "1.0 override 1.0 override 1.0 override",
 })
 
@@ -105,8 +111,8 @@ hl.window_rule({
   match = { class = "^(vlc|VLC|vlc-media-player)$" },
 
   blur     = true,
-  rounding = 12,
-  opacity  = "0.88 override 0.84 override 1.0 override",
+  rounding = glass.window_radius,
+  opacity  = glass.opacity_shell,
 })
 
 -- AngelOS VLC controller window: floating, centered, translucent glass
@@ -119,8 +125,8 @@ hl.window_rule({
   size     = "70% 70%",
   center   = true,
   blur     = true,
-  rounding = 12,
-  opacity  = "0.96 override 0.94 override 1.0 override",
+  rounding = glass.window_radius,
+  opacity  = glass.opacity_shell,
 })
 
 -- AngelVD glass player: floating window, translucent surfaces (blur from the
@@ -135,16 +141,27 @@ hl.window_rule({
   center = true,
 })
 
--- AngelOS! Bar: liquid glass for the top bar (angelos-bar) and the two
--- click-catching overlays (control center, calendar). Background alpha comes
--- from GTK CSS; ignore_alpha keeps fully transparent pixels sharp.
+-- Fullscreen video stays opaque and square (AngelVD, AngelOS VLC, VLC).
+hl.window_rule({
+  name  = "angelos-video-fullscreen",
+  match = { class = "^(vlc|VLC|vlc-media-player|angelvd|AngelVD)$", fullscreen = true },
+
+  blur     = false,
+  rounding = 0,
+  opacity  = "1.0 override 1.0 override 1.0 override",
+})
+
+-- AngelOS! Bar: liquid glass for the top bar (angelos-bar), the two
+-- click-catching overlays (control center, calendar) and the OSD pill.
+-- Background alpha comes from GTK CSS; ignore_alpha keeps fully transparent
+-- pixels sharp.
 hl.layer_rule({
   name  = "angelos-bar-glass",
-  match = { namespace = "^(angelos-bar|angelos-control|angelos-calendar)$" },
+  match = { namespace = "^(angelos-bar|angelos-control|angelos-calendar|angelos-osd)$" },
 
   blur         = true,
   blur_popups  = true,
-  ignore_alpha = 0.08,
+  ignore_alpha = glass.layer_ignore_alpha,
   no_anim      = true,
 })
 
@@ -154,6 +171,6 @@ hl.layer_rule({
   match = { namespace = "^angelos-launcher$" },
 
   blur         = true,
-  ignore_alpha = 0.08,
+  ignore_alpha = glass.layer_ignore_alpha,
   no_anim      = true,
 })

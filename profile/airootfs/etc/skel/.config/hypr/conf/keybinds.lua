@@ -52,7 +52,7 @@ hl.bind(mod .. " + ALT + F", hl.dsp.exec_cmd(optional_app("firefox")))
 hl.bind(mod .. " + ALT + D", hl.dsp.exec_cmd(optional_app("discord")))
 hl.bind(mod .. " + ALT + T", hl.dsp.exec_cmd(optional_app("telegram-desktop")))
 
--- Windows
+-- Windows (Super + V toggles the floating glass terminal back to tiling)
 hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ action = "toggle" }))
 hl.bind(mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mod .. " + P", hl.dsp.window.pseudo())
@@ -104,8 +104,10 @@ hl.bind(mod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
--- Volume and brightness
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true, repeating = true })
+-- Volume and brightness: the OSD pill (angel-bar --osd) changes the level and shows for 1.2 s
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("angel-bar --osd volume up"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("angel-bar --osd volume down"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("angel-bar --osd volume mute"), { locked = true, repeating = true })
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("angel-bar --osd brightness up"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("angel-bar --osd brightness down"), { locked = true, repeating = true })
