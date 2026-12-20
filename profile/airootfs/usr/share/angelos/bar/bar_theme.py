@@ -18,6 +18,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import monitors as monitor_util
+
 # Fallbacks mirror angel_colors.py so this module also works standalone.
 FALLBACK_DAWN = {
     "bg": "#10131A",
@@ -156,6 +158,19 @@ def load_theme_palette(name: str, themes_dir: Path | str) -> dict[str, str]:
     return {key: value for key, value in mapping.items() if value}
 
 
+def bar_monitor_setting(env: dict[str, str] | None = None,
+                        settings: dict[str, str] | None = None) -> str:
+    """BAR_MONITOR: primary (default), all, focused or an output name."""
+    env = os.environ if env is None else env
+    forced = env.get("ANGELOS_BAR_MONITOR", "").strip()
+    if forced:
+        return forced
+    if settings is None:
+        settings = load_settings(env)
+    value = (settings.get("BAR_MONITOR") or "").strip()
+    return value or monitor_util.load().BAR_MONITOR_DEFAULT
+
+
 def bar_enabled(env: dict[str, str] | None = None,
                 settings: dict[str, str] | None = None) -> bool:
     if (env or os.environ).get("ANGELOS_BAR", "").strip().lower() in {"0", "off", "false", "no"}:
@@ -234,9 +249,14 @@ def resolve_theme(mode: str | None = None, theme_name: str | None = None,
     )
 
 
-def gtk_css(palette: Palette) -> str:
-    """Build the GTK3 stylesheet for bar, control center and calendar."""
+def gtk_css(palette: Palette, scale: float = 1.0) -> str:
+    """Build the GTK3 stylesheet for bar, control center and calendar.
+
+    Sizes come from bar_metrics(scale) so height, fonts and gaps follow the
+    real output scale instead of fixed pixel values.
+    """
     p = palette
+    m = monitor_util.load().bar_metrics(scale)
     glass = p.rgba(p.bg, 0.60)
     panel = p.rgba(p.bg, 0.80)
     border = p.rgba(p.fg, 0.16)
@@ -257,7 +277,7 @@ def gtk_css(palette: Palette) -> str:
     return f"""
 * {{
   font-family: {FONT_STACK};
-  font-size: 13px;
+  font-size: {m.font_size}px;
   text-shadow: none;
 }}
 window, window.background, .overlay-root {{
@@ -267,7 +287,7 @@ window, window.background, .overlay-root {{
 .bar-box {{
   background-color: {glass};
   border: 1px solid {border};
-  border-radius: 15px;
+  border-radius: {m.px(15)}px;
   box-shadow: 0 4px 18px {shadow};
 }}
 .bar-btn, .ws-btn {{
@@ -277,9 +297,9 @@ window, window.background, .overlay-root {{
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 2px 8px;
-  margin: 2px 1px;
-  border-radius: 10px;
+  padding: {m.px(2)}px {m.px(8)}px;
+  margin: {m.px(2)}px {m.px(1)}px;
+  border-radius: {m.px(10)}px;
   min-height: 0;
   min-width: 0;
 }}
@@ -288,7 +308,7 @@ window, window.background, .overlay-root {{
   border-color: {border};
 }}
 .ws-btn {{
-  padding: 2px 7px;
+  padding: {m.px(2)}px {m.px(7)}px;
   color: {fg_soft};
 }}
 .ws-btn.active {{
@@ -301,7 +321,7 @@ window, window.background, .overlay-root {{
   color: {fg};
 }}
 .clock-btn {{
-  padding: 2px 14px;
+  padding: {m.px(2)}px {m.px(14)}px;
 }}
 .clock-time {{
   font-weight: bold;
@@ -309,10 +329,10 @@ window, window.background, .overlay-root {{
 }}
 .clock-date {{
   color: {dim};
-  font-size: 11px;
+  font-size: {m.small_font}px;
 }}
 .status-btn {{
-  padding: 2px 8px;
+  padding: {m.px(2)}px {m.px(8)}px;
   color: {fg};
 }}
 .status-btn.off {{
@@ -327,18 +347,18 @@ window, window.background, .overlay-root {{
 .panel {{
   background-color: {panel};
   border: 1px solid {border_strong};
-  border-radius: 18px;
+  border-radius: {m.px(18)}px;
   box-shadow: 0 10px 32px {shadow};
-  padding: 14px;
+  padding: {m.px(14)}px;
   color: {fg};
 }}
 .panel-title {{
-  font-size: 14px;
+  font-size: {m.title_font}px;
   font-weight: bold;
   color: {fg};
 }}
 .section-title {{
-  font-size: 11px;
+  font-size: {m.small_font}px;
   font-weight: bold;
   color: {dim};
 }}
@@ -352,11 +372,11 @@ window, window.background, .overlay-root {{
   background-image: none;
   background-color: {tile};
   border: 1px solid {border};
-  border-radius: 12px;
+  border-radius: {m.px(12)}px;
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 8px 10px;
+  padding: {m.px(8)}px {m.px(10)}px;
   min-height: 0;
 }}
 .tile:hover {{
@@ -371,18 +391,18 @@ window, window.background, .overlay-root {{
   background-color: {danger};
 }}
 .tile.net-row {{
-  padding: 5px 8px;
-  font-size: 12px;
+  padding: {m.px(5)}px {m.px(8)}px;
+  font-size: {m.row_font}px;
 }}
 entry {{
   background-image: none;
   background-color: {tile};
   border: 1px solid {border};
-  border-radius: 10px;
+  border-radius: {m.px(10)}px;
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 5px 8px;
+  padding: {m.px(5)}px {m.px(8)}px;
   min-height: 0;
 }}
 entry:focus {{
@@ -393,9 +413,9 @@ entry:focus {{
   background-color: {p.rgba(p.fg, 0.10)};
   border: 1px solid {border};
   border-radius: 999px;
-  padding: 1px 8px;
+  padding: {m.px(1)}px {m.px(8)}px;
   color: {dim};
-  font-size: 11px;
+  font-size: {m.small_font}px;
 }}
 .osd-pill {{
   background-color: {panel};
@@ -417,8 +437,8 @@ entry:focus {{
 .notif {{
   background-color: {tile};
   border: 1px solid {border};
-  border-radius: 10px;
-  padding: 8px 10px;
+  border-radius: {m.px(10)}px;
+  padding: {m.px(8)}px {m.px(10)}px;
 }}
 .notif-summary {{
   font-weight: bold;
@@ -426,14 +446,14 @@ entry:focus {{
 }}
 .notif-app {{
   color: {dim};
-  font-size: 11px;
+  font-size: {m.small_font}px;
 }}
 .notif-body {{
   color: {fg_soft};
-  font-size: 12px;
+  font-size: {m.row_font}px;
 }}
 .notif-close {{
-  padding: 0 6px;
+  padding: 0 {m.px(6)}px;
   margin: 0;
   min-height: 0;
   min-width: 0;
@@ -448,27 +468,27 @@ scale {{
 scale trough {{
   background-color: {track};
   border: none;
-  border-radius: 4px;
-  min-height: 6px;
+  border-radius: {m.px(4)}px;
+  min-height: {m.px(6)}px;
 }}
 scale highlight {{
   background-color: {accent};
-  border-radius: 4px;
-  min-height: 6px;
+  border-radius: {m.px(4)}px;
+  min-height: {m.px(6)}px;
 }}
 scale slider {{
   background-image: none;
   background-color: {accent};
   border: 2px solid {p.rgba(p.bg, 0.85)};
-  border-radius: 8px;
-  min-width: 12px;
-  min-height: 12px;
-  margin: -5px;
+  border-radius: {m.px(8)}px;
+  min-width: {m.px(12)}px;
+  min-height: {m.px(12)}px;
+  margin: -{m.px(5)}px;
   box-shadow: none;
 }}
 .day-head {{
   color: {dim};
-  font-size: 11px;
+  font-size: {m.small_font}px;
   font-weight: bold;
 }}
 .day-cell {{
@@ -478,10 +498,10 @@ scale slider {{
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 3px;
+  padding: {m.px(3)}px;
   min-height: 0;
   min-width: 0;
-  border-radius: 10px;
+  border-radius: {m.px(10)}px;
 }}
 .day-cell.other {{
   color: {p.rgba(p.dim, 0.55)};
@@ -496,7 +516,7 @@ scale slider {{
   background-color: {hover};
 }}
 .nav-btn {{
-  padding: 2px 8px;
+  padding: {m.px(2)}px {m.px(8)}px;
 }}
 sep {{
   background-color: {border};

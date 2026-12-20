@@ -17,6 +17,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import monitors as monitor_util
+
 # Fallbacks mirror angel_colors.py so this module also works standalone.
 FALLBACK_DAWN = {
     "bg": "#10131A",
@@ -204,9 +206,13 @@ def resolve_theme(mode: str | None = None, theme_name: str | None = None,
     )
 
 
-def gtk_css(palette: Palette) -> str:
-    """Build the GTK3 stylesheet for the launcher panel."""
+def gtk_css(palette: Palette, scale: float = 1.0) -> str:
+    """Build the GTK3 stylesheet for the launcher panel.
+
+    Sizes follow the focused monitor scale (bar_metrics) instead of fixed px.
+    """
     p = palette
+    m = monitor_util.load().bar_metrics(scale)
     glass = p.rgba(p.bg, 0.62)
     panel = p.rgba(p.bg, 0.72)
     border = p.rgba(p.fg, 0.16)
@@ -224,7 +230,7 @@ def gtk_css(palette: Palette) -> str:
     return f"""
 * {{
   font-family: {FONT_STACK};
-  font-size: 13px;
+  font-size: {m.font_size}px;
   text-shadow: none;
 }}
 window, window.background, .launcher-root {{
@@ -234,13 +240,13 @@ window, window.background, .launcher-root {{
 .launcher-panel {{
   background-color: {glass};
   border: 1px solid {border_strong};
-  border-radius: 22px;
+  border-radius: {m.px(22)}px;
   box-shadow: 0 14px 40px {shadow};
-  padding: 18px;
+  padding: {m.px(18)}px;
   color: {fg};
 }}
 .launcher-title {{
-  font-size: 12px;
+  font-size: {m.row_font}px;
   font-weight: bold;
   color: {dim};
   letter-spacing: 1px;
@@ -250,14 +256,14 @@ window, window.background, .launcher-root {{
   background-image: none;
   color: {fg};
   border: 1px solid {border};
-  border-radius: 14px;
-  padding: 9px 14px;
-  min-height: 22px;
+  border-radius: {m.px(14)}px;
+  padding: {m.px(9)}px {m.px(14)}px;
+  min-height: {m.px(22)}px;
   caret-color: {accent};
 }}
 .search-entry:focus {{
   border-color: {accent_border};
-  box-shadow: 0 0 0 3px {accent_soft};
+  box-shadow: 0 0 0 {m.px(3)}px {accent_soft};
 }}
 .result-list {{
   background-color: transparent;
@@ -266,9 +272,9 @@ window, window.background, .launcher-root {{
 .result-row {{
   background-color: transparent;
   border: 1px solid transparent;
-  border-radius: 12px;
-  padding: 6px 10px;
-  margin: 1px 0;
+  border-radius: {m.px(12)}px;
+  padding: {m.px(6)}px {m.px(10)}px;
+  margin: {m.px(1)}px 0;
 }}
 .result-row:hover {{
   background-color: {tile_hover};
@@ -283,49 +289,49 @@ window, window.background, .launcher-root {{
   background-color: {tile};
 }}
 .row-glyph {{
-  font-size: 16px;
+  font-size: {m.px(16)}px;
   color: {accent};
-  min-width: 26px;
+  min-width: {m.px(26)}px;
 }}
 .row-name {{
   font-weight: bold;
   color: {fg};
 }}
 .row-sub {{
-  font-size: 11px;
+  font-size: {m.small_font}px;
   color: {dim};
 }}
 .preview {{
   background-color: {panel};
   border: 1px solid {border};
-  border-radius: 16px;
-  padding: 10px 14px;
+  border-radius: {m.px(16)}px;
+  padding: {m.px(10)}px {m.px(14)}px;
 }}
 .preview-title {{
   font-weight: bold;
   color: {fg};
 }}
 .preview-exec {{
-  font-size: 12px;
+  font-size: {m.row_font}px;
   color: {fg_soft};
 }}
 .preview-meta {{
-  font-size: 11px;
+  font-size: {m.small_font}px;
   color: {dim};
 }}
 .hint {{
-  font-size: 11px;
+  font-size: {m.small_font}px;
   color: {dim};
 }}
 .hint-danger {{
-  font-size: 11px;
+  font-size: {m.small_font}px;
   color: {p.rgba(p.err, 1.0)};
   background-color: {danger};
-  border-radius: 8px;
-  padding: 2px 8px;
+  border-radius: {m.px(8)}px;
+  padding: {m.px(2)}px {m.px(8)}px;
 }}
 .empty {{
   color: {dim};
-  padding: 18px;
+  padding: {m.px(18)}px;
 }}
 """

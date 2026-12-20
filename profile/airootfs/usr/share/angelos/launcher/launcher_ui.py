@@ -20,15 +20,16 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 
 import launcher_core as core  # noqa: E402
 import launcher_theme as theme  # noqa: E402
+import monitors as monitor_util  # noqa: E402
 
 MAX_RESULTS = 60
 PANEL_WIDTH = 720
 LIST_HEIGHT = 300
 
 
-def _install_css(palette: theme.Palette) -> None:
+def _install_css(palette: theme.Palette, scale: float = 1.0) -> None:
     provider = Gtk.CssProvider()
-    provider.load_from_data(theme.gtk_css(palette).encode("utf-8"))
+    provider.load_from_data(theme.gtk_css(palette, scale=scale).encode("utf-8"))
     screen = Gdk.Screen.get_default()
     if screen is not None:
         Gtk.StyleContext.add_provider_for_screen(
@@ -36,8 +37,10 @@ def _install_css(palette: theme.Palette) -> None:
         )
 
 
-def _make_layer_shell(window: Gtk.Window) -> None:
+def _make_layer_shell(window: Gtk.Window, monitor=None) -> None:
     GtkLayerShell.init_for_window(window)
+    if monitor is not None and hasattr(GtkLayerShell, "set_monitor"):
+        GtkLayerShell.set_monitor(window, monitor)
     GtkLayerShell.set_namespace(window, theme.NAMESPACE)
     GtkLayerShell.set_layer(window, GtkLayerShell.Layer.OVERLAY)
     GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.EXCLUSIVE)
@@ -51,6 +54,11 @@ class LauncherWindow:
         self.entries = core.all_entries()
         self.favorites = core.load_favorites()
         self.palette = theme.resolve_theme()
+        monitor_mod = monitor_util.load()
+        self.monitor = (monitor_mod.focused_monitor(monitor_mod.query_hyprctl_monitors())
+                        or monitor_mod.Monitor(name="", scale=1.0))
+        self.scale = self.monitor.scale
+        self.metrics = monitor_mod.bar_metrics(self.scale)
         self.items: list[core.Entry] = []
         self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
         self._build()
@@ -58,7 +66,9 @@ class LauncherWindow:
 
     # --- construction -----------------------------------------------------
     def _build(self) -> None:
-        _install_css(self.palette)
+        m = self.metrics
+        gdk_monitor = monitor_util.load().gdk_monitor_for_display(Gdk, self.monitor)
+        _install_css(self.palette, self.scale)
         win = self.window
         win.set_decorated(False)
         win.set_app_paintable(True)
@@ -70,7 +80,7 @@ class LauncherWindow:
             visual = screen.get_rgba_visual()
             if visual is not None:
                 win.set_visual(visual)
-        _make_layer_shell(win)
+        _make_layer_shell(win, gdk_monitor)
 
         overlay = Gtk.Overlay()
         backdrop = Gtk.EventBox()
@@ -83,9 +93,9 @@ class LauncherWindow:
         holder.set_valign(Gtk.Align.CENTER)
         overlay.add_overlay(holder)
 
-        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=m.px(10))
         panel.get_style_context().add_class("launcher-panel")
-        panel.set_size_request(PANEL_WIDTH, -1)
+        panel.set_size_request(m.px(PANEL_WIDTH), -1)
         holder.add(panel)
 
         title = Gtk.Label(label="ANGELOS! LAUNCHER")
@@ -102,8 +112,8 @@ class LauncherWindow:
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_min_content_height(LIST_HEIGHT)
-        scroller.set_max_content_height(LIST_HEIGHT)
+        scroller.set_min_content_height(m.px(LIST_HEIGHT))
+        scroller.set_max_content_height(m.px(LIST_HEIGHT))
         scroller.set_propagate_natural_height(False)
         scroller.set_shadow_type(Gtk.ShadowType.NONE)
         panel.pack_start(scroller, True, True, 0)
@@ -181,7 +191,7 @@ class LauncherWindow:
             row.get_style_context().add_class("result-row")
             if item.kind == "command":
                 row.get_style_context().add_class("command-row")
-            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.metrics.px(10))
             glyph = Gtk.Label(label=core.row_glyph(item))
             glyph.get_style_context().add_class("row-glyph")
             glyph.set_valign(Gtk.Align.CENTER)

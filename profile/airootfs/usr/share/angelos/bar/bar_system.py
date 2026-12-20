@@ -14,6 +14,7 @@ from pathlib import Path
 
 import bar_model as model
 import bar_netbt as netbt
+import monitors as monitor_util
 from bar_model import (
     BatteryState, BluetoothState, BrightnessState, NetworkState, PowerProfileState,
     StatusState, VolumeState,
@@ -83,6 +84,15 @@ class SystemProbe:
         return bool(self._spawn(args))
 
     # --- probes -----------------------------------------------------------
+
+    def monitors(self) -> list:
+        """Outputs from `hyprctl -j monitors`; empty list when unavailable."""
+        if not self._have("hyprctl"):
+            return []
+        rc, out, _ = self._run(["hyprctl", "-j", "monitors"], 3.0)
+        if rc != 0:
+            return []
+        return monitor_util.load().parse_monitors(out)
 
     def probe_network(self) -> NetworkState:
         if not self._have("nmcli"):
