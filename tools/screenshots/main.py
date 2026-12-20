@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from qemu_smoke.iso import (build_cmd_preview, build_esp, extract_airootfs,
-                            extract_iso_files, find_ovmf, kvm_usable)
+                            extract_iso_files, find_ovmf, kvm_usable,
+                            write_overlay_initrd)
 from qemu_smoke.vm import Guest, QemuVm
 
 from .capture import Capture, check_pillow
@@ -18,11 +19,6 @@ from .report import ShotReport
 from .scenes import (DESKTOP_SCENES, INSTALLER_SCENES, OPTIONAL_SCENES,
                      capture_boot_display, capture_installer_display,
                      run_desktop_scenes)
-
-# The ISO initramfs has no archiso hook, so the live root filesystem
-# (airootfs.sfs) is attached as a raw squashfs disk and mounted directly by the
-# initramfs with a volatile overlay (systemd.volatile=overlay).
-ROOTFS_CMDLINE = "root=/dev/vdb rootfstype=squashfs ro systemd.volatile=overlay"
 
 PLANNED_SCENES = (
     "boot display (splash/video frames)",
@@ -57,7 +53,7 @@ def _write_summary(out: Path, report: ShotReport, title: str, verdict: str) -> i
 
 
 def _run_installer_boot(iso: Path, work: Path, out: Path, extract_dir: Path,
-                        rootfs: Path, report: ShotReport,
+                        rootfs: Path, overlay_initrd: Path, report: ShotReport,
                         args: argparse.Namespace) -> None:
     """Second QEMU boot with angelos.boot=installer: splash and installer screen."""
     install_work = work / "installer"
@@ -66,7 +62,7 @@ def _run_installer_boot(iso: Path, work: Path, out: Path, extract_dir: Path,
     try:
         esp = install_work / "esp.img"
         info = build_esp(str(iso), extract_dir, esp, "installer",
-                         extra_options=ROOTFS_CMDLINE)
+                         extra_initrd=overlay_initrd)
         report.add("PASS", "installer/esp",
                    f"entry {info['entry']} selected (angelos.boot=installer)")
         vm = QemuVm(iso=iso, esp=esp, work=install_work, out=out,
@@ -157,9 +153,12 @@ def main() -> int:
         report.add("PASS", "iso/rootfs",
                    f"live root filesystem {rootfs.name} extracted "
                    f"({rootfs.stat().st_size} bytes)")
+        # The ISO initramfs has no archiso hook: add a small overlay initrd
+        # that mounts the live squashfs with a writable tmpfs overlay.
+        overlay_initrd = write_overlay_initrd(work / "init-overlay.cpio.gz")
         esp = work / "esp.img"
         info = build_esp(str(iso), extract_dir, esp, args.mode,
-                         extra_options=ROOTFS_CMDLINE)
+                         extra_initrd=overlay_initrd)
         report.add("PASS", "iso/esp",
                    f"entry {info['entry']} selected (angelos.boot={args.mode})")
 
@@ -200,7 +199,8 @@ def main() -> int:
         vm = None
 
         # ---------------- installer boot (splash + installer screen) ----------
-        _run_installer_boot(iso, work, out, extract_dir, rootfs, report, args)
+        _run_installer_boot(iso, work, out, extract_dir, rootfs,
+                            overlay_initrd, report, args)
 
         verdict = report.verdict()
         if verdict == "PASS":

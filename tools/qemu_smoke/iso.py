@@ -1,6 +1,7 @@
 """ISO extraction and test ESP (systemd-boot) handling for the QEMU smoke test."""
 from __future__ import annotations
 
+import gzip
 import os
 import re
 import subprocess
@@ -23,6 +24,7 @@ def rewrite_entry(
     iso_uuid: str,
     force_mode: str | None = None,
     extra_options: str = "",
+    extra_initrd: str = "",
 ) -> str:
     """Add the serial console and optionally force angelos.boot=<mode>."""
     out: list[str] = []
@@ -49,6 +51,9 @@ def rewrite_entry(
             tokens.extend(SERIAL_CONSOLE.split())
             line = "options  " + " ".join(tokens)
         out.append(line)
+    if extra_initrd and any(l.strip().startswith("initrd") for l in out):
+        idx = max(i for i, l in enumerate(out) if l.strip().startswith("initrd")) + 1
+        out.insert(idx, f"initrd   {extra_initrd}")
     return "\n".join(out) + "\n"
 
 
@@ -171,7 +176,8 @@ def extract_airootfs(iso: str, dest: Path) -> Path:
 
 
 def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str,
-              menu_timeout: int = 0, extra_options: str = "") -> dict:
+              menu_timeout: int = 0, extra_options: str = "",
+              extra_initrd: Path | None = None) -> dict:
     """Build a FAT test ESP from the ISO and return info about the entries."""
     loader_dir = extract_dir / "loader"
     entries_dir = loader_dir / "entries"
@@ -262,7 +268,9 @@ def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str,
         force = mode if name == target_name else None
         text = rewrite_entry(raw_entries[name], install_dir=install_dir,
                              iso_uuid=iso_uuid, force_mode=force,
-                             extra_options=extra_options if name == target_name else "")
+                             extra_options=extra_options if name == target_name else "",
+                             extra_initrd=("/init-overlay.cpio.gz"
+                                           if extra_initrd and name == target_name else ""))
         tmp = extract_dir / f"entry-{name}"
         tmp.write_text(text)
         mcopy(tmp, f"loader/entries/{name}")
@@ -270,8 +278,66 @@ def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str,
     # Kernel and initramfs at the paths used in the entries.
     for rel in copied:
         mcopy(extract_dir / rel, rel)
+    if extra_initrd is not None:
+        mcopy(extra_initrd, "init-overlay.cpio.gz")
 
     return {"entry": target_name, "mode": mode, "uuid": iso_uuid, "files": copied}
+
+
+# Minimal initramfs init script: mounts the live squashfs (airootfs.sfs from the
+# ISO) as a read-only lower layer and a tmpfs overlay as the writable root,
+# then switches root to the live system's systemd.
+OVERLAY_INIT = r"""#!/bin/sh
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /run /sysroot /squash /overlay/upper /overlay/work
+mount -t devpts devpts /dev/pts 2>/dev/null
+for m in virtio_pci virtio_blk squashfs overlay; do modprobe "$m" 2>/dev/null; done
+i=0
+while [ ! -b /dev/vdb ] && [ "$i" -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
+if [ ! -b /dev/vdb ]; then echo "ANGEL-INIT: /dev/vdb missing"; exec /bin/sh; fi
+if ! mount -t squashfs -o ro /dev/vdb /squash; then
+  echo "ANGEL-INIT: squashfs mount failed"; exec /bin/sh
+fi
+if ! mount -t tmpfs -o mode=0755,size=5G tmpfs /overlay; then
+  echo "ANGEL-INIT: tmpfs mount failed"; exec /bin/sh
+fi
+mkdir -p /overlay/upper /overlay/work
+if ! mount -t overlay overlay -o lowerdir=/squash,upperdir=/overlay/upper,workdir=/overlay/work /sysroot; then
+  echo "ANGEL-INIT: overlay mount failed"; exec /bin/sh
+fi
+mkdir -p /sysroot/run/archiso/sfs /sysroot/run/archiso/cow /sysroot/dev /sysroot/proc /sysroot/sys
+mount --move /squash /sysroot/run/archiso/sfs/airootfs
+mount --move /overlay /sysroot/run/archiso/cow
+mount --move /dev /sysroot/dev
+mount --move /proc /sysroot/proc
+mount --move /sys /sysroot/sys
+exec switch_root /sysroot /sbin/init
+"""
+
+
+def write_overlay_initrd(dest: Path) -> Path:
+    """Write a small gzip cpio archive that overrides /init in the initramfs."""
+    data = OVERLAY_INIT.encode("utf-8")
+    name = b"init"
+
+    def entry(ino: int, mode: int, body: bytes, entry_name: bytes) -> bytes:
+        fields = [ino, mode, 0, 0, 1, 0, len(body), 0, 0, 0, 0,
+                  len(entry_name) + 1, 0]
+        header = b"070701" + b"".join(f"{v:08x}".encode() for v in fields)
+        chunk = header + entry_name + b"\0"
+        chunk += b"\0" * ((4 - len(chunk) % 4) % 4)
+        chunk += body
+        chunk += b"\0" * ((4 - len(body) % 4) % 4)
+        return chunk
+
+    archive = entry(1, 0o100755, data, name)
+    archive += entry(2, 0, b"", b"TRAILER!!!")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(gzip.compress(archive, mtime=0))
+    return dest
 
 
 def find_ovmf() -> tuple[str, str]:
