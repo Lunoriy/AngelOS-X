@@ -108,6 +108,13 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(model.parse_bluetooth_connected(connected), "Studio Headphones")
         self.assertEqual(model.parse_bluetooth_connected(""), "")
 
+    def test_bluetooth_profile_labels(self):
+        self.assertEqual(model.bt_profile_label("a2dp-sink"), "A2DP")
+        self.assertEqual(model.bt_profile_label("a2dp_sink"), "A2DP")
+        self.assertEqual(model.bt_profile_label("headset-head-unit"), "HSP/HFP")
+        self.assertEqual(model.bt_profile_label("off"), "Off")
+        self.assertEqual(model.bt_profile_label(""), "")
+
     def test_battery(self):
         self.assertEqual(model.parse_battery("78\n", "Charging\n"), BatteryState(78, True))
         self.assertEqual(model.parse_battery("55\n", "Discharging\n"), BatteryState(55, False))
@@ -182,6 +189,17 @@ class StatusAssemblyTests(unittest.TestCase):
         self.assertEqual(items["volume"].icon, model.ICONS["volume-mute"])
         state2 = StatusState(battery=BatteryState(18, False))
         self.assertEqual({i.id: i for i in model.status_items(state2)}["battery"].level, "alert")
+
+    def test_bluetooth_profile_and_volume_in_status(self):
+        state = StatusState(bluetooth=BluetoothState(True, "Headphones", "a2dp-sink", 60, False))
+        items = {item.id: item for item in model.status_items(state)}
+        self.assertEqual(items["bluetooth"].text, "Headphones · A2DP · 60%")
+        self.assertIn("A2DP", items["bluetooth"].tooltip)
+        self.assertIn("60%", items["bluetooth"].tooltip)
+        muted = StatusState(bluetooth=BluetoothState(True, "Headphones",
+                                                     "headset-head-unit", 0, True))
+        self.assertEqual({i.id: i for i in model.status_items(muted)}["bluetooth"].text,
+                         "Headphones · HSP/HFP · Muted")
 
     def test_status_summary(self):
         summary = model.status_summary(self._full_state())
@@ -422,6 +440,38 @@ class StubProbeTests(unittest.TestCase):
         self.assertIsNone(state.brightness.percent)
         self.assertEqual(probe.workspaces(), ([], 0))
         self.assertFalse(probe.launch(["reboot"]))
+
+    def test_probe_bluetooth_audio_profile_and_volume(self):
+        show = ("Controller 00:11:22:33:44:55 (Public)\n"
+                "        Alias: AngelOS\n        Powered: yes\n")
+        cards = (
+            "Card #51\n"
+            "\tName: bluez_card.AA_BB_CC_DD_EE_FF\n"
+            "\tProfiles:\n"
+            "\t\ta2dp-sink: High Fidelity Playback (sinks: 1, sources: 0, available: yes)\n"
+            "\t\theadset-head-unit: Headset (sinks: 1, sources: 1, available: yes)\n"
+            "\tActive Profile: a2dp-sink\n"
+        )
+        outputs = {
+            ("bluetoothctl", "show"): (0, show, ""),
+            ("bluetoothctl", "devices", "Connected"):
+                (0, "Device AA:BB:CC:DD:EE:FF Headphones\n", ""),
+            ("pactl", "list", "cards"): (0, cards, ""),
+            ("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"): (0, "Volume: 0.55\n", ""),
+        }
+
+        def runner(args, timeout=3.0):
+            return outputs.get(tuple(args), (127, "", "not stubbed"))
+
+        probe = bar_system.SystemProbe(
+            runner=runner, reader=lambda path: "",
+            have=lambda name: name in {"bluetoothctl", "pactl", "wpctl"},
+            spawn=lambda args: False, lister=lambda pattern: [])
+        state = probe.probe_bluetooth()
+        self.assertEqual(state,
+                         BluetoothState(True, "Headphones", "a2dp-sink", 55, False))
+        items = {i.id: i for i in model.status_items(StatusState(bluetooth=state))}
+        self.assertEqual(items["bluetooth"].text, "Headphones · A2DP · 55%")
 
     def test_actions_use_expected_commands(self):
         probe = self._probe()
