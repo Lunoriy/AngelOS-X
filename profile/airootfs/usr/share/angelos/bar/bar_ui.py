@@ -20,6 +20,7 @@ from pathlib import Path
 import bar_model as model
 import bar_netbt as netbt
 import bar_theme
+import monitors as monitor_util
 from bar_model import ICONS, MenuState, NotificationCenter, StatusState
 
 BAR_HEIGHT = bar_theme.BAR_HEIGHT
@@ -57,8 +58,11 @@ def _make_rgba_window(Gtk, Gdk, window) -> None:
 
 
 def _setup_layer(GtkLayerShell, window, namespace: str, layer, anchors: dict,
-                 exclusive_zone: int = 0, margins: dict | None = None) -> None:
+                 exclusive_zone: int = 0, margins: dict | None = None,
+                 monitor=None) -> None:
     GtkLayerShell.init_for_window(window)
+    if monitor is not None and hasattr(GtkLayerShell, "set_monitor"):
+        GtkLayerShell.set_monitor(window, monitor)
     GtkLayerShell.set_namespace(window, namespace)
     GtkLayerShell.set_layer(window, layer)
     for edge_name, enabled in anchors.items():
@@ -73,10 +77,13 @@ def _setup_layer(GtkLayerShell, window, namespace: str, layer, anchors: dict,
 class BarUi:
     """Builds and drives the bar, control center and calendar."""
 
-    def __init__(self, app, probe, server=None):
+    def __init__(self, app, probe, server=None, monitor=None):
         self.Gtk, self.Gdk, self.GLib, self.Gio, self.GtkLayerShell = gtk_available()
         self.app = app
         self.probe = probe
+        self.monitor = monitor or monitor_util.load().Monitor(name="", scale=1.0)
+        self.scale = self.monitor.scale
+        self.metrics = monitor_util.load().bar_metrics(self.scale)
         self.center = NotificationCenter()
         self.menu = MenuState()
         self.state = StatusState()
@@ -140,15 +147,18 @@ class BarUi:
     def _build_bar_window(self):
         Gtk, Gdk, GLib, Gio, GtkLayerShell = (
             self.Gtk, self.Gdk, self.GLib, self.Gio, self.GtkLayerShell)
+        m = self.metrics
+        gdk_monitor = monitor_util.load().gdk_monitor_for_display(Gdk, self.monitor)
         window = self._new_window()
         _make_rgba_window(Gtk, Gdk, window)
         _setup_layer(
             GtkLayerShell, window, NAMESPACE_BAR, GtkLayerShell.Layer.TOP,
-            {"TOP": True, "LEFT": True, "RIGHT": True}, EXCLUSIVE_ZONE,
-            {"TOP": BAR_MARGIN, "LEFT": BAR_MARGIN, "RIGHT": BAR_MARGIN},
+            {"TOP": True, "LEFT": True, "RIGHT": True}, m.exclusive_zone,
+            {"TOP": m.margin, "LEFT": m.margin, "RIGHT": m.margin},
+            monitor=gdk_monitor,
         )
         GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
-        window.set_size_request(-1, BAR_HEIGHT)
+        window.set_size_request(-1, m.bar_height)
         window.connect("key-press-event", self._on_key_press)
 
         bar_box = self._css_class(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL), "bar-box")
@@ -159,7 +169,7 @@ class BarUi:
         self.workspace_box = self._css_class(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL),
                                              "bar-left")
         self.workspace_box.set_valign(Gtk.Align.CENTER)
-        self.workspace_box.set_margin_start(6)
+        self.workspace_box.set_margin_start(m.margin)
         overlay.add_overlay(self.workspace_box)
 
         # Centre: clock button
@@ -169,7 +179,7 @@ class BarUi:
         self.clock_button.set_valign(Gtk.Align.CENTER)
         self.clock_button.set_halign(Gtk.Align.CENTER)
         self.clock_button.set_tooltip_text("Calendar")
-        clock_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        clock_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=m.px(8))
         self.clock_label = self._css_class(Gtk.Label(label="--:--"), "clock-time")
         self.date_label = self._css_class(Gtk.Label(label=""), "clock-date")
         clock_row.pack_start(self.clock_label, False, False, 0)
@@ -183,7 +193,7 @@ class BarUi:
                                           "bar-right")
         self.status_box.set_valign(Gtk.Align.CENTER)
         self.status_box.set_halign(Gtk.Align.END)
-        self.status_box.set_margin_end(6)
+        self.status_box.set_margin_end(m.margin)
         overlay.add_overlay(self.status_box)
 
         window.add(bar_box)
@@ -193,11 +203,14 @@ class BarUi:
     def _build_control_window(self):
         Gtk, Gdk, GLib, Gio, GtkLayerShell = (
             self.Gtk, self.Gdk, self.GLib, self.Gio, self.GtkLayerShell)
+        m = self.metrics
+        gdk_monitor = monitor_util.load().gdk_monitor_for_display(Gdk, self.monitor)
         window = self._new_window()
         _make_rgba_window(Gtk, Gdk, window)
         _setup_layer(
             GtkLayerShell, window, NAMESPACE_CONTROL, GtkLayerShell.Layer.OVERLAY,
             {"TOP": True, "BOTTOM": True, "LEFT": True, "RIGHT": True}, 0,
+            monitor=gdk_monitor,
         )
         GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
         window.connect("key-press-event", self._on_key_press)
@@ -205,20 +218,23 @@ class BarUi:
 
         root = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "overlay-root")
         panel = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10), "panel")
-        panel.set_size_request(PANEL_WIDTH, -1)
+        panel.set_size_request(m.px(PANEL_WIDTH), -1)
         panel.set_halign(Gtk.Align.END)
         panel.set_valign(Gtk.Align.START)
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_propagate_natural_height(True)
         screen = Gdk.Screen.get_default()
-        screen_height = screen.get_height() if screen is not None else 900
-        scroller.set_max_content_height(max(320, min(840, screen_height - EXCLUSIVE_ZONE - 24)))
+        if gdk_monitor is not None:
+            screen_height = gdk_monitor.get_geometry().height
+        else:
+            screen_height = screen.get_height() if screen is not None else 900
+        scroller.set_max_content_height(max(m.px(320), min(m.px(840), screen_height - m.exclusive_zone - m.px(24))))
         scroller.set_min_content_height(0)
         scroller.set_halign(Gtk.Align.END)
         scroller.set_valign(Gtk.Align.START)
-        scroller.set_margin_top(EXCLUSIVE_ZONE)
-        scroller.set_margin_end(BAR_MARGIN + 4)
+        scroller.set_margin_top(m.exclusive_zone)
+        scroller.set_margin_end(m.margin + m.px(4))
         scroller.add(panel)
         root.pack_start(scroller, True, True, 0)
         window.add(root)
@@ -300,7 +316,7 @@ class BarUi:
         self.volume_scale.set_value(50)
         self.volume_scale.connect("value-changed", self._on_volume_changed)
         self.volume_value = self._css_class(Gtk.Label(label="--"), "dim-soft")
-        self.volume_value.set_size_request(42, -1)
+        self.volume_value.set_size_request(self.metrics.px(42), -1)
         self.volume_value.set_xalign(1)
         vol_row.pack_start(self.volume_scale, True, True, 0)
         vol_row.pack_start(self.volume_value, False, False, 0)
@@ -319,7 +335,7 @@ class BarUi:
         self.brightness_scale.set_value(50)
         self.brightness_scale.connect("value-changed", self._on_brightness_changed)
         self.brightness_value = self._css_class(Gtk.Label(label="--"), "dim-soft")
-        self.brightness_value.set_size_request(42, -1)
+        self.brightness_value.set_size_request(self.metrics.px(42), -1)
         self.brightness_value.set_xalign(1)
         bright_row.pack_start(bright_icon, False, False, 0)
         bright_row.pack_start(self.brightness_scale, True, True, 0)
@@ -342,7 +358,7 @@ class BarUi:
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_propagate_natural_height(True)
-        scroller.set_max_content_height(176)
+        scroller.set_max_content_height(self.metrics.px(176))
         scroller.set_min_content_height(0)
         self.notif_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         scroller.add(self.notif_list)
@@ -488,11 +504,14 @@ class BarUi:
     def _build_calendar_window(self):
         Gtk, Gdk, GLib, Gio, GtkLayerShell = (
             self.Gtk, self.Gdk, self.GLib, self.Gio, self.GtkLayerShell)
+        m = self.metrics
+        gdk_monitor = monitor_util.load().gdk_monitor_for_display(Gdk, self.monitor)
         window = self._new_window()
         _make_rgba_window(Gtk, Gdk, window)
         _setup_layer(
             GtkLayerShell, window, NAMESPACE_CALENDAR, GtkLayerShell.Layer.OVERLAY,
             {"TOP": True, "BOTTOM": True, "LEFT": True, "RIGHT": True}, 0,
+            monitor=gdk_monitor,
         )
         GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
         window.connect("key-press-event", self._on_key_press)
@@ -500,10 +519,10 @@ class BarUi:
 
         root = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "overlay-root")
         panel = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), "panel")
-        panel.set_size_request(CALENDAR_WIDTH, -1)
+        panel.set_size_request(m.px(CALENDAR_WIDTH), -1)
         panel.set_halign(Gtk.Align.CENTER)
         panel.set_valign(Gtk.Align.START)
-        panel.set_margin_top(EXCLUSIVE_ZONE)
+        panel.set_margin_top(m.exclusive_zone)
         root.pack_start(panel, True, True, 0)
         window.add(root)
         self.calendar_window = window
@@ -528,7 +547,7 @@ class BarUi:
         head.pack_end(next_button, False, False, 0)
         panel.pack_start(head, False, False, 0)
 
-        self.calendar_grid = Gtk.Grid(column_spacing=2, row_spacing=2,
+        self.calendar_grid = Gtk.Grid(column_spacing=self.metrics.px(2), row_spacing=self.metrics.px(2),
                                       column_homogeneous=True, row_homogeneous=True)
         panel.pack_start(self.calendar_grid, False, False, 0)
         self.calendar_footer = self._css_class(Gtk.Label(label=""), "dim")
@@ -881,7 +900,7 @@ class BarUi:
     def _apply_theme(self, force: bool = False):
         self.palette = bar_theme.resolve_theme()
         self._settings_mtime = self._latest_theme_mtime()
-        css = bar_theme.gtk_css(self.palette)
+        css = bar_theme.gtk_css(self.palette, scale=self.scale)
         Gtk, Gdk = self.Gtk, self.Gdk
         provider = Gtk.CssProvider()
         provider.load_from_data(css.encode("utf-8"))
@@ -911,7 +930,7 @@ class BarUi:
         for row_index, week in enumerate(grid, start=1):
             for column, day in enumerate(week):
                 label = Gtk.Label(label=str(day) if day else "")
-                label.set_size_request(34, 28)
+                label.set_size_request(self.metrics.px(34), self.metrics.px(28))
                 self._css_class(label, "day-cell")
                 if day == 0:
                     self._css_class(label, "other")
@@ -1282,6 +1301,8 @@ class BarApplication:
                                    flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.app.connect("activate", self._on_activate)
         self.ui = None
+        self.uis = []
+        self.monitor_server = None
 
     def _on_activate(self, _app):
         if self.ui is not None:
@@ -1289,19 +1310,31 @@ class BarApplication:
         import bar_system
 
         probe = bar_system.SystemProbe()
-        ui = BarUi(self.app, probe)
+        monitor_mod = monitor_util.load()
+        setting = bar_theme.bar_monitor_setting()
+        selected = monitor_mod.select_bar_monitors(probe.monitors(), setting)
+        if not selected:
+            selected = [monitor_mod.Monitor(name="", scale=1.0)]
+        uis = [BarUi(self.app, probe, monitor=monitor) for monitor in selected]
         server = None
         try:
             from bar_notifications import NotificationServer
 
-            server = NotificationServer(ui.center, ui._notifications_changed)
+            def changed():
+                for item in uis:
+                    item._notifications_changed()
+
+            server = NotificationServer(uis[0].center, changed)
             if not server.start():
                 server = None
         except Exception:
             server = None
-        ui.server = server
-        ui._render_notifications()
-        self.ui = ui
+        for ui in uis:
+            ui.server = server
+            ui._render_notifications()
+        self.uis = uis
+        self.monitor_server = server
+        self.ui = uis[0]
 
     def run(self, argv: list[str] | None = None) -> int:
         return int(self.app.run(list(argv) if argv is not None else []))
