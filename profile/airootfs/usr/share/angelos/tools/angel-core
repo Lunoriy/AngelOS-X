@@ -490,6 +490,7 @@ AngelOS! – System CLI
   angel audio               Audio input/output and streams
   angel settings            Settings
   angel launcher            App launcher and overview (SUPER+Space)
+  angel keybinds            Key binding overview (SUPER+/)
   angel screenshot [mode]   Screenshot (region/screen/window) via grim/slurp
   angel record [start|stop|status|toggle]  Screen recording via wf-recorder
   angel clip [list|clear|watch]  Clipboard history via cliphist
@@ -533,6 +534,7 @@ setup_colors
 case ${1:-help} in
   bar | topbar) shift; exec angel-bar "$@" ;;
   launcher) shift; exec angel-launcher "$@" ;;
+  keybinds | keys) shift; exec angel-keys "$@" ;;
   center | apps) shift; exec angel-center "$@" ;;
   glass) shift; exec angelvd "$@" ;;
   vd | video | angelvd | angelVD) shift; exec angelVD "$@" ;;
