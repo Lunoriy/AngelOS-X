@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import re
 import shlex
 import time
@@ -64,11 +65,20 @@ BOOT_SPLASH_MARKERS = (
 
 
 def _write_guest_file(guest, path: str, content: str) -> None:
-    """Write a small executable script in the guest (no interactive keys)."""
-    encoded = base64.b64encode(content.encode("utf-8")).decode("ascii")
+    """Write an executable file in the guest in small serial-safe chunks."""
+    encoded = base64.b64encode(gzip.compress(content.encode("utf-8"))).decode("ascii")
+    b64_path = "/tmp/.angelos-upload.b64"
+    gz_path = "/tmp/.angelos-upload.gz"
+    quoted_path = shlex.quote(path)
+    guest.run(f"rm -f {b64_path} {gz_path}", 20)
+    for offset in range(0, len(encoded), 1200):
+        chunk = shlex.quote(encoded[offset:offset + 1200])
+        status, output = guest.run(f"printf '%s' {chunk} >> {b64_path}", 30)
+        if status != 0:
+            raise RuntimeError(f"could not upload {path} in guest: {output[:240]}")
     status, output = guest.run(
-        f"printf '%s' {shlex.quote(encoded)} | base64 -d > {shlex.quote(path)} && "
-        f"chmod 755 {shlex.quote(path)}", 30)
+        f"base64 -d {b64_path} > {gz_path} && gzip -dc {gz_path} > {quoted_path} && "
+        f"chmod 755 {quoted_path} && rm -f {b64_path} {gz_path}", 30)
     if status != 0:
         raise RuntimeError(f"could not write {path} in guest: {output[:240]}")
 
@@ -358,11 +368,14 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
             "printf 'PROFILES_INI\\n'; cat \"$HOME/.config/mozilla/firefox/profiles.ini\" 2>/dev/null || true; "
             "printf 'STATUS='; /tmp/angel-firefox-theme status 2>&1 | head -n1 || true"
         )
-        _status, setup_out = guest.run(setup, 60)
+        _status, setup_out = guest.run(setup, 90)
         report.findings["Firefox theme setup"] = setup_out.splitlines()[-30:]
+        report.add("WARN" if "STATUS=AngelOS Glass: on" not in setup_out else "PASS",
+                   "firefox/theme setup",
+                   " | ".join(line.strip() for line in setup_out.splitlines()[-12:] if line.strip())[:600])
         session.exec_cmd(
             "env MOZ_ENABLE_WAYLAND=1 LIBGL_ALWAYS_SOFTWARE=1 firefox about:blank")
-        address = session.wait_for_client("class: firefox", "firefox", timeout=120)
+        address = session.wait_for_client("class: firefox", "firefox", timeout=240)
     except Exception as exc:
         firefox_error = str(exc)
     if address:
@@ -399,10 +412,13 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
         session.dispatch(f"movetoworkspacesilent 10,address:{address}")
     else:
         _status, procs = guest.run(
-            "pgrep -af firefox 2>/dev/null | head -n 3 || true", 20)
+            "pgrep -af firefox 2>/dev/null | head -n 3 || true; "
+            "printf '\\nINI\\n'; cat \"$HOME/.config/mozilla/firefox/profiles.ini\" 2>/dev/null || true; "
+            "printf '\\nFILES\\n'; find \"$HOME/.config/mozilla/firefox\" -maxdepth 2 -printf '%p\\n' 2>/dev/null | head -n 30; "
+            "printf '\\nLOG\\n'; tail -n 20 /tmp/firefox.log 2>/dev/null || true", 30)
         report.fail("Firefox",
                     "no visible Firefox window (process: "
-                    f"{procs.strip()[:160] or 'none'}"
+                    f"{procs.strip()[:900] or 'none'}"
                     + (f"; {firefox_error}" if firefox_error else "") + ")")
     session.dispatch("workspace 1")
     time.sleep(0.6)
