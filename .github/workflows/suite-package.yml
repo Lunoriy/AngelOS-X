@@ -1,0 +1,93 @@
+name: Suite package
+
+# Syntax check, offline package test and a real makepkg build of angelos-suite
+# in an Arch Linux container. No ISO build and no kernel build.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suite-package-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  suite-package:
+    name: angelos-suite package (archlinux:latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            git \
+            python \
+            zsh
+
+      - name: Static checks (PKGBUILD, install script, test, ci-static-check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n packages/angelos-suite/PKGBUILD
+          bash -n packages/angelos-suite/angelos-suite.install
+          python3 -m py_compile tools/test-suite-package.py
+          python3 tools/test-suite-package.py
+          python3 tools/ci-static-check.py
+
+      - name: Build angelos-suite with makepkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          # makepkg refuses to run as root.
+          useradd -m builder
+          chown -R builder .
+          runuser -u builder -- bash -c '
+            set -euo pipefail
+            cd packages/angelos-suite
+            makepkg -f --nodeps --noconfirm
+          '
+          pkg=$(ls packages/angelos-suite/angelos-suite-*.pkg.tar.zst)
+          echo "Built: $pkg"
+          version=$(sed -n "s/^ANGELOS_VERSION=\"\\([^\"]*\\)\"$/\\1/p" VERSION)
+          echo "VERSION: $version"
+          [[ $pkg == packages/angelos-suite/angelos-suite-$version-1-any.pkg.tar.zst ]]
+          bsdtar -tf "$pkg" > pkg-files.txt
+          for path in \
+            usr/local/bin/angel \
+            usr/local/bin/angelos-install \
+            usr/local/bin/mai \
+            usr/share/angelos/tools/angel-core \
+            usr/share/angelos/tools/angelos-install-core \
+            usr/share/applications/angelvd.desktop \
+            etc/angelos/boot.conf \
+            etc/skel/.config/hypr/hyprland.lua \
+            etc/systemd/system/angelos-update-check.timer; do
+            grep -qx "$path" pkg-files.txt || { echo "missing from package: $path"; exit 1; }
+          done
+          if grep -qE '^(usr/share/angelos/(VERSION|kernel/|keys/|repo/|splash/)|usr/local/bin/angelbootd|boot/)' pkg-files.txt; then
+            echo "package contains files owned by other packages or build artifacts"
+            exit 1
+          fi
+          if grep -q 'usr/share/angelos/install/packages$' pkg-files.txt; then
+            echo "installer package list is packaged"
+          else
+            echo "installer package list is missing from the package"
+            exit 1
+          fi
+          count=$(wc -l < pkg-files.txt)
+          {
+            echo "## angelos-suite package build"
+            echo ""
+            echo "- Package: \`$(basename "$pkg")\`"
+            echo "- Entries: $count"
+            echo "- makepkg build and file list checks passed"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

@@ -83,8 +83,9 @@ jobs:
             echo "::endgroup::"
           }
 
-          if [ -f profile/airootfs/usr/share/angelos/shell/tests/test_shell.py ]; then
-            run python3 profile/airootfs/usr/share/angelos/shell/tests/test_shell.py
+          SUITE_ROOT=packages/angelos-suite/rootfs
+          if [ -f "$SUITE_ROOT/usr/share/angelos/shell/tests/test_shell.py" ]; then
+            run python3 "$SUITE_ROOT/usr/share/angelos/shell/tests/test_shell.py"
           fi
 
           shopt -s nullglob
@@ -92,20 +93,20 @@ jobs:
             tools/test-*.py \
             tests/test_*.py \
             tests/*.sh \
-            profile/airootfs/usr/share/angelos/*/tests/test_*.py \
-            profile/airootfs/usr/share/angelos/*/test_*.py; do
+            "$SUITE_ROOT"/usr/share/angelos/*/tests/test_*.py \
+            "$SUITE_ROOT"/usr/share/angelos/*/test_*.py; do
             case "$test_file" in
-              profile/airootfs/usr/share/angelos/shell/tests/test_shell.py) continue ;;
+              "$SUITE_ROOT"/usr/share/angelos/shell/tests/test_shell.py) continue ;;
               *.py) run python3 "$test_file" ;;
               *.sh) run bash "$test_file" ;;
             esac
           done
 
-          if [ -f profile/airootfs/usr/share/angelos/tui/angelvd.py ] \
-            && grep -q -- '--selftest' profile/airootfs/usr/share/angelos/tui/angelvd.py; then
+          if [ -f "$SUITE_ROOT/usr/share/angelos/tui/angelvd.py" ] \
+            && grep -q -- '--selftest' "$SUITE_ROOT/usr/share/angelos/tui/angelvd.py"; then
             echo "::group::angelvd --selftest"
             ran=$((ran + 1))
-            (cd profile/airootfs/usr/share/angelos/tui && python3 angelvd.py --selftest) || status=1
+            (cd "$SUITE_ROOT/usr/share/angelos/tui" && python3 angelvd.py --selftest) || status=1
             echo "::endgroup::"
           fi
 
