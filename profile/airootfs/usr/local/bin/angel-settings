@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""AngelOS! starter - loads the shared TUI from /usr/share/angelos/tui."""
+"""AngelOS! settings starter - loads the settings app from /usr/share/angelos/settings."""
 import os
 import sys
 from pathlib import Path
 
-TUI_DIR = os.environ.get("ANGELOS_TUI_DIR", "/usr/share/angelos/tui")
-if not (Path(TUI_DIR) / "settings.py").is_file():
-    repo = Path(__file__).resolve().parents[2] / "share/angelos/tui"
-    if (repo / "settings.py").is_file():
-        TUI_DIR = str(repo)
-sys.path.insert(0, TUI_DIR)
+SETTINGS_DIR = os.environ.get("ANGELOS_SETTINGS_DIR", "/usr/share/angelos/settings")
+if not (Path(SETTINGS_DIR) / "settings_ui.py").is_file():
+    repo = Path(__file__).resolve().parents[2] / "share/angelos/settings"
+    if (repo / "settings_ui.py").is_file():
+        SETTINGS_DIR = str(repo)
+sys.path.insert(0, SETTINGS_DIR)
 try:
-    from settings import main  # noqa: E402
+    from settings_ui import main  # noqa: E402
 except ImportError as exc:
-    print(f"angel-settings: TUI module not found in {TUI_DIR}: {exc}", file=sys.stderr)
+    print(f"angel-settings: settings app not found in {SETTINGS_DIR}: {exc}", file=sys.stderr)
     raise SystemExit(1)
 
 raise SystemExit(main())

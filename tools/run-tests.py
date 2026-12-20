@@ -36,6 +36,7 @@ KNOWN_TEST_FILES = (
     "tools/test-angel-core.py",
     "tools/test-angel-doctor.py",
     "tools/test-angel-files.py",
+    "tools/test-angel-user.py",
     "tools/test-angel-vlc.py",
     "tools/test-boot-selection.py",
     "tools/test-boot-verify.py",

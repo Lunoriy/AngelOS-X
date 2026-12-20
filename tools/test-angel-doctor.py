@@ -27,7 +27,7 @@ WRAPPERS = [
     "angel", "angelbg", "angel-session", "angelboot", "angellog", "angel-boot-video",
     "angel-passwd", "angelos-install", "angelos-extra-packages", "angel-vencord",
     "angel-firefox-theme", "angelVD", "angelvd", "angel-vlc", "angel-media",
-    "angel-bt", "angel-net", "angel-audio", "angel-settings", "angel-center",
+    "angel-bt", "angel-net", "angel-audio", "angel-settings", "angelos-settings", "angel-center",
     "angel-shot", "angel-record", "angel-clip", "angel-ls", "angel-tree",
     "angel-wingline", "angel-bar", "angel-launcher", "angel-keys", "angel-files", "mai",
 ]
@@ -150,6 +150,15 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
     for name in WRAPPERS:
         write(root / "usr/local/bin" / name, "#!/bin/sh\nexit 0\n", 0o755)
 
+    write(root / "etc/hostname", "angelos\n")
+    write(root / "etc/hosts",
+          "127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\tangelos.localdomain angelos\n")
+    write(root / "etc/locale.conf", "LANG=en_US.UTF-8\n")
+    write(root / "etc/locale.gen", "en_US.UTF-8 UTF-8\n#de_DE.UTF-8 UTF-8\n")
+    write(root / "usr/share/zoneinfo/UTC", "fake timezone data\n")
+    (root / "etc/localtime").parent.mkdir(parents=True, exist_ok=True)
+    os.symlink("/usr/share/zoneinfo/UTC", root / "etc/localtime")
+
     write(root / "etc/skel/.config/hypr/hyprland.lua", "-- default Hyprland config\n")
     write(root / "etc/skel/.config/kitty/kitty.conf", "# default kitty config\n")
     write(root / "usr/share/angelos/themes/preset/theme.conf", "THEME=preset\n")
@@ -158,6 +167,19 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
 
     write(home / ".config/hypr/hyprland.lua", "-- user Hyprland config\n")
     write(home / ".config/angelos/settings.conf", "THEME=preset\n")
+
+    write(root / "etc/passwd",
+          "root:x:0:0:root:/root:/bin/bash\n"
+          "angel:x:1000:1000:AngelOS User:/home/angel:/bin/zsh\n")
+    write(root / "etc/group",
+          "root:x:0:\n"
+          "wheel:x:10:angel\n"
+          "video:x:986:angel\n"
+          "audio:x:985:angel\n"
+          "angel:x:1000:\n")
+    write(root / "etc/shadow",
+          "root:!*:19000:0:99999:7:::\n"
+          "angel:$6$fakehash$fake:19000:0:99999:7:::\n")
 
     write(root / "proc/asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n")
     write(root / "proc/modules", "")
@@ -180,6 +202,7 @@ def run_doctor(root: Path, home: Path, bin_dir: Path, args: tuple[str, ...] = ()
         "HOME": str(home),
         "ANGEL_DOCTOR_ROOT": str(root),
         "ANGEL_DOCTOR_HOME": str(home),
+        "ANGEL_DOCTOR_USER": "angel",
         "NO_COLOR": "1",
         "TERM": "dumb",
         "LC_ALL": "C",
@@ -277,6 +300,35 @@ def main() -> int:
         check("WARN scenario: summary shows warnings",
               "Summary:" in res_w.stdout and "warned." in res_w.stdout)
 
+        # ------------------------------------------- users checks (WARN/FAIL)
+        nopw_dir = base / "nopw"
+        root_pw, home_pw, bin_pw = make_fixture(nopw_dir / "sys")
+        shadow = root_pw / "etc/shadow"
+        shadow.write_text(shadow.read_text(encoding="utf-8").replace(
+            "angel:$6$fakehash$fake:19000", "angel::19000"), encoding="utf-8")
+        shadow.chmod(0o600)
+        res_pw = run_doctor(root_pw, home_pw, bin_pw)
+        check("users password missing: exit code 1", res_pw.returncode == 1, f"rc={res_pw.returncode}")
+        check("users password missing: WARN without FAIL",
+              "User angel has no password set" in res_pw.stdout and "[FAIL]" not in res_pw.stdout,
+              res_pw.stdout[:900])
+
+        nowheel_dir = base / "nowheel"
+        root_nw, home_nw, bin_nw = make_fixture(nowheel_dir / "sys")
+        groups_file = root_nw / "etc/group"
+        groups_file.write_text(groups_file.read_text(encoding="utf-8").replace(
+            "wheel:x:10:angel\n", "wheel:x:10:\n"), encoding="utf-8")
+        res_nw = run_doctor(root_nw, home_nw, bin_nw)
+        check("users accounts without wheel user: exit code 2", res_nw.returncode == 2,
+              f"rc={res_nw.returncode}")
+        check("users accounts without wheel user: FAIL",
+              "No regular user is in the wheel group" in res_nw.stdout, res_nw.stdout[:900])
+
+        res_nohome = run_doctor(root_nw, base / "missing-home", bin_nw)
+        check("users home missing: FAIL with message",
+              "[FAIL]" in res_nohome.stdout and "Home directory is missing" in res_nohome.stdout,
+              res_nohome.stdout[:900])
+
         # -------------------------------------------------- FAIL (exit 2)
         fail_dir = base / "fail"
         reduced = [p for p in package_names() if p not in ("hyprland", "libva-intel-driver", "intel-media-driver")]
@@ -324,7 +376,9 @@ def main() -> int:
                             "services.pipewire", "services.wireplumber", "services.update-timer",
                             "pacman.config", "pacman.repo", "keyring", "bootvideo.asset",
                             "bootvideo.service", "wrappers", "hypr", "skins", "wallpaper",
-                            "gpu.drivers", "audio", "wlan", "home.write", "config.write", "logs"}
+                            "gpu.drivers", "audio", "wlan", "system.settings",
+                            "home.write", "config.write", "users.accounts", "users.home",
+                            "users.password", "logs"}
             check("JSON OK: expected check ids", expected_ids <= ids, str(sorted(expected_ids - ids)))
             check("JSON OK: each check has a message",
                   all(item.get("message") for item in data.get("checks", [])))
@@ -364,6 +418,32 @@ def main() -> int:
         check("quiet OK: exit code 0 and empty output",
               res_qo.returncode == 0 and res_qo.stdout.strip() == "",
               f"rc={res_qo.returncode} out={res_qo.stdout[:200]!r}")
+
+        # ----------------------------------- system settings consistency (WARN only)
+        settings_dir = base / "settings"
+        root_s, home_s, bin_s = make_fixture(settings_dir / "sys")
+        write(root_s / "etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tother.localdomain other\n")
+        (root_s / "etc/localtime").unlink()
+        os.symlink("/usr/share/zoneinfo/Missing/Zone", root_s / "etc/localtime")
+        res_s = run_doctor(root_s, home_s, bin_s)
+        check("system settings: inconsistent files give exit 1", res_s.returncode == 1,
+              f"rc={res_s.returncode}")
+        check("system settings: WARN, not FAIL",
+              "[WARN]" in res_s.stdout and "[FAIL]" not in res_s.stdout
+              and "hostname angelos is not listed in /etc/hosts" in res_s.stdout
+              and "timezone Missing/Zone is not valid" in res_s.stdout,
+              res_s.stdout[:900])
+        check("system settings: hint points to settings app",
+              "angel settings" in res_s.stdout)
+        write(root_s / "etc/locale.gen", "#en_US.UTF-8 UTF-8\n")
+        write(root_s / "etc/locale.conf", "LANG=de_DE.UTF-8\n")
+        res_l = run_doctor(root_s, home_s, bin_s, ("--json",))
+        data_l = json.loads(res_l.stdout)
+        by_id_l = {item.get("id"): item for item in data_l.get("checks", [])}
+        check("system settings: JSON reports locale hint as WARN",
+              by_id_l.get("system.settings", {}).get("status") == "WARN"
+              and "de_DE.UTF-8 is not enabled" in by_id_l.get("system.settings", {}).get("message", ""),
+              json.dumps(by_id_l.get("system.settings")))
 
         # ------------------------------------------------------------ help
         res_h = run_doctor(root, home, bin_dir, ("--help",))

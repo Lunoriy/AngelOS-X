@@ -242,6 +242,26 @@ cmd_update() {
   exec python3 "$tool" "$action" "$@"
 }
 
+cmd_user() {
+  local tool="${ANGELOS_USER_TOOL:-$ANGEL_SHARE/tools/angel-user.py}"
+  if [[ ! -r $tool ]]; then
+    local self_dir=${BASH_SOURCE[0]%/*}
+    [[ $self_dir == "${BASH_SOURCE[0]}" ]] && self_dir=.
+    if [[ -r $self_dir/angel-user.py ]]; then
+      tool=$self_dir/angel-user.py
+    fi
+  fi
+  if [[ ! -r $tool ]]; then
+    printf 'angel user: helper missing: %s\n' "$tool" >&2
+    return 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'angel user: python3 is missing (needed by %s).\n' "$tool" >&2
+    return 1
+  fi
+  exec python3 "$tool" "$@"
+}
+
 cmd_config() {
   local action=${1:-show} key=${2:-} value=${3:-} file
   case $action in
@@ -505,6 +525,7 @@ AngelOS! – System CLI
   angel boot sound on|off   Start sound
   angel channel [list|show|set]  Update channel (stable/preview/nightly)
   angel update [check|apply]  Check for updates or apply them through the channel
+  angel user [list|add|passwd|lock|unlock|groups|del]  Manage local user accounts
   angel install             Start the installer for disk systems
   angel config show|path    Effective settings
   angel config get <KEY>    Read a setting
@@ -558,6 +579,7 @@ case ${1:-help} in
   boot) shift; cmd_boot "$@" ;;
   channel) shift; cmd_channel "$@" ;;
   update | upgrade) shift; cmd_update "$@" ;;
+  user | users) shift; cmd_user "$@" ;;
   install) shift; exec angelos-install "$@" ;;
   config) shift; cmd_config "$@" ;;
   theme) shift; cmd_theme "$@" ;;

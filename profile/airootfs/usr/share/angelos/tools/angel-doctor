@@ -352,7 +352,7 @@ doctor_check_wrappers() {
   local -a names=(angel angelbg angel-session angelboot angellog angel-boot-video
     angel-passwd angelos-install angelos-extra-packages angel-vencord angel-firefox-theme
     angelVD angelvd angel-vlc angel-media angel-bt angel-net angel-audio angel-settings
-    angel-center angel-shot angel-record angel-clip angel-ls angel-tree angel-wingline
+    angelos-settings angel-center angel-shot angel-record angel-clip angel-ls angel-tree angel-wingline
     angel-bar angel-launcher angel-keys angel-files mai)
   local -a missing=() notexec=()
   root=$(doctor_root)
@@ -570,6 +570,79 @@ doctor_check_wlan() {
   fi
 }
 
+doctor_check_system_settings() {
+  local root host="" line target="" tz="" loc=""
+  local -a bad=()
+  root=$(doctor_root)
+
+  if [[ -r $root/etc/hostname ]]; then
+    IFS= read -r host <"$root/etc/hostname" || true
+    host=${host%$'\r'}
+    host=$(doctor_trim "$host")
+  fi
+  if [[ -z $host ]]; then
+    bad+=("hostname is missing in /etc/hostname")
+  elif [[ ! -r $root/etc/hosts ]]; then
+    bad+=("/etc/hosts is missing")
+  elif doctor_have awk && ! awk -v h="$host" '
+      { for (i = 1; i <= NF; i++) if ($i == h) found = 1 }
+      END { exit(found ? 0 : 1) }
+    ' "$root/etc/hosts"; then
+    bad+=("hostname $host is not listed in /etc/hosts")
+  fi
+
+  if [[ ! -L $root/etc/localtime ]]; then
+    bad+=("timezone link /etc/localtime is missing")
+  elif doctor_have readlink; then
+    target=$(readlink "$root/etc/localtime" 2>/dev/null || true)
+    tz=${target#/usr/share/zoneinfo/}
+    if [[ -z $target ]]; then
+      bad+=("timezone link is empty")
+    elif [[ $target == "$tz" ]]; then
+      bad+=("timezone link does not point into /usr/share/zoneinfo")
+    elif [[ ! -f $root/usr/share/zoneinfo/$tz ]]; then
+      bad+=("timezone $tz is not valid")
+    fi
+  else
+    bad+=("timezone link could not be read")
+  fi
+
+  if [[ -r $root/etc/locale.conf ]]; then
+    local key value
+    while IFS='=' read -r key value || [[ -n ${key:-} ]]; do
+      [[ $key == LANG ]] || continue
+      value=${value%$'\r'}
+      value=${value#\"}
+      value=${value%\"}
+      loc=$(doctor_trim "$value")
+    done < "$root/etc/locale.conf"
+  fi
+  if [[ -z $loc ]]; then
+    bad+=("LANG is not set in /etc/locale.conf")
+  elif [[ ! -r $root/etc/locale.gen ]]; then
+    bad+=("locale list /etc/locale.gen is missing")
+  elif doctor_have awk && ! awk -v l="$loc" '
+      /^[[:space:]]*#/ { next }
+      { if ($1 == l) found = 1 }
+      END { exit(found ? 0 : 1) }
+    ' "$root/etc/locale.gen"; then
+    bad+=("locale $loc is not enabled in /etc/locale.gen")
+  fi
+
+  if (( ${#bad[@]} == 0 )); then
+    doctor_add system.settings "System settings" OK \
+      "Locale ($loc), timezone ($tz) and hostname ($host) are consistent."
+  else
+    local detail="" item
+    for item in "${bad[@]}"; do
+      detail=${detail:+$detail; }$item
+    done
+    doctor_add system.settings "System settings" WARN \
+      "Locale, timezone or hostname need attention: $detail." \
+      "Open the settings app: angel settings"
+  fi
+}
+
 doctor_check_write() {
   local home cfg
   home=$(doctor_home_dir)
@@ -596,6 +669,172 @@ doctor_check_write() {
   else
     doctor_add config.write "Config write access" FAIL "Config directory $cfg cannot be created because home is not writable." \
       "Fix the home directory ownership first."
+  fi
+}
+
+doctor_check_users() {
+  local root passwd_file group_file shadow_file
+  local name passwd uid gid gecos home shell
+  local gname gpass wgid gmembers extra w idx
+  local wheel_found=0 wheel_gid="" wheel_list=" " admin_users="" default_user=""
+  local candidate="" password_user="" passwd_pw="" shadow_pw="" found_pw=0 found_shadow=0
+  local -a account_names=() account_uids=() account_gids=()
+  local -a wheel_names=() admin_list=()
+  root=$(doctor_root)
+  passwd_file="$root/etc/passwd"
+  group_file="$root/etc/group"
+  shadow_file="$root/etc/shadow"
+
+  if [[ ! -r $passwd_file ]]; then
+    doctor_add users.accounts Users FAIL "/etc/passwd is missing or not readable." \
+      "Restore /etc/passwd from the ISO or a backup."
+  else
+    while IFS=: read -r name passwd uid gid gecos home shell || [[ -n ${name:-} ]]; do
+      [[ -n $name && $uid =~ ^[0-9]+$ ]] || continue
+      account_names+=("$name")
+      account_uids+=("$uid")
+      account_gids+=("${gid:-}")
+      if [[ $uid =~ ^[0-9]+$ ]] && (( uid >= 1000 && uid != 65534 )); then
+        case ${shell:-} in
+          */nologin | */false | "") ;;
+          *) [[ -z $default_user ]] && default_user=$name ;;
+        esac
+      fi
+    done <"$passwd_file"
+
+    if [[ ! -r $group_file ]]; then
+      doctor_add users.accounts Users FAIL "/etc/group is missing or not readable." \
+        "Restore /etc/group from the ISO or a backup."
+    else
+      while IFS=: read -r gname gpass wgid gmembers extra || [[ -n ${gname:-} ]]; do
+        if [[ $gname == wheel ]]; then
+          wheel_found=1
+          wheel_gid=$wgid
+          IFS=',' read -r -a wheel_names <<<"$gmembers"
+          for w in "${wheel_names[@]}"; do
+            [[ -n $w ]] || continue
+            for idx in "${!account_names[@]}"; do
+              if [[ ${account_names[idx]} == "$w" && ${account_uids[idx]} != 0 ]]; then
+                [[ $wheel_list == *" $w "* ]] || wheel_list+="$w "
+              fi
+            done
+          done
+          # Accounts whose primary group is wheel are members too.
+          for idx in "${!account_names[@]}"; do
+            if [[ ${account_gids[idx]} == "$wheel_gid" && ${account_uids[idx]} != 0 ]]; then
+              w=${account_names[idx]}
+              [[ $wheel_list == *" $w "* ]] || wheel_list+="$w "
+            fi
+          done
+          break
+        fi
+      done <"$group_file"
+      if (( ! wheel_found )); then
+        doctor_add users.accounts Users FAIL "The wheel group is missing in /etc/group." \
+          "Restore /etc/group or add the wheel group with: groupadd wheel"
+      else
+        # wheel_list has a leading and trailing space; split it into names.
+        read -r -a admin_list <<<"$wheel_list"
+        if (( ${#admin_list[@]} == 0 )); then
+          doctor_add users.accounts Users FAIL "No regular user is in the wheel group." \
+            "Add a user: sudo angel user add <name>"
+        else
+          admin_users="${admin_list[*]}"
+          admin_users=${admin_users// /, }
+          [[ -z $default_user ]] && default_user=${admin_list[0]}
+          doctor_add users.accounts Users OK "Wheel administrators: $admin_users."
+        fi
+      fi
+    fi
+  fi
+
+  home=$(doctor_home_dir)
+  if [[ -z $home || ! -d $home ]]; then
+    doctor_add users.home Users FAIL "Home directory is missing: ${home:-unset}." \
+      "Log in as a regular user with a home directory."
+  elif [[ ! -w $home ]]; then
+    doctor_add users.home Users FAIL "Home directory $home is not writable." \
+      "Fix ownership: sudo chown -R \$USER: $home"
+  else
+    doctor_add users.home Users OK "Home directory is present and writable: $home."
+  fi
+
+  candidate=${ANGEL_DOCTOR_USER:-}
+  if [[ -z $candidate && -n ${SUDO_USER:-} ]]; then
+    candidate=$SUDO_USER
+  fi
+  if [[ -z $candidate ]] && doctor_have id; then
+    candidate=$(id -un 2>/dev/null || true)
+  fi
+  if [[ -z $candidate ]]; then
+    candidate=${USER:-}
+  fi
+  found_pw=0
+  if [[ -r $passwd_file ]]; then
+    for idx in "${!account_names[@]}"; do
+      if [[ ${account_names[idx]} == "$candidate" ]]; then
+        found_pw=1
+        break
+      fi
+    done
+  fi
+  if (( found_pw )); then
+    password_user=$candidate
+  elif [[ -n ${ANGEL_DOCTOR_USER:-} ]]; then
+    password_user=$ANGEL_DOCTOR_USER
+  elif [[ -n $default_user ]]; then
+    password_user=$default_user
+  else
+    password_user=$candidate
+  fi
+
+  if [[ ! -r $passwd_file || -z $password_user ]]; then
+    doctor_add users.password Users WARN "Password status cannot be checked." \
+      "Run: sudo angel doctor"
+    return
+  fi
+  passwd_pw=""
+  found_pw=0
+  while IFS=: read -r name passwd uid gid gecos home shell || [[ -n ${name:-} ]]; do
+    if [[ $name == "$password_user" ]]; then
+      passwd_pw=$passwd
+      found_pw=1
+      break
+    fi
+  done <"$passwd_file"
+  if (( ! found_pw )); then
+    doctor_add users.password Users WARN "User $password_user is not listed in /etc/passwd." \
+      "Check the account name or run: sudo angel user list"
+    return
+  fi
+
+  shadow_pw=$passwd_pw
+  if [[ $passwd_pw == x ]]; then
+    if [[ ! -r $shadow_file ]]; then
+      doctor_add users.password Users WARN \
+        "Password status for $password_user cannot be read (/etc/shadow is missing or not readable)." \
+        "Run: sudo angel doctor"
+      return
+    fi
+    found_shadow=0
+    while IFS=: read -r name shadow_pw rest || [[ -n ${name:-} ]]; do
+      if [[ $name == "$password_user" ]]; then
+        found_shadow=1
+        break
+      fi
+    done <"$shadow_file"
+    if (( ! found_shadow )); then
+      shadow_pw=""
+    fi
+  fi
+  if [[ -z $shadow_pw ]]; then
+    doctor_add users.password Users WARN "User $password_user has no password set." \
+      "Set one: sudo angel user passwd $password_user"
+  elif [[ $shadow_pw == '!'* || $shadow_pw == '*'* ]]; then
+    doctor_add users.password Users WARN "Password for user $password_user is locked." \
+      "Unlock it: sudo angel user unlock $password_user"
+  else
+    doctor_add users.password Users OK "Password is set for user $password_user."
   fi
 }
 
@@ -698,8 +937,9 @@ Checks: kernel and os-release identity, Arch base decoupling, packages from the
 target list, systemd services and the update timer, keyring and pacman
 configuration, boot video asset and service, wrappers in /usr/local/bin,
 Hyprland configuration and skins, wallpaper, GPU drivers for the detected
-card, audio devices, WLAN device, write access to home and config, and readable
-logs.
+card, audio devices, WLAN device, system settings consistency (locale, timezone,
+hostname), write access to home and config, user accounts (wheel administrator,
+home directory, password status), and readable logs.
 
 Options:
   --json    print a machine-readable JSON report
@@ -738,7 +978,9 @@ angel_doctor_main() {
   doctor_check_gpu
   doctor_check_audio
   doctor_check_wlan
+  doctor_check_system_settings
   doctor_check_write
+  doctor_check_users
   doctor_check_logs
   doctor_render "$json" "$quiet"
   return $?

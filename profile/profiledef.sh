@@ -50,6 +50,7 @@ file_permissions=(
   ["/usr/local/bin/angel-net"]="0:0:755"
   ["/usr/local/bin/angel-audio"]="0:0:755"
   ["/usr/local/bin/angel-settings"]="0:0:755"
+  ["/usr/local/bin/angelos-settings"]="0:0:755"
   ["/usr/local/bin/angel-center"]="0:0:755"
   ["/usr/local/bin/angel-shot"]="0:0:755"
   ["/usr/local/bin/angel-record"]="0:0:755"
