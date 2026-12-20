@@ -31,7 +31,7 @@ jobs:
             base-devel \
             git \
             python \
-            zsh
+            zsh >/dev/null 2>&1
           # makepkg refuses to run as root.
           useradd -m builder
 
@@ -40,14 +40,18 @@ jobs:
         run: |
           set -euo pipefail
           chown -R builder .
-          runuser -u builder -- bash -c '
+          if ! runuser -u builder -- bash -c '
             set -euo pipefail
             bash -n packages/angelos-suite/PKGBUILD
             bash -n packages/angelos-suite/angelos-suite.install
             python3 -m py_compile tools/test-suite-package.py
             python3 tools/test-suite-package.py
             python3 tools/ci-static-check.py
-          '
+          ' > /tmp/checks.log 2>&1; then
+            tail -n 40 /tmp/checks.log
+            exit 1
+          fi
+          tail -n 2 /tmp/checks.log
 
       - name: Build angelos-suite with makepkg
         shell: bash
@@ -58,7 +62,7 @@ jobs:
             set -euo pipefail
             cd packages/angelos-suite
             makepkg -f --nodeps --noconfirm
-          '
+          ' > /tmp/build.log 2>&1 || { tail -n 40 /tmp/build.log; exit 1; }
           pkg=$(ls packages/angelos-suite/angelos-suite-*.pkg.tar.zst)
           echo "Built: $pkg"
           version=$(sed -n "s/^ANGELOS_VERSION=\"\\([^\"]*\\)\"$/\\1/p" VERSION)
