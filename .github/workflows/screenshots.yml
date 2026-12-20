@@ -43,6 +43,11 @@ on:
         required: false
         type: string
         default: "false"
+      publish_artifact_id:
+        description: "Screenshot artifact ID to publish; skips the QEMU capture"
+        required: false
+        type: string
+        default: ""
   workflow_run:
     workflows: ["iso-build", "ISO build"]
     types: [completed]
@@ -73,6 +78,7 @@ jobs:
 
       - name: Resolve ISO artifact
         id: resolve
+        if: github.event.inputs.publish_artifact_id == ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -133,7 +139,7 @@ jobs:
           curl -fL --retry 3 --retry-delay 5 -o screenshots-out/iso/angelos.iso "$ISO_URL"
 
       - name: Install QEMU and helpers
-        if: steps.resolve.outputs.skip != 'true'
+        if: steps.resolve.outputs.skip != 'true' && github.event.inputs.publish_artifact_id == ''
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
@@ -141,7 +147,7 @@ jobs:
             unzip python3-pil
 
       - name: Capture screenshots in QEMU
-        if: steps.resolve.outputs.skip != 'true'
+        if: steps.resolve.outputs.skip != 'true' && github.event.inputs.publish_artifact_id == ''
         env:
           BOOT_TIMEOUT: ${{ github.event.inputs.boot_timeout || '1500' }}
         run: |
@@ -193,9 +199,18 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_images == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH_ARTIFACT_ID: ${{ github.event.inputs.publish_artifact_id }}
         run: |
           set -euo pipefail
           git sparse-checkout add docs/images || true
+          if [ -n "$PUBLISH_ARTIFACT_ID" ]; then
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -o publish.zip \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$PUBLISH_ARTIFACT_ID/zip"
+            mkdir -p screenshots-out
+            unzip -q -o publish.zip -d screenshots-out
+          fi
           mkdir -p docs/images
           copy_if() {
             if [ -f "screenshots-out/$1" ]; then
