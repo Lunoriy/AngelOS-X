@@ -67,14 +67,21 @@ def media_key(action: str) -> int:
 
 
 def selftest() -> int:
-    test_file = HERE / "tests" / "test_bar.py"
-    if not test_file.is_file():
-        print(f"angel-bar selftest: missing {test_file}", file=sys.stderr)
-        return 1
+    test_files = [HERE / "tests" / "test_bar.py"]
+    update_tests = HERE / "tests" / "test_update.py"
+    if update_tests.is_file():
+        test_files.append(update_tests)
+    for test_file in test_files:
+        if not test_file.is_file():
+            print(f"angel-bar selftest: missing {test_file}", file=sys.stderr)
+            return 1
     env = dict(os.environ)
     env["PYTHONPATH"] = str(HERE) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    proc = subprocess.run([sys.executable, str(test_file), "-v"], env=env)
-    return proc.returncode
+    for test_file in test_files:
+        proc = subprocess.run([sys.executable, str(test_file), "-v"], env=env)
+        if proc.returncode != 0:
+            return proc.returncode
+    return 0
 
 
 _BAR_LOCK_FD = None

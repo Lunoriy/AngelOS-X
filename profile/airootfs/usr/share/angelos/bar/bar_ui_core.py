@@ -22,7 +22,9 @@ import bar_model as model
 import bar_netbt as netbt
 import bar_system
 import bar_theme
+import bar_update
 from bar_model import ICONS, MenuState, NotificationCenter, StatusState
+from bar_update_ui import UpdatePanelMixin
 
 BAR_HEIGHT = bar_theme.BAR_HEIGHT
 BAR_MARGIN = bar_theme.BAR_MARGIN
@@ -72,7 +74,7 @@ def _setup_layer(GtkLayerShell, window, namespace: str, layer, anchors: dict,
         GtkLayerShell.set_margin(window, edge, int(value))
 
 
-class BarUi(bar_audio.AudioPanelMixin):
+class BarUi(bar_audio.AudioPanelMixin, UpdatePanelMixin):
     """Builds and drives the bar, control center and calendar."""
 
     def __init__(self, app, probe, server=None):
@@ -119,6 +121,9 @@ class BarUi(bar_audio.AudioPanelMixin):
         self._settings_mtime = 0.0
         self.palette = bar_theme.resolve_theme()
         self.server = server
+        self.updates = bar_update.UpdateMonitor()
+        self._update_signature = None
+        self._update_dialog = None
 
         self._build_windows()
         self._apply_theme(force=True)
@@ -127,6 +132,7 @@ class BarUi(bar_audio.AudioPanelMixin):
         self._refresh_net()
         self._refresh_workspaces()
         self._refresh_info()
+        self._refresh_updates()
         self._start_command_server()
         self._refresh_audio()
         self._refresh_profile()
@@ -282,6 +288,8 @@ class BarUi(bar_audio.AudioPanelMixin):
             grid.attach(value, 1, index, 1, 1)
             self.info_labels[key] = value
         panel.pack_start(grid, False, False, 0)
+
+        self._build_update_section(panel)
 
         # Quick toggles
         panel.pack_start(self._section_title("Quick"), False, False, 0)
@@ -591,6 +599,7 @@ class BarUi(bar_audio.AudioPanelMixin):
         GLib.timeout_add(2000, self._tick_status)
         GLib.timeout_add(1500, self._tick_workspaces)
         GLib.timeout_add(2000, self._tick_theme)
+        GLib.timeout_add(500, self._tick_update)
 
     def _tick_clock(self) -> bool:
         try:
@@ -669,6 +678,7 @@ class BarUi(bar_audio.AudioPanelMixin):
         self.wifi_on = wifi_on
         self.bt_on = state.bluetooth.powered
         items = model.status_items(state)
+        items.insert(0, bar_update.bar_item(self.updates.snapshot()))
         self._render_status(items)
         bright = state.brightness
         if bright.available and bright.percent is not None:
@@ -737,6 +747,8 @@ class BarUi(bar_audio.AudioPanelMixin):
             button = Gtk.Button()
             button.set_relief(Gtk.ReliefStyle.NONE)
             self._css_class(button, "bar-btn", "status-btn")
+            if item.id == "update":
+                self._css_class(button, "update-btn")
             context = button.get_style_context()
             if item.level in {"off", "alert", "critical"}:
                 context.add_class(item.level)
@@ -1412,6 +1424,9 @@ class BarUi(bar_audio.AudioPanelMixin):
         if not self.bt_state.available:
             self._set_message(self.bt_message_label, netbt.bt_status_text(self.bt_state), "error")
             return
+        if not self.bt_state.available:
+            self._set_message(self.bt_message_label, netbt.bt_status_text(self.bt_state), "error")
+            return
         if not self.bt_state.powered:
             self._set_message(self.bt_message_label, "Bluetooth is off. Turn it on first.", "warn")
             return
@@ -1439,7 +1454,7 @@ class BarUi(bar_audio.AudioPanelMixin):
         if self.bt_busy:
             return
         if not self.bt_state.powered:
-            self._set_message(self.bt_message_label, "Bluetooth is off. Turn it on first.", "warn")
+            self._set_message(self.bt_message_label, "Bluetooth is off. Turn it off first.", "warn")
             return
         self.bt_busy = True
         action = ("Disconnecting from" if device.connected

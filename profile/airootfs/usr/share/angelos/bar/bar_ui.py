@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import bar_model as model
 import bar_netbt as netbt
+import bar_update
 from bar_ui_core import *  # noqa: F401,F403
 from bar_ui_core import (  # noqa: F401
     BarApplication, BarUi as _CoreBarUi, gtk_available, run_bar,
@@ -96,6 +97,7 @@ class BarUi(_CoreBarUi):
         self.wifi_on = wifi_on
         self.bt_on = state.bluetooth.powered
         items = model.status_items(state)
+        items.insert(0, bar_update.bar_item(self.updates.snapshot()))
         self._render_status(items)
         bright = state.brightness
         if bright.available and bright.percent is not None:

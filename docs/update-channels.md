@@ -48,7 +48,15 @@ interactively (never with an automatic `--noconfirm`). Both refuse to start if
 the configuration contains a placeholder, an insecure signature level, a
 missing database signature or a signature that does not verify.
 `angelos-update-check.timer` runs `angel update check` daily on installed
-systems (`systemctl enable angelos-update-check.timer`).
+systems (`systemctl enable angelos-update-check.timer`). The service has
+`StateDirectory=angelos`; every `angel update check` writes its result to
+`/var/lib/angelos/update-state.json` (override with `ANGELOS_UPDATE_STATE`).
+The bar reads this file for its update indicator. The control center can
+start `angel update apply` in the background through `pkexec` (the desktop
+asks for administrator rights; no password is stored or passed in clear text,
+and `--noconfirm` is never added). Progress and the result are written to
+`~/.local/state/angelos/updates.log` (`XDG_STATE_HOME` is respected), and the
+panel shows a restart hint after a kernel update.
 
 ## Signing and the keyring
 

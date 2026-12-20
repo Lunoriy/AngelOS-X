@@ -16,6 +16,7 @@ Exit codes: 0 ok, 1 signature or apply failure, 2 channel unavailable,
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import shutil
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -32,6 +34,8 @@ DEFAULT_ETC = "/etc/angelos"
 DEFAULT_REPO_CONF = "/etc/pacman.d/angelos-repo.conf"
 DEFAULT_GNUPGHOME = "/etc/pacman.d/gnupg"
 DEFAULT_KEYRING_ASC = "/usr/share/pacman/keyrings/angelos-repo.asc"
+DEFAULT_STATE = "/var/lib/angelos/update-state.json"
+KERNEL_PACKAGES = {"linux-angel", "linux", "linux-lts", "linux-zen", "linux-hardened"}
 MAX_DB_BYTES = 64 * 1024 * 1024
 MAX_SIG_BYTES = 1024 * 1024
 PLACEHOLDER_MARKERS = (
@@ -400,7 +404,17 @@ def fetch_and_verify(server: str, workdir: Path, gnupghome: Path, keyring_asc: P
     return parse_package_db(raw)
 
 
-def report_updates(packages: list[dict[str, str]], installed: dict[str, str]) -> int:
+def package_size(entry: dict[str, str]) -> int | None:
+    raw = entry.get("CSIZE", "").strip()
+    return int(raw) if raw.isdigit() else None
+
+
+def is_kernel_package(name: str) -> bool:
+    return name in KERNEL_PACKAGES or name.startswith("linux-angel")
+
+
+def report_updates(packages: list[dict[str, str]], installed: dict[str, str],
+                   details: list[dict[str, object]] | None = None) -> int:
     print(f"Packages in channel: {len(packages)}")
     updates = 0
     for entry in packages:
@@ -410,11 +424,17 @@ def report_updates(packages: list[dict[str, str]], installed: dict[str, str]) ->
         if current is None:
             print(f"  {name} {available} (new)")
             updates += 1
+            if details is not None:
+                details.append({"name": name, "current": "", "available": available,
+                                "size": package_size(entry), "is_new": True})
         else:
             result = vercmp(available, current)
             if result > 0:
                 print(f"  {name} {current} -> {available} (update)")
                 updates += 1
+                if details is not None:
+                    details.append({"name": name, "current": current, "available": available,
+                                    "size": package_size(entry), "is_new": False})
             elif result < 0:
                 print(f"  {name} {current} (installed is newer than channel {available})")
             else:
@@ -424,6 +444,55 @@ def report_updates(packages: list[dict[str, str]], installed: dict[str, str]) ->
     else:
         print("System is up to date.")
     return updates
+
+
+def state_path() -> Path:
+    return Path(os.environ.get("ANGELOS_UPDATE_STATE", DEFAULT_STATE))
+
+
+def make_state(status: str, channel: str = "", updates: list[dict[str, object]] | None = None,
+               error: str = "", needs_reboot: bool = False) -> dict[str, object]:
+    entries = list(updates or [])
+    return {
+        "version": 1,
+        "status": status,
+        "channel": channel,
+        "checked_at": time.time(),
+        "error": error,
+        "updates": entries,
+        "count": len(entries),
+        "needs_reboot": bool(needs_reboot),
+    }
+
+
+def write_state(state: dict[str, object]) -> None:
+    """Write the check result for the bar and control center. Best effort."""
+    path = state_path()
+    tmp: str | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".update-state-", dir=str(path.parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        tmp = None
+    except OSError:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def current_channel_name() -> str:
+    etc = Path(os.environ.get("ANGELOS_ETC", DEFAULT_ETC))
+    try:
+        name = (etc / "channel").read_text(encoding="utf-8", errors="replace").strip() or "stable"
+    except OSError:
+        return "stable"
+    return name if CHANNEL_NAME_RE.match(name) else ""
 
 
 def preflight() -> tuple[str, dict[str, str], str, Path, Path, Path]:
@@ -437,24 +506,34 @@ def preflight() -> tuple[str, dict[str, str], str, Path, Path, Path]:
 
 
 def cmd_check() -> int:
-    _, _, server, _, gnupghome, keyring_asc = preflight()
-    pacman = os.environ.get("ANGELOS_PACMAN", "pacman")
-    installed = installed_packages(pacman)
-    with tempfile.TemporaryDirectory(prefix="angel-update-") as tmp:
-        packages = fetch_and_verify(server, Path(tmp), gnupghome, keyring_asc)
-    report_updates(packages, installed)
+    channel = current_channel_name()
+    try:
+        channel, _, server, _, gnupghome, keyring_asc = preflight()
+        pacman = os.environ.get("ANGELOS_PACMAN", "pacman")
+        installed = installed_packages(pacman)
+        with tempfile.TemporaryDirectory(prefix="angel-update-") as tmp:
+            packages = fetch_and_verify(server, Path(tmp), gnupghome, keyring_asc)
+        details: list[dict[str, object]] = []
+        report_updates(packages, installed, details)
+    except AngelError as exc:
+        write_state(make_state("error", channel, error=str(exc)))
+        raise
+    needs_reboot = any(is_kernel_package(str(entry["name"])) for entry in details)
+    write_state(make_state("ok", channel, details, needs_reboot=needs_reboot))
     return 0
 
 
 def cmd_apply(extra: list[str]) -> int:
-    _, _, server, _, gnupghome, keyring_asc = preflight()
+    channel, _, server, _, gnupghome, keyring_asc = preflight()
     pacman = os.environ.get("ANGELOS_PACMAN", "pacman")
     if not shutil.which(pacman):
         raise fail(f"pacman is missing: {pacman}")
     installed = installed_packages(pacman)
     with tempfile.TemporaryDirectory(prefix="angel-update-") as tmp:
         packages = fetch_and_verify(server, Path(tmp), gnupghome, keyring_asc)
-    report_updates(packages, installed)
+    details: list[dict[str, object]] = []
+    report_updates(packages, installed, details)
+    needs_reboot = any(is_kernel_package(str(entry["name"])) for entry in details)
     command = [pacman, "-Syu", *extra]
     if os.geteuid() != 0:
         sudo = shutil.which("sudo")
@@ -477,6 +556,7 @@ def cmd_apply(extra: list[str]) -> int:
             "No changes were rolled back automatically.",
             code,
         )
+    write_state(make_state("ok", channel, [], needs_reboot=needs_reboot))
     print("Update complete.")
     return 0
 
