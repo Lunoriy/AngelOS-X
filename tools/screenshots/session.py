@@ -118,6 +118,8 @@ class HyprSession:
             if address:
                 return address
             time.sleep(0.7)
+        if any("mpv" in token.lower() for token in tokens):
+            self.guest.run("tail -n 20 /tmp/mpv.log 2>/dev/null || true", 20)
         return None
 
     @staticmethod
@@ -146,7 +148,13 @@ class HyprSession:
         elif command.startswith("mpv --no-terminal"):
             command = command.replace(
                 "mpv --no-terminal",
-                "mpv --no-terminal --no-config --vo=gpu --gpu-api=opengl", 1)
+                "mpv --no-terminal --no-config --vo=wlshm --profile=sw-fast", 1)
+            command += " > /tmp/mpv.log 2>&1"
+        command = (
+            "if [ -s /tmp/angel-dbus-address ]; then "
+            "export DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/angel-dbus-address); fi; "
+            + command
+        )
         expr = f"hl.dsp.exec_cmd({json.dumps(command)})"
         self.hyprctl(f"dispatch {shlex.quote(expr)}", 30)
         if "angelos-glass-terminal.sh" in command:
