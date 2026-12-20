@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for the Mai terminal CLI (profile/airootfs/Wings/Mai/mai)."""
+"""Offline tests for the Mai terminal CLI (packages/angelos-suite/rootfs/Wings/Mai/mai)."""
 from __future__ import annotations
 
 import os
@@ -9,8 +9,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MAI = ROOT / "profile" / "airootfs" / "Wings" / "Mai" / "mai"
-WINGS = ROOT / "profile" / "airootfs" / "Wings" / "Mai"
+MAI = ROOT / "packages" / "angelos-suite" / "rootfs" / "Wings" / "Mai" / "mai"
+WINGS = ROOT / "packages" / "angelos-suite" / "rootfs" / "Wings" / "Mai"
 
 passed = 0
 failed = 0

@@ -6,7 +6,9 @@ offline repository for installation; updates come from one of three channels:
 
 ## Channel definitions
 
-Each channel is a small shell file in `profile/airootfs/etc/angelos/channels/`:
+Each channel is a small shell file in
+`packages/angelos-suite/rootfs/etc/angelos/channels/`. The `angelos-suite`
+package installs it to `/etc/angelos/channels/` (declared in `backup=`):
 
 ```bash
 CHANNEL_NAME="stable"
@@ -75,10 +77,10 @@ make keyring                        # build the angelos-keyring package
 `keys/angelos-repo.asc` is installed by `angelos-keyring` to
 `/usr/share/pacman/keyrings/angelos-repo.asc`; its install script adds the key
 to the pacman keyring and locally signs it. `build.sh` also copies it to
-`/usr/share/angelos/keys/angelos-repo.asc` on the live ISO, and
-`angelos-install` copies it into the target, runs `pacman-key --add` and
-`pacman-key --lsign-key` so the new system trusts the update channels from the
-first boot.
+`/usr/share/angelos/keys/angelos-repo.asc` on the live ISO (the `angelos-suite`
+package does not carry this key), and `angelos-install` copies it into the
+target, runs `pacman-key --add` and `pacman-key --lsign-key` so the new system
+trusts the update channels from the first boot.
 
 ## Publishing a channel
 

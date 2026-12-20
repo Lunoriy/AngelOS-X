@@ -18,8 +18,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-TUI_DIR = ROOT / "profile" / "airootfs" / "usr" / "share" / "angelos" / "tui"
-BAR_DIR = ROOT / "profile" / "airootfs" / "usr" / "share" / "angelos" / "bar"
+SUITE = ROOT / "packages" / "angelos-suite" / "rootfs"
+TUI_DIR = SUITE / "usr" / "share" / "angelos" / "tui"
+BAR_DIR = SUITE / "usr" / "share" / "angelos" / "bar"
 sys.path.insert(0, str(TUI_DIR))
 sys.path.insert(0, str(BAR_DIR))
 

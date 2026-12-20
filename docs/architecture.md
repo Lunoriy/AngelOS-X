@@ -2,24 +2,45 @@
 
 AngelOS! 1.0 (Auriel) is an Arch Linux system with a terminal as its main
 interface. Release data lives in `VERSION` and
-`profile/airootfs/etc/angelos/release`. Everything described here is in this
-repository.
+`packages/angelos-suite/rootfs/etc/angelos/release`. Everything described here
+is in this repository.
+
+## Package split
+
+The AngelOS! suite ships as the package `angelos-suite`, built from
+`packages/angelos-suite/PKGBUILD` and `packages/angelos-suite/rootfs/` (see
+[packages/angelos-suite/README.md](../packages/angelos-suite/README.md)). The
+ISO profile `profile/airootfs/` holds only live-only files and build artifacts;
+no suite file is kept loose there.
+
+| Owner | Content |
+| --- | --- |
+| `angelos-suite` package | `/usr/local/bin/angel*` and `mai`, `/Wings/Mai/**`, `/usr/share/angelos/**` (except `VERSION`, `kernel/`, `keys/`, `repo/`, `splash/`), `/usr/share/applications/angel*.desktop`, `/usr/share/doc/angelos/**`, `/usr/lib/firefox/distribution/policies.json`, `/etc/angelos/**`, `/etc/zsh/**`, the suite systemd units, `/etc/tmpfiles.d/angelos.conf`, the polkit rule, `/etc/pacman.d/angelos-repo.conf` and the suite configs in `/etc/skel/.config/**` |
+| `linux-angel` / `linux-angel-headers` | `/boot/vmlinuz-linux-angel*`, `/usr/lib/modules/**`, `/etc/mkinitcpio.d/linux-angel.preset`, `/usr/share/angelos/kernel/**`, `/usr/share/angelos/VERSION` |
+| `angelos-keyring` | `/usr/share/pacman/keyrings/angelos-repo.asc` |
+| ISO profile only | `/etc/sudoers.d/angel`, the getty autologin drop-in, PAM/pwquality, hostname/hosts/vconsole/os-release/mkinitcpio templates |
+| Build artifacts (not tracked) | `/usr/local/bin/angelbootd`, `/usr/share/angelos/keys/`, `/usr/share/angelos/repo/`, `/usr/share/angelos/splash/` |
 
 ## Components
+
+All suite locations below are relative to `packages/angelos-suite/rootfs/`
+(for example `etc/angelos/release` is `/etc/angelos/release` on the system).
+The live profile is `profile/airootfs/`.
 
 | Area | Location | Purpose |
 | --- | --- | --- |
 | Kernel | `kernel/`, `src/angelbootd/` | `linux-angel` and `linux-angel-headers` packages, vendored Linux 7.3.5 source parts, configuration fragment, patches, identity module, DRM overlay daemon |
-| Boot | `profile/efiboot/`, `profile/airootfs/etc/systemd/system/` | systemd-boot entries, boot mode service, AngelBoot phases |
-| Installer | `profile/airootfs/usr/local/bin/angelos-install`, `profile/airootfs/usr/share/angelos/install/` | offline disk installation |
-| AngelShell | `profile/airootfs/etc/zsh/`, `profile/airootfs/usr/share/angelos/shell/` | Zsh environment, prompt, guards, profiles |
-| AngelTerminal UI | `profile/airootfs/etc/skel/.config/hypr/`, `.../kitty/` | Hyprland Lua config, kitty theme and opacity |
-| Terminal apps | `profile/airootfs/usr/share/angelos/tui/`, `profile/airootfs/usr/share/angelos/angelvd/`, `profile/airootfs/usr/local/bin/` | control center, media, Bluetooth, network, audio, settings, Angel Player (glass `angelvd`) and AngelVD (terminal `angelVD`) |
-| Top bar and launcher | `profile/airootfs/usr/share/angelos/bar/`, `profile/airootfs/usr/share/angelos/launcher/`, `profile/airootfs/usr/local/bin/angel-bar`, `angel-launcher` | GTK 3 layer-shell top bar with control center overlays, app launcher |
-| Desktop tools | `profile/airootfs/usr/share/angelos/tools/desktop_tools.py`, `profile/airootfs/usr/local/bin/angel-shot`, `angel-record`, `angel-clip` | screenshots, screen recording, clipboard history |
-| AngelLog | `profile/airootfs/usr/local/bin/angellog` | journalctl frontend |
-| Update channels | `profile/airootfs/etc/angelos/channels/`, `tools/sign-repo.sh`, `tools/publish-channel.sh`, `keyring/` | signed `[angelos]` update channels and keyring package |
-| Build | `Makefile`, `build.sh`, `tools/` | assets, media, offline repo, signing, ISO helpers, offline kernel patch check |
+| Suite package | `packages/angelos-suite/` | `PKGBUILD`, install script and the complete suite file tree in `rootfs/` |
+| Boot | `profile/efiboot/`, `packages/angelos-suite/rootfs/etc/systemd/system/` | systemd-boot entries, boot mode service, AngelBoot phases |
+| Installer | `packages/angelos-suite/rootfs/usr/local/bin/angelos-install`, `.../usr/share/angelos/install/` | offline disk installation |
+| AngelShell | `packages/angelos-suite/rootfs/etc/zsh/`, `.../usr/share/angelos/shell/` | Zsh environment, prompt, guards, profiles |
+| AngelTerminal UI | `packages/angelos-suite/rootfs/etc/skel/.config/hypr/`, `.../kitty/` | Hyprland Lua config, kitty theme and opacity |
+| Terminal apps | `packages/angelos-suite/rootfs/usr/share/angelos/tui/`, `.../angelvd/`, `.../usr/local/bin/` | control center, media, Bluetooth, network, audio, settings, Angel Player (glass `angelvd`) and AngelVD (terminal `angelVD`) |
+| Top bar and launcher | `packages/angelos-suite/rootfs/usr/share/angelos/bar/`, `.../launcher/`, `.../usr/local/bin/angel-bar`, `angel-launcher` | GTK 3 layer-shell top bar with control center overlays, app launcher |
+| Desktop tools | `packages/angelos-suite/rootfs/usr/share/angelos/tools/desktop_tools.py`, `.../usr/local/bin/angel-shot`, `angel-record`, `angel-clip` | screenshots, screen recording, clipboard history |
+| AngelLog | `packages/angelos-suite/rootfs/usr/local/bin/angellog` | journalctl frontend |
+| Update channels | `packages/angelos-suite/rootfs/etc/angelos/channels/`, `tools/sign-repo.sh`, `tools/publish-channel.sh`, `keyring/` | signed `[angelos]` update channels and keyring package |
+| Build | `Makefile`, `build.sh`, `tools/` | assets, media, suite package, offline repo, signing, ISO helpers, offline kernel patch check |
 
 ## Boot flow
 
@@ -215,56 +236,71 @@ stdout is a terminal. Options include `-f` (follow), `-n` (lines), `-p`
 The ISO build produces a self-contained repository:
 
 1. `make kernel` reassembles the vendored Linux 7.3.5 source with `kernel/source/assemble.sh` and builds `linux-angel` plus `linux-angel-headers` from `kernel/PKGBUILD`; `make check-patches` verifies the patch series offline.
-2. `make iso-repo` runs `tools/make-iso-repo.sh`, which re-execs itself with
-   sudo. It reads
-   `profile/airootfs/usr/share/angelos/install/packages` and all entries in
-   `extra-packages.tsv` except `vencord`, resolves dependencies against an empty
-   temporary pacman database (including the dependencies of
-   `linux-angel-headers`) and downloads the packages into `profile/repo`.
-   It refuses to continue if the Arch package `linux` was fetched, then writes
-   `angelos-local.db.tar.zst`.
-3. `build.sh` runs `mkarchiso` on `profile`. It copies the repository to
+2. `make suite` runs `makepkg` in `packages/angelos-suite` (version from
+   `VERSION`, `arch=any`) and copies `angelos-suite-<version>-1-any.pkg.tar.zst`
+   into `profile/repo`.
+3. `make iso-repo` runs `tools/make-iso-repo.sh`, which re-execs itself with
+   sudo. It takes the local `linux-angel` and `angelos-suite` packages, reads
+   `packages/angelos-suite/rootfs/usr/share/angelos/install/packages` and all
+   entries in `extra-packages.tsv` except `vencord`, resolves dependencies
+   against an empty temporary pacman database (including `angelos-suite` and
+   the dependencies of `linux-angel-headers`) and downloads the packages into
+   `profile/repo`. It refuses to continue if the Arch package `linux` was
+   fetched, then writes `angelos-local.db.tar.zst`.
+4. `build.sh` runs `mkarchiso` on `profile`. The profile package list
+   `profile/packages.x86_64` includes `angelos-suite`, so the live system
+   installs the suite from the offline repository; no suite file is in
+   `profile/airootfs`. `build.sh` copies the repository to
    `/usr/share/angelos/repo` in the live filesystem and rebuilds the database
    there, installs `build/angelbootd` into the live `/usr/local/bin`, and
    copies `keys/angelos-repo.asc` if it exists. The resulting ISO is written to
    `out/`.
 
-`profile/airootfs/usr/share/angelos/install/pacman-live.conf` contains only
-the `[angelos-local]` repository with `Server = file:///usr/share/angelos/repo`
-and no network repositories. `angelos-install` uses this file for `pacman -Sy`
-and `pacstrap -K`, so the installation does not need `core`, `extra` or an
-existing system on the target disk. The offline repository is not copied to the
-target system.
+`packages/angelos-suite/rootfs/usr/share/angelos/install/pacman-live.conf`
+contains only the `[angelos-local]` repository with
+`Server = file:///usr/share/angelos/repo` and no network repositories.
+`angelos-install` uses this file for `pacman -Sy` and `pacstrap -K`, so the
+installation does not need `core`, `extra` or an existing system on the target
+disk. The offline repository is not copied to the target system.
 
 The installer flow (`angelos-install`):
 
 - Checks UEFI (`/sys/firmware/efi`), required tools, package and template
-  files, the live kernel and the offline repository. The target disk must be a
-  whole block device with no mounted partitions and at least 20 GiB.
+  files, the live kernel and the offline repository (including
+  `angelos-suite`). The target disk must be a whole block device with no
+  mounted partitions and at least 20 GiB.
 - Partitions with GPT: 1 GiB EFI system partition (label `ANGELOS-ESP`) and the
   rest as root (label `ANGELOS-ROOT`). Root can be LUKS2 encrypted. The file
   system is ext4 (default) or btrfs.
 - Mounts root at `/mnt` and the ESP at `/mnt/boot`, installs the base package
-  list plus selected extras from the local repository (selecting
-  `nvidia-open-dkms` also adds `linux-angel-headers`), and writes `/etc/fstab`
-  with `genfstab -U`.
-- Copies the AngelOS! configuration to the target: `/etc/angelos`, `/etc/zsh`,
-  `/etc/skel/.config`, PAM and pwquality files, pacman templates, systemd units
-  and the `/usr/local/bin` tools. The offline repository is excluded.
+  list plus `angelos-suite` and selected extras from the local repository
+  (selecting `nvidia-open-dkms` also adds `linux-angel-headers`), and writes
+  `/etc/fstab` with `genfstab -U`.
+- Installs `angelos-suite` as a package with `pacstrap`. The suite files
+  (`/usr/local/bin/angel*`, `/usr/share/angelos/**`, `/etc/angelos/**`,
+  `/etc/zsh/**`, skel configs, desktop entries and systemd units) come from
+  the package. The installer copies only live-only files and build artifacts
+  that are not in the package: `/etc/security/pwquality.conf`,
+  `/etc/systemd/journald.conf.d/angelos.conf`, `/usr/local/bin/angelbootd`,
+  `/usr/share/angelos/keys/angelos-repo.asc` and the rendered splash assets in
+  `/usr/share/angelos/splash`. PAM and sudoers configuration is written
+  separately.
 - Sets hostname, hosts, locale, keymap and timezone, imports the repository key
   into the target keyring when `/usr/share/angelos/keys/angelos-repo.asc`
   exists, creates the user in group `wheel` with Zsh, and sets passwords through
   `angel-passwd` with the same policy as `pam_pwquality`.
 - Installs systemd-boot (`bootctl --esp-path=/boot install`) and writes the
   `angelos.conf` and `angelos-fallback.conf` entries. Enables NetworkManager,
-  Bluetooth, the user PipeWire services, AngelBoot services and `fstrim.timer`.
-  Installation steps are logged to `/var/log/angelos-install.log`.
+  Bluetooth, the user PipeWire services, AngelBoot services and `fstrim.timer`
+  (the package does not enable units itself). Installation steps are logged to
+  `/var/log/angelos-install.log`.
 
 ## Update channels and repository signing
 
 Installed systems include `[angelos]` in `/etc/pacman.conf` via
 `Include = /etc/pacman.d/angelos-repo.conf`. Each channel file in
-`/etc/angelos/channels/` (`stable`, `preview`, `nightly`) sets `CHANNEL_SERVER`
+`/etc/angelos/channels/` (`stable`, `preview`, `nightly`; source:
+`packages/angelos-suite/rootfs/etc/angelos/channels/`) sets `CHANNEL_SERVER`
 and `CHANNEL_SIGLEVEL` (`Required DatabaseRequired`). The standard server is the
 channel tag on GitHub Releases:
 `https://github.com/Lunoriy/AngelOS-X/releases/download/<channel>`.
@@ -292,18 +328,21 @@ official Arch packages and `linux-angel`. See
 ```
 .
 ├── Makefile, build.sh         build entry points
-├── VERSION                    release identity
+├── VERSION                    release identity (also angelos-suite pkgver)
 ├── branding/                  banner, logo, preview generated by make assets
 ├── docs/                      architecture, usage, update channels, images
 ├── kernel/                    PKGBUILD (linux-angel + headers), source parts, config, patches, modules
 ├── keys/                      committed public repository key and key docs
 ├── keyring/                   keyring package
-├── profile/                   archiso profile and live filesystem
+├── packages/angelos-suite/    angelos-suite PKGBUILD, install script and rootfs/ suite tree
+├── profile/                   archiso profile and live-only files
 │   ├── efiboot/               systemd-boot entries
-│   └── airootfs/              etc, /usr/local/bin, /usr/share/angelos
+│   └── airootfs/              live-only etc files; suite comes from the package
 ├── src/angelbootd/            DRM overlay daemon
 └── tools/                     branding, media, repo, signing, ISO and kernel patch helpers
 ```
 
 Generated artifacts (`build/`, `out/`, `work/`, `profile/repo/`,
-`kernel/linux-*.tar.xz` and `kernel/*.pkg.tar.zst`) are not tracked.
+`kernel/linux-*.tar.xz`, `kernel/*.pkg.tar.zst`,
+`packages/angelos-suite/src/`, `packages/angelos-suite/pkg/` and
+`packages/angelos-suite/angelos-suite-*.pkg.tar.zst`) are not tracked.

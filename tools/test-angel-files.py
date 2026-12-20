@@ -18,7 +18,9 @@ except ImportError:  # pragma: no cover - Python < 3.11
     tomllib = None
 
 ROOT = Path(__file__).resolve().parent.parent
-AIROOT = ROOT / "profile/airootfs"
+# The AngelOS! suite lives in the angelos-suite package source tree.
+SUITE = ROOT / "packages/angelos-suite/rootfs"
+AIROOT = SUITE
 SKEL_CONFIG = AIROOT / "etc/skel/.config"
 YAZI_DIR = SKEL_CONFIG / "yazi"
 HYPR_CONF = SKEL_CONFIG / "hypr/conf"
@@ -282,15 +284,29 @@ def test_hyprland() -> None:
 
 
 def test_installation() -> None:
+    # The suite is a package: file modes come from the PKGBUILD, not from
+    # profile/profiledef.sh, and the installer installs the package instead of
+    # copying suite files.
     profiledef = PROFILEDEF.read_text(encoding="utf-8")
-    check("profiledef: angel-files entry is 755",
-          '["/usr/local/bin/angel-files"]="0:0:755"' in profiledef)
+    check("profiledef: no loose suite file_permissions entry",
+          '"/usr/local/bin/angel-files"' not in profiledef)
+    check("package: rootfs carries executable angel-files",
+          os.access(WRAPPER, os.X_OK))
+    pkgbuild = (ROOT / "packages/angelos-suite/PKGBUILD").read_text(encoding="utf-8")
+    check("PKGBUILD: marks /usr/local/bin executable",
+          '"$pkgdir/usr/local/bin/"*' in pkgbuild)
 
     installer = INSTALLER.read_text(encoding="utf-8")
+    steps = (INSTALLER.parent / "angelos-install-steps.sh").read_text(encoding="utf-8")
     match = re.search(r"copy_live_assets\(\) \{(.*?)\n\}", installer, re.S)
     body = match.group(1) if match else ""
-    check("installer: copies /usr/local/bin/angel-files", "/usr/local/bin/angel-files" in body)
-    check("installer: copies /etc/skel (Yazi config)", "/etc/skel" in body)
+    check("installer: installs the angelos-suite package",
+          'readonly SUITE_PACKAGE="angelos-suite"' in installer
+          and 'packages+=("$SUITE_PACKAGE")' in steps)
+    check("installer: does not copy suite files loose",
+          "/usr/local/bin/angel-files" not in body and "/etc/skel" not in body)
+    check("package: carries Yazi config for /etc/skel",
+          (AIROOT / "etc/skel/.config/yazi/yazi.toml").is_file())
 
     core = ANGEL_CORE.read_text(encoding="utf-8")
     check("angel-core: 'angel files' uses angel-files",

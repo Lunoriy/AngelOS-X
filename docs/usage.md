@@ -25,11 +25,12 @@ erased.
 
 The installer creates a GPT layout with a 1 GiB FAT32 EFI system partition and
 the rest as root, formats root as ext4 (default) or btrfs, optionally encrypts
-it with LUKS2, installs the base system and selected extra packages from the
-ISO's local repository, copies the AngelOS! configuration, installs
-systemd-boot, creates a user in group `wheel` with Zsh, and enables
-NetworkManager, Bluetooth, PipeWire, AngelBoot services and `fstrim.timer`. No
-network connection is used or required.
+it with LUKS2, installs the base system, the `angelos-suite` package and
+selected extra packages from the ISO's local repository, copies only live-only
+files that are not part of the package, installs systemd-boot, creates a user
+in group `wheel` with Zsh, and enables NetworkManager, Bluetooth, PipeWire,
+AngelBoot services and `fstrim.timer`. No network connection is used or
+required.
 
 | Option | Meaning |
 | --- | --- |
@@ -233,7 +234,7 @@ interface; the video window is transparent, blurred and rounded through the
 `angelos-vlc-glass` Hyprland rule, and the controller window (`angelos-angel-vlc-glass`)
 shows playback, seek, volume and playlist. The app launcher lists `AngelOS VLC`
 (`angel-vlc.desktop`); see
-[angelvlc/README.md](../profile/airootfs/usr/share/angelos/angelvlc/README.md).
+[angelvlc/README.md](../packages/angelos-suite/rootfs/usr/share/angelos/angelvlc/README.md).
 
 - `angel-vlc` creates `~/.config/vlc/vlcrc` only when it is missing. Existing
   files and their settings stay untouched; defaults are `aout=pulse` and German
@@ -260,8 +261,10 @@ for icons; for example `ttf-jetbrains-mono-nerd` is part of the image.
 
 ## Update channels and signing
 
-`/etc/angelos/channels/` defines `stable`, `preview` and `nightly`. Each file
-contains `CHANNEL_SERVER` and `CHANNEL_SIGLEVEL` (`Required DatabaseRequired`).
+`/etc/angelos/channels/` defines `stable`, `preview` and `nightly` (installed
+by `angelos-suite` from `packages/angelos-suite/rootfs/etc/angelos/channels/`).
+Each file contains `CHANNEL_SERVER` and `CHANNEL_SIGLEVEL`
+(`Required DatabaseRequired`).
 `sudo angel channel set <name>` writes the active channel and regenerates
 `/etc/pacman.d/angelos-repo.conf`, which `/etc/pacman.conf` includes as
 `[angelos]`. `angel update` validates the configuration and then runs
@@ -280,5 +283,5 @@ Mai is a monochrome terminal pet and is hidden by default. `mai` and
 lists all commands. Exit codes: 0 ok, 1 unknown command, 2 HOME/config
 error, 3 sprite missing. Mai is CLI only: it needs no display, GPU or
 network. The sprite atlas build script is
-`profile/airootfs/Wings/Mai/build-sprites.py` (needs Pillow offline); the
-live system uses `/Wings/Mai/assets/mai.mono`.
+`packages/angelos-suite/rootfs/Wings/Mai/build-sprites.py` (needs Pillow
+offline); the live system uses `/Wings/Mai/assets/mai.mono`.

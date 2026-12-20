@@ -10,7 +10,8 @@
 #  Checks:
 #    (a) every package name in profile/packages.x86_64 and the installer
 #        package lists exists in the Arch sync repositories
-#    (b) kernel/PKGBUILD and keyring/PKGBUILD pass `makepkg --printsrcinfo`
+#    (b) kernel/PKGBUILD, keyring/PKGBUILD and packages/angelos-suite/PKGBUILD
+#        pass `makepkg --printsrcinfo`
 #    (c) the kernel patch series applies to the vendored Linux source
 #        (only when all source parts are present in the checkout)
 #    (d) bash -n, zsh -n, lua syntax check and py_compile for all scripts,
@@ -88,7 +89,7 @@ check_packages() {
     fail "profile/packages.x86_64 is missing"
   fi
 
-  local install_dir=profile/airootfs/usr/share/angelos/install
+  local install_dir=packages/angelos-suite/rootfs/usr/share/angelos/install
   if [[ -d $install_dir ]]; then
     while IFS= read -r existing; do
       list_files+=("$existing")
@@ -213,7 +214,7 @@ run_as_makepkg_user() {
 check_pkgbuilds() {
   section "PKGBUILD syntax (makepkg --printsrcinfo)"
   local dir tmp out rc
-  for dir in kernel keyring; do
+  for dir in kernel keyring packages/angelos-suite; do
     if [[ ! -f $dir/PKGBUILD ]]; then
       skip "$dir/PKGBUILD not present"
       continue
@@ -227,9 +228,17 @@ check_pkgbuilds() {
       continue
     fi
     tmp=$(mktemp -d)
-    # makepkg checks referenced files such as the install script, so copy the
-    # package files (skip large source archives) next to the PKGBUILD.
-    find "$dir" -maxdepth 1 -type f -size -2M -exec cp -p {} "$tmp/" \;
+    if [[ $dir == packages/angelos-suite ]]; then
+      # This PKGBUILD reads ../../VERSION and installs rootfs/ next to it.
+      mkdir -p "$tmp/packages/angelos-suite"
+      cp -p VERSION "$tmp/"
+      find "$dir" -maxdepth 1 -type f -size -2M -exec cp -p {} "$tmp/packages/angelos-suite/" \;
+      tmp="$tmp/packages/angelos-suite"
+    else
+      # makepkg checks referenced files such as the install script, so copy the
+      # package files (skip large source archives) next to the PKGBUILD.
+      find "$dir" -maxdepth 1 -type f -size -2M -exec cp -p {} "$tmp/" \;
+    fi
     if ((EUID == 0)); then
       if ! prepare_makepkg_user; then
         rm -rf "$tmp"
@@ -385,8 +394,8 @@ check_zsh_syntax() {
   done < <(
     {
       collect_files -name '*.zsh'
-      collect_files -path './profile/airootfs/etc/zsh/*' ! -name '.gitkeep'
-      collect_files -path './profile/airootfs/etc/skel/*' \( -name '.zshrc' -o -name '.zshenv' -o -name '.zprofile' \)
+      collect_files -path './packages/angelos-suite/rootfs/etc/zsh/*' ! -name '.gitkeep'
+      collect_files -path './packages/angelos-suite/rootfs/etc/skel/*' \( -name '.zshrc' -o -name '.zshenv' -o -name '.zprofile' \)
     } | sort -u
   )
   rm -f /tmp/verify-zsh.err
@@ -453,9 +462,10 @@ run_test_file() {
 
 check_tests() {
   section "Existing tests"
-  local shell_test=profile/airootfs/usr/share/angelos/shell/tests/test_shell.py
+  local suite_root=packages/angelos-suite/rootfs
+  local shell_test=$suite_root/usr/share/angelos/shell/tests/test_shell.py
   if [[ -f $shell_test ]]; then
-    if [[ -f profile/airootfs/usr/share/angelos/shell/wingline.py ]]; then
+    if [[ -f $suite_root/usr/share/angelos/shell/wingline.py ]]; then
       run_test_file "$shell_test" "$shell_test"
     else
       skip "$shell_test: shell modules missing"

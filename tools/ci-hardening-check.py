@@ -5,7 +5,8 @@ Checks:
   * YAML syntax for tracked ``.yml`` and ``.yaml`` files (needs PyYAML)
   * profile/profiledef.sh settings and file_permissions syntax
   * repo paths named in .github/workflows/*.yml that do not exist
-  * German UI text anywhere under profile/airootfs (error)
+  * German UI text anywhere under profile/airootfs and
+    packages/angelos-suite/rootfs (error)
 
 Exit status is 1 when an error is found. Warnings do not fail the run.
 The result is printed and, when GITHUB_STEP_SUMMARY is set, appended to it.
@@ -262,6 +263,9 @@ def detect_kind(repo: Repository, path: str) -> str | None:
         "profile/airootfs/etc/zsh/zprofile",
         "profile/airootfs/etc/zsh/zshenv",
         "profile/airootfs/etc/zsh/zshrc",
+        "packages/angelos-suite/rootfs/etc/zsh/zprofile",
+        "packages/angelos-suite/rootfs/etc/zsh/zshenv",
+        "packages/angelos-suite/rootfs/etc/zsh/zshrc",
     ):
         return "zsh"
     if not repo.is_file(path):
@@ -286,7 +290,7 @@ def detect_kind(repo: Repository, path: str) -> str | None:
 def check_german_ui(repo: Repository, report: Report) -> None:
     hits = 0
     for path in repo.files:
-        if not path.startswith("profile/airootfs/"):
+        if not path.startswith(("profile/airootfs/", "packages/angelos-suite/rootfs/")):
             continue
         if path.lower().endswith(BINARY_SUFFIXES):
             continue
@@ -304,7 +308,7 @@ def check_german_ui(repo: Repository, report: Report) -> None:
             if GERMAN_UI.search(stripped):
                 hits += 1
                 report.error(f"German UI text in {path}:{number}: {stripped[:120]}")
-    report.note(f"German UI text: {hits} error(s) under profile/airootfs")
+    report.note(f"German UI text: {hits} error(s) under profile/airootfs and packages/angelos-suite/rootfs")
 
 
 def main() -> int:

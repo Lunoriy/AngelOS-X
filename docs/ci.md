@@ -1,7 +1,9 @@
 # CI and merge bot
 
 Both workflows live in `.github/workflows/` and need no Arch build and no
-display.
+display. The suite files live in `packages/angelos-suite/rootfs/`; tests and
+`tools/ci-static-check.py` read them from there. The `make suite` package build
+and the ISO build need an Arch Linux host.
 
 ## CI (`ci.yml`)
 
@@ -23,14 +25,17 @@ when the merge bot calls it. Steps:
    - Required settings and `file_permissions` syntax in
      `profile/profiledef.sh`.
    - Repo paths named in `.github/workflows/*.yml` that do not exist.
-   - German UI text anywhere under `profile/airootfs/` (error).
+   - German UI text anywhere under `profile/airootfs/` and
+     `packages/angelos-suite/rootfs/` (error).
 4. Run the project tests that work without Arch or a display with
    `python3 tools/run-tests.py` (also available as `make test`). The runner
    starts every test in its own process with a timeout, prints a result table
    and a summary, and exits 1 when a test fails or times out. Known tests
    missing in a partial checkout, missing tools and Linux-only tests on other
    systems are reported as SKIP, not FAIL. Options: `--list`, `--only PATTERN`,
-   `--quiet`, `--json` and `--timeout SECONDS`. See
+   `--quiet`, `--json` and `--timeout SECONDS`. The suite tests under
+   `packages/angelos-suite/rootfs/` (including `tools/test-suite-package.py`
+   for the `angelos-suite` package) are discovered too. See
    [tools/README-tests.md](../tools/README-tests.md).
 
 All static checks and the test runner write their result to the job summary,

@@ -12,7 +12,8 @@ Checks:
   * angel-core and the angel/angelos-install wrappers: dispatcher, help text
     and helper targets
   * accidental secrets and private keys in tracked files
-  * German UI text in changed files under profile/airootfs (warning only)
+  * German UI text in changed files under profile/airootfs and the
+    angelos-suite package tree (warning only)
 
 Exit status is 1 when an error is found. Warnings never fail the run.
 The result is written to stdout and, when GITHUB_STEP_SUMMARY is set, appended
@@ -90,6 +91,7 @@ GENERATED_PREFIXES = (
     "profile/airootfs/usr/share/angelos/splash/",
     "__pycache__/", "tools/__pycache__/", "branding/__pycache__/",
     "kernel/src/", "kernel/pkg/", "kernel/linux-", "kernel/*.pkg.tar.zst",
+    "packages/angelos-suite/src/", "packages/angelos-suite/pkg/",
 )
 
 MAKE_ENGLISH = {
@@ -207,9 +209,9 @@ def detect_kind(repo: Repo, path: str) -> str | None:
     if low.endswith(".install"):
         return "bash"
     if path in (
-        "profile/airootfs/etc/zsh/zprofile",
-        "profile/airootfs/etc/zsh/zshenv",
-        "profile/airootfs/etc/zsh/zshrc",
+        "packages/angelos-suite/rootfs/etc/zsh/zprofile",
+        "packages/angelos-suite/rootfs/etc/zsh/zshenv",
+        "packages/angelos-suite/rootfs/etc/zsh/zshrc",
     ):
         return "zsh"
     if not repo.is_file(path):
@@ -448,7 +450,7 @@ def check_references(repo: Repo, report: Report) -> None:
         if not line.startswith("\t"):
             continue
         for match in re.finditer(
-            r"(?<![\w$@])((?:\./)?(?:tools|kernel|src|profile|keyring|branding)/[A-Za-z0-9_./*-]+|build\.sh)",
+            r"(?<![\w$@])((?:\./)?(?:tools|kernel|src|profile|keyring|branding|packages)/[A-Za-z0-9_./*-]+|build\.sh)",
             line,
         ):
             token = match.group(1)
@@ -507,7 +509,9 @@ def check_references(repo: Repo, report: Report) -> None:
     )
 
 
-BOOT_VIDEO_PATH = "profile/airootfs/usr/share/angelos/boot/angelos-orbital-loop.mp4"
+BOOT_VIDEO_PATH = "packages/angelos-suite/rootfs/usr/share/angelos/boot/angelos-orbital-loop.mp4"
+SUITE_TREE = "packages/angelos-suite/rootfs/"
+PROFILE_TREE = "profile/airootfs/"
 BOOT_VIDEO_SIZE = 227479
 BOOT_VIDEO_SHA256 = "46791b26913455009aab7c09aaf152b6f01f5de496c00c5f195a27473fd02de0"
 
@@ -527,8 +531,9 @@ def check_boot_video(repo: Repo, report: Report) -> None:
                 f"{BOOT_VIDEO_PATH}: SHA-256 {digest} != expected {BOOT_VIDEO_SHA256}"
             )
     for path in sorted(repo.tree):
-        if path.startswith("profile/airootfs/Wings/Orbital/") and path.lower().endswith(".mp4"):
-            report.error(f"{path}: duplicate boot video upload still exists")
+        if path.endswith("Wings/Orbital/") or "/Wings/Orbital/" in path:
+            if path.lower().endswith(".mp4"):
+                report.error(f"{path}: duplicate boot video upload still exists")
     report.note(
         f"Boot video: {BOOT_VIDEO_PATH} ({BOOT_VIDEO_SIZE} bytes, SHA-256 checked)"
     )
@@ -576,7 +581,7 @@ def check_german_ui(repo: Repo, changed: list[str], report: Report) -> None:
         return
     hits = 0
     for path in sorted(set(changed)):
-        if not path.startswith("profile/airootfs/") or not repo.is_file(path):
+        if not path.startswith((PROFILE_TREE, SUITE_TREE)) or not repo.is_file(path):
             continue
         kind = detect_kind(repo, path)
         if kind not in ("python", "bash", "zsh", "lua") and not path.endswith(".conf"):

@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Starter for the AngelOS! key bindings overview (also `angel keybinds`)."""
+import os
+import sys
+
+candidates = (
+    os.environ.get("ANGELOS_KEYS_DIR", ""),
+    os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "share", "angelos", "keybinds"),
+    "/usr/share/angelos/keybinds",
+)
+base = next((c for c in candidates if c and os.path.isfile(os.path.join(c, "keys.py"))), "")
+if not base:
+    print(
+        "angel-keys: key bindings package not found (keys.py missing under /usr/share/angelos/keybinds); "
+        "set ANGELOS_KEYS_DIR or reinstall the AngelOS key bindings files",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+sys.path.insert(0, base)
+try:
+    from keys import main  # noqa: E402
+except ImportError as exc:
+    print(f"angel-keys: cannot load keys.py from {base}: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+
+if __name__ == "__main__":
+    raise SystemExit(main())

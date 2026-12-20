@@ -50,10 +50,10 @@ KNOWN_TEST_FILES = (
     "tools/test-session-rescue.py",
     "tools/test-update-e2e.py",
     "kernel/source/assemble.sh",
-    "profile/airootfs/usr/share/angelos/bar/tests/test_bar.py",
-    "profile/airootfs/usr/share/angelos/launcher/tests/test_launcher.py",
-    "profile/airootfs/usr/share/angelos/shell/tests/test_shell.py",
-    "profile/airootfs/usr/share/angelos/tools/tests/test_desktop_tools.py",
+    "packages/angelos-suite/rootfs/usr/share/angelos/bar/tests/test_bar.py",
+    "packages/angelos-suite/rootfs/usr/share/angelos/launcher/tests/test_launcher.py",
+    "packages/angelos-suite/rootfs/usr/share/angelos/shell/tests/test_shell.py",
+    "packages/angelos-suite/rootfs/usr/share/angelos/tools/tests/test_desktop_tools.py",
 )
 
 DISCOVERY_PATTERNS = (
@@ -63,11 +63,11 @@ DISCOVERY_PATTERNS = (
     "tools/test_*.py",
     "bar/tests/test_*.py",
     "launcher/tests/test_*.py",
-    "profile/airootfs/usr/share/angelos/*/tests/test_*.py",
-    "profile/airootfs/usr/share/angelos/*/test_*.py",
+    "packages/angelos-suite/rootfs/usr/share/angelos/*/tests/test_*.py",
+    "packages/angelos-suite/rootfs/usr/share/angelos/*/test_*.py",
 )
 
-TUI_SELFTEST_FILE = "profile/airootfs/usr/share/angelos/tui/angelvd.py"
+TUI_SELFTEST_FILE = "packages/angelos-suite/rootfs/usr/share/angelos/tui/angelvd.py"
 TUI_SELFTEST_NAME = f"{TUI_SELFTEST_FILE} --selftest"
 
 EXTRA_REQUIREMENTS = {

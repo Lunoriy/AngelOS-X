@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BAR_DIR = ROOT / "profile/airootfs/usr/share/angelos/bar"
+BAR_DIR = ROOT / "packages/angelos-suite/rootfs/usr/share/angelos/bar"
 if str(BAR_DIR) not in sys.path:
     sys.path.insert(0, str(BAR_DIR))
 
@@ -377,7 +377,7 @@ class WiringTests(unittest.TestCase):
 
     def test_package_lists_include_printing(self):
         for rel in ("profile/packages.x86_64",
-                    "profile/airootfs/usr/share/angelos/install/packages"):
+                    "packages/angelos-suite/rootfs/usr/share/angelos/install/packages"):
             names = []
             for raw in (ROOT / rel).read_text(encoding="utf-8").splitlines():
                 line = raw.split("#", 1)[0].strip()
@@ -400,7 +400,7 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(os.readlink(link), target)
 
     def test_installer_enables_services_and_groups(self):
-        steps = (ROOT / "profile/airootfs/usr/share/angelos/tools/angelos-install-steps.sh"
+        steps = (ROOT / "packages/angelos-suite/rootfs/usr/share/angelos/tools/angelos-install-steps.sh"
                  ).read_text(encoding="utf-8")
         self.assertIn("for group in networkmanager bluetooth lp lpadmin; do", steps)
         self.assertIn("cups.service cups.socket avahi-daemon.service", steps)

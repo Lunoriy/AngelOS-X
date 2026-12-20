@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-AIROOT = ROOT / "profile" / "airootfs"
+AIROOT = ROOT / "packages" / "angelos-suite" / "rootfs"
 SHARE = AIROOT / "usr" / "share" / "angelos"
 SKEL = AIROOT / "etc" / "skel" / ".config"
 GLASS_PY = SHARE / "angel_glass.py"

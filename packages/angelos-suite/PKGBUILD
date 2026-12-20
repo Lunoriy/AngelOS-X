@@ -1,0 +1,166 @@
+# Maintainer: AngelOS! Project <https://github.com/Lunoriy/AngelOS-X>
+#
+# angelos-suite - the AngelOS! desktop suite as one package.
+#
+# Contains every suite file that used to be copied loose from the ISO profile:
+#   /usr/local/bin/angel* (and mai)
+#   /Wings/Mai/**
+#   /usr/share/angelos/** (except VERSION, kernel/, keys/, repo/, splash/)
+#   /usr/share/applications/angel*.desktop
+#   /usr/share/doc/angelos/**
+#   /usr/lib/firefox/distribution/policies.json
+#   /etc/angelos/**, /etc/zsh/**, suite systemd units, tmpfiles, polkit rule,
+#   /etc/pacman.d/angelos-repo.conf, /etc/skel/.config suite configs
+#
+# Version: read from the repository file VERSION (single source).
+# Build:   make suite   (runs makepkg here and adds the package to the
+#          offline repository in profile/repo)
+#
+# The install script only refreshes the desktop database. It never enables
+# services; the installer enables the units on the target system.
+
+pkgname=angelos-suite
+pkgver=1.0
+pkgrel=1
+pkgdesc='AngelOS! desktop suite: shell, bar, launcher, files, players and installer'
+arch=('any')
+url='https://github.com/Lunoriy/AngelOS-X'
+license=('GPL-2.0-only')
+install=angelos-suite.install
+
+# Single version source: VERSION in the repository root (../../VERSION from
+# this directory). When VERSION is missing the package fails to build instead
+# of shipping a wrong version.
+_angelos_version() {
+  local file value
+  for file in "${startdir:-.}/../../VERSION" "${BASH_SOURCE[0]%/*}/../../VERSION"; do
+    [[ -r $file ]] || continue
+    value=$(sed -n 's/^ANGELOS_VERSION="\([^"]*\)"[[:space:]]*$/\1/p' "$file" | head -n 1)
+    if [[ -n $value ]]; then
+      printf '%s' "$value"
+      return 0
+    fi
+  done
+  return 1
+}
+pkgver=$(_angelos_version) || {
+  printf 'ERROR: cannot read ANGELOS_VERSION from %s\n' '../../VERSION' >&2
+  exit 1
+}
+
+depends=(
+  'bash' 'coreutils' 'util-linux' 'procps-ng' 'systemd' 'pacman'
+  'sudo' 'polkit' 'python' 'gnupg' 'libpwquality' 'curl' 'git'
+  'xdg-utils' 'xdg-user-dirs'
+  # AngelShell and terminal tools
+  'zsh' 'zsh-autosuggestions' 'zsh-syntax-highlighting' 'fzf'
+  'btop' 'fastfetch' 'eza'
+  # File manager and preview helpers
+  'yazi' 'fd' 'ripgrep' '7zip' 'poppler' 'ffmpeg' 'wl-clipboard'
+  # Players (libVLC engine, mpv for the media TUI, start sound)
+  'vlc' 'libvlc' 'vlc-plugins-base' 'vlc-plugins-extra'
+  'vlc-plugins-video-output' 'vlc-plugin-pulse' 'mpv' 'sound-theme-freedesktop'
+  # GTK 3 glass UI (bar, launcher, Angel Player, AngelOS VLC)
+  'gtk3' 'python-gobject' 'python-cairo' 'gtk-layer-shell'
+  # Hyprland session
+  'hyprland' 'hyprlock' 'hypridle' 'hyprpaper' 'xdg-desktop-portal-hyprland'
+  'kitty' 'ttf-jetbrains-mono-nerd'
+  # Desktop tools and bar helpers
+  'brightnessctl' 'libnotify' 'grim' 'slurp' 'wf-recorder' 'cliphist'
+  # Network, Bluetooth and audio back ends
+  'networkmanager' 'bluez' 'bluez-utils'
+  'pipewire' 'pipewire-pulse' 'wireplumber' 'alsa-utils' 'alsa-ucm-conf'
+)
+optdepends=(
+  'power-profiles-daemon: laptop power profiles in the bar (greyed out if absent)'
+  'mpvpaper: video wallpapers in angelbg (AUR, not in the image)'
+  'cava: audio visualizer for the terminal (optional installer package)'
+  'firefox: browser with the AngelOS Glass profile theme'
+  'discord: Discord client patched by `angel vencord`'
+  'noto-fonts: fallback fonts for desktop apps'
+  'noto-fonts-emoji: emoji fonts for desktop apps'
+)
+
+# Config files that pacman must treat as configuration (keep user edits and
+# write .pacnew on upgrades): everything under /etc/angelos, the AngelShell
+# config in /etc/zsh, the repository channel include, and the skel defaults.
+backup=(
+  'etc/angelos/boot-video.conf'
+  'etc/angelos/boot.conf'
+  'etc/angelos/channel'
+  'etc/angelos/channels/nightly.conf'
+  'etc/angelos/channels/preview.conf'
+  'etc/angelos/channels/stable.conf'
+  'etc/angelos/mai.conf'
+  'etc/angelos/release'
+  'etc/angelos/session-user'
+  'etc/angelos/terminal.conf'
+  'etc/pacman.d/angelos-repo.conf'
+  'etc/skel/.config/angelos/mai.conf'
+  'etc/skel/.config/angelos/settings.conf'
+  'etc/skel/.config/angelvd/config.conf'
+  'etc/skel/.config/btop/btop.conf'
+  'etc/skel/.config/btop/themes/angelos-mono.theme'
+  'etc/skel/.config/btop/themes/angelos.theme'
+  'etc/skel/.config/fastfetch/angelos-ascii.txt'
+  'etc/skel/.config/fastfetch/angelos.png'
+  'etc/skel/.config/fastfetch/angelos.txt'
+  'etc/skel/.config/fastfetch/config-image.jsonc'
+  'etc/skel/.config/fastfetch/config-plain.jsonc'
+  'etc/skel/.config/fastfetch/config.jsonc'
+  'etc/skel/.config/hypr/conf/appearance.lua'
+  'etc/skel/.config/hypr/conf/glass.lua'
+  'etc/skel/.config/hypr/conf/autostart.lua'
+  'etc/skel/.config/hypr/conf/input.lua'
+  'etc/skel/.config/hypr/conf/keybinds.lua'
+  'etc/skel/.config/hypr/conf/rules.lua'
+  'etc/skel/.config/hypr/conf/theme.lua'
+  'etc/skel/.config/hypr/hypridle.conf'
+  'etc/skel/.config/hypr/hyprland.lua'
+  'etc/skel/.config/hypr/hyprlock.conf'
+  'etc/skel/.config/hypr/hyprpaper.conf'
+  'etc/skel/.config/kitty/angel-glass.conf'
+  'etc/skel/.config/kitty/angel-opacity.conf'
+  'etc/skel/.config/kitty/angel-theme.conf'
+  'etc/skel/.config/kitty/kitty.conf'
+  'etc/skel/.config/yazi/keymap.toml'
+  'etc/skel/.config/yazi/theme.toml'
+  'etc/skel/.config/yazi/yazi.toml'
+  'etc/zsh/zprofile'
+  'etc/zsh/zshenv'
+  'etc/zsh/zshrc'
+)
+
+# No download: the complete file tree lives in rootfs/ next to this PKGBUILD.
+# The package is arch=any (scripts, configs and media only); angelbootd is a
+# compiled x86_64 artifact built by `make angelbootd` and stays in the profile.
+source=()
+options=('!strip' '!debug')
+
+package() {
+  local src="${startdir}/rootfs"
+  [[ -d $src/usr/local/bin && -d $src/usr/share/angelos ]] || {
+    printf 'ERROR: %s is incomplete (suite rootfs missing).\n' "$src" >&2
+    exit 1
+  }
+
+  install -d "$pkgdir"
+  cp -a --no-preserve=ownership "${src}/." "${pkgdir}/"
+
+  # Normalise modes: directories 0755, files 0644, executables 0755. The
+  # executable set is explicit so a lost Git bit cannot ship a tool that
+  # cannot start.
+  find "$pkgdir" -type d -exec chmod 0755 {} +
+  find "$pkgdir" -type f -exec chmod 0644 {} +
+  chmod 0755 \
+    "$pkgdir/usr/local/bin/"* \
+    "$pkgdir/Wings/Mai/mai" \
+    "$pkgdir/usr/share/angelos/preset/test-icons.sh" \
+    "$pkgdir/usr/share/angelos/tools/angel-core" \
+    "$pkgdir/usr/share/angelos/tools/angel-core-lib.sh" \
+    "$pkgdir/usr/share/angelos/tools/angel-doctor" \
+    "$pkgdir/usr/share/angelos/tools/angelos-install-core" \
+    "$pkgdir/usr/share/angelos/tools/angelos-install-helpers.sh" \
+    "$pkgdir/usr/share/angelos/tools/angelos-install-steps.sh" \
+    "$pkgdir/usr/share/angelos/tui/angelvd.py"
+}

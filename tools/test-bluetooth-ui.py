@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-BAR_DIR = ROOT / "profile" / "airootfs" / "usr" / "share" / "angelos" / "bar"
+BAR_DIR = ROOT / "packages" / "angelos-suite" / "rootfs" / "usr" / "share" / "angelos" / "bar"
 sys.path.insert(0, str(BAR_DIR))
 
 import bar_netbt  # noqa: E402

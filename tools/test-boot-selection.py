@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "profile/airootfs/usr/local/bin/angel-boot-video"
+SCRIPT = ROOT / "packages/angelos-suite/rootfs/usr/local/bin/angel-boot-video"
 
 failures = 0
 

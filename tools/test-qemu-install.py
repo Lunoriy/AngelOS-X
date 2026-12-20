@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for the unattended installer option and QEMU install helpers.
 
-The installer tests source tools/../profile/.../angelos-install-core in bash,
+The installer tests source packages/angelos-suite/rootfs/.../angelos-install-core in bash,
 replace system-dependent functions with stubs and run the real option parsing,
 validation and dry-run installer logic. No root, block device or QEMU needed.
 """
@@ -18,8 +18,9 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
-CORE = ROOT / "profile" / "airootfs" / "usr" / "share" / "angelos" / "tools" / "angelos-install-core"
-ANGEL_PASSWD = ROOT / "profile" / "airootfs" / "usr" / "local" / "bin" / "angel-passwd"
+SUITE = ROOT / "packages" / "angelos-suite" / "rootfs"
+CORE = SUITE / "usr" / "share" / "angelos" / "tools" / "angelos-install-core"
+ANGEL_PASSWD = SUITE / "usr" / "local" / "bin" / "angel-passwd"
 
 sys.path.insert(0, str(TOOLS))
 

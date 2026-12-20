@@ -3,20 +3,24 @@
 # ============================================================================
 #  make-iso-repo.sh - complete offline repository for the installer ISO
 #
-#  Builds the AngelOS! Kernel 1.0 (Fable) from the linux-angel package and then
+#  Takes the locally built angelos-suite and linux-angel packages and then
 #  downloads all target packages, dependencies and optional installer packages
 #  to profile/repo. build.sh copies this repository into the live system;
-#  the installer uses only this local source.
+#  the installer and the live ISO install packages from it, including
+#  angelos-suite. The loose suite files are no longer in the profile.
 #
 #  Requirements: Arch Linux, pacman, repo-add, internet only for the ISO build.
+#  Run `make suite` and `make kernel` before this script.
 # ============================================================================
 set -Eeuo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 REPO="$ROOT/profile/repo"
 TMP="$ROOT/build/iso-repo-root"
-PACKAGE_LIST="$ROOT/profile/airootfs/usr/share/angelos/install/packages"
-EXTRA_CATALOG="$ROOT/profile/airootfs/usr/share/angelos/install/extra-packages.tsv"
+SUITE_DIR="$ROOT/packages/angelos-suite"
+SUITE_PACKAGE="angelos-suite"
+PACKAGE_LIST="$ROOT/packages/angelos-suite/rootfs/usr/share/angelos/install/packages"
+EXTRA_CATALOG="$ROOT/packages/angelos-suite/rootfs/usr/share/angelos/install/extra-packages.tsv"
 PACMAN_CONF=${PACMAN_CONF:-/etc/pacman.conf}
 
 fail() {
@@ -60,9 +64,23 @@ mapfile -t kernel_packages < <(
 ((${#kernel_packages[@]} > 0)) ||
   fail "Kernel package missing - run 'make kernel' first."
 
+mapfile -t suite_packages < <(
+  find "$SUITE_DIR" -maxdepth 1 -type f -name 'angelos-suite-*.pkg.tar.zst' -print | sort
+)
+((${#suite_packages[@]} > 0)) ||
+  fail "Suite package missing - run 'make suite' first."
+
+# The suite package is installed into the live ISO and into the target. It is
+# already local, so pacman gets it from the temporary repository below; its
+# dependencies are resolved and downloaded like every other package.
+if [[ " ${packages[*]} " != *" ${SUITE_PACKAGE} "* ]]; then
+  packages+=("${SUITE_PACKAGE}")
+fi
+
 printf '>>> Preparing offline repository\n'
 printf '    Kernel: %s\n' "$(basename "${kernel_packages[0]}")"
-printf '    Packages: %d entries from base and extra list\n' "${#packages[@]}"
+printf '    Suite:  %s\n' "$(basename "${suite_packages[0]}")"
+printf '    Packages: %d entries from base, extra list and suite\n' "${#packages[@]}"
 
 # The repository is rebuilt from scratch on every run so no stale or
 # unneeded packages end up in the ISO.
@@ -71,9 +89,10 @@ rm -f "$REPO"/*.pkg.tar.* "$REPO"/angelos-local.db* "$REPO"/angelos-local.files*
 rm -rf "${TMP:?}"
 mkdir -p "$REPO" "$TMP/var/lib/pacman"
 cp "${kernel_packages[@]}" "$REPO"/
+cp "${suite_packages[@]}" "$REPO"/
 
-# For dependency resolution of linux-angel, a local repository with the
-# kernel package is temporarily added to the pacman config.
+# For dependency resolution of linux-angel and angelos-suite, a local
+# repository with both packages is temporarily added to the pacman config.
 CUSTOM_CONF="$TMP/pacman-custom.conf"
 cp "$PACMAN_CONF" "$CUSTOM_CONF"
 cat >>"$CUSTOM_CONF" <<EOF
@@ -82,7 +101,8 @@ cat >>"$CUSTOM_CONF" <<EOF
 SigLevel = Optional TrustAll
 Server = file://$REPO
 EOF
-repo-add "$REPO/angelos-custom.db.tar.zst" "${kernel_packages[@]}" >/dev/null
+repo-add "$REPO/angelos-custom.db.tar.zst" \
+  "${kernel_packages[@]}" "${suite_packages[@]}" >/dev/null
 
 printf '>>> Syncing package database (build machine)\n'
 # An empty temporary DBPath simulates a target system not installed yet.
@@ -119,4 +139,5 @@ repo-add "$REPO/angelos-local.db.tar.zst" "${archives[@]}" >/dev/null
 printf '\n>>> Offline repository ready:\n'
 printf '    %s packages, %s\n' "${#archives[@]}" "$(du -sh "$REPO" | cut -f1)"
 printf '    Kernel: %s\n' "$(basename "${kernel_packages[0]}")"
+printf '    Suite:  %s\n' "$(basename "${suite_packages[0]}")"
 printf '    The installer reads only file:///usr/share/angelos/repo.\n'

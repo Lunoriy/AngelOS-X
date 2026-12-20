@@ -4,6 +4,7 @@
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+SUITE="$ROOT/packages/angelos-suite/rootfs"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -22,8 +23,8 @@ chmod +x "$tmp/fzf"
 
 export TZ=UTC
 PATH="$tmp:$PATH" HISTFILE="$tmp/history" FZF_OUT="$tmp/formatted" \
-  ANGELOS_CLI_CORE="$ROOT/profile/airootfs/usr/share/angelos/tools/angel-core" \
-  bash "$ROOT/profile/airootfs/usr/local/bin/angel" history </dev/null >/dev/null
+  ANGELOS_CLI_CORE="$SUITE/usr/share/angelos/tools/angel-core" \
+  bash "$SUITE/usr/local/bin/angel" history </dev/null >/dev/null
 
 expected1=$(date -u -d @1700000000 '+%Y-%m-%d %H:%M')
 expected2=$(date -u -d @1700000060 '+%Y-%m-%d %H:%M')

@@ -14,15 +14,21 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-AIROOTFS = ROOT / "profile" / "airootfs"
-HYPR = AIROOTFS / "etc" / "skel" / ".config" / "hypr"
-SYSTEMD = AIROOTFS / "etc" / "systemd" / "system"
-BINDIR = AIROOTFS / "usr" / "local" / "bin"
+# The AngelOS! suite ships as the package angelos-suite from this source tree.
+SUITE = ROOT / "packages" / "angelos-suite" / "rootfs"
+# Live-only files and enablement links stay in the ISO profile.
+PROFILE_ROOT = ROOT / "profile" / "airootfs"
+HYPR = SUITE / "etc" / "skel" / ".config" / "hypr"
+# Suite unit files are packaged; the live .wants links and the autologin
+# drop-in stay in the profile.
+SYSTEMD = SUITE / "etc" / "systemd" / "system"
+LIVE_SYSTEMD = PROFILE_ROOT / "etc" / "systemd" / "system"
+BINDIR = SUITE / "usr" / "local" / "bin"
 ANGELBG = BINDIR / "angelbg"
 SESSION = BINDIR / "angel-session"
-BAR = AIROOTFS / "usr" / "share" / "angelos" / "bar" / "bar.py"
+BAR = SUITE / "usr" / "share" / "angelos" / "bar" / "bar.py"
 PACKAGES = ROOT / "profile" / "packages.x86_64"
-EXTRA_PACKAGES = AIROOTFS / "usr" / "share" / "angelos" / "install" / "extra-packages.tsv"
+EXTRA_PACKAGES = SUITE / "usr" / "share" / "angelos" / "install" / "extra-packages.tsv"
 
 BIN_PACKAGE_MAP = {
     "kitty": "kitty",
@@ -206,7 +212,7 @@ class HyprStaticTests(unittest.TestCase):
         self.assertRegex(conf, r"(?m)^\s*wallpaper\s*\{")
         self.assertRegex(conf, r"(?m)^\s*path\s*=\s*/usr/share/angelos/backgrounds/angelos-auriel\.jpg\s*$")
         self.assertRegex(conf, r"(?m)^\s*ipc\s*=\s*true\s*$")
-        asset = AIROOTFS / "usr" / "share" / "angelos" / "backgrounds" / "angelos-auriel.jpg"
+        asset = SUITE / "usr" / "share" / "angelos" / "backgrounds" / "angelos-auriel.jpg"
         self.assertTrue(asset.is_file())
         self.assertGreater(asset.stat().st_size, 0)
 
@@ -221,25 +227,25 @@ class HyprStaticTests(unittest.TestCase):
         self.assertIn("command -v Hyprland", text)
         self.assertIn('"$HYPRLAND_BIN"', text)
         self.assertNotIn("\nHyprland >>", text)
-        zprofile = (AIROOTFS / "etc" / "zsh" / "zprofile").read_text(encoding="utf-8")
+        zprofile = (SUITE / "etc" / "zsh" / "zprofile").read_text(encoding="utf-8")
         self.assertIn("/usr/local/bin/angel-session", zprofile)
 
 
 class SystemdOrderTests(unittest.TestCase):
     def test_autologin_dropin_orders_network_and_user_setup(self):
-        text = (SYSTEMD / "getty@tty1.service.d" / "autologin.conf").read_text(encoding="utf-8")
+        text = (LIVE_SYSTEMD / "getty@tty1.service.d" / "autologin.conf").read_text(encoding="utf-8")
         self.assertIn("--autologin angel", text)
         for unit in ("angelos-user-setup.service", "NetworkManager.service"):
             self.assertRegex(text, rf"(?m)^Wants=.*\b{re.escape(unit)}\b")
             self.assertRegex(text, rf"(?m)^After=.*\b{re.escape(unit)}\b")
 
     def test_getty_tty1_is_enabled(self):
-        link = SYSTEMD / "getty.target.wants" / "getty@tty1.service"
+        link = LIVE_SYSTEMD / "getty.target.wants" / "getty@tty1.service"
         self.assertTrue(link.is_symlink(), f"{link} is not a symlink")
         self.assertTrue(os.readlink(link).endswith("getty@tty1.service"))
 
     def test_boot_video_wanted_by_sysinit_without_conflicts(self):
-        link = SYSTEMD / "sysinit.target.wants" / "angelos-boot-video.service"
+        link = LIVE_SYSTEMD / "sysinit.target.wants" / "angelos-boot-video.service"
         self.assertTrue(link.is_symlink(), f"{link} is not a symlink")
         self.assertTrue(os.readlink(link).endswith("angelos-boot-video.service"))
         boot_video = (SYSTEMD / "angelos-boot-video.service").read_text(encoding="utf-8")
@@ -363,7 +369,7 @@ class SingleInstanceTests(unittest.TestCase):
             self.assertEqual("LOCKED", proc.stdout.strip(), proc.stderr)
 
     def test_clipboard_watcher_has_lock(self):
-        tools = (AIROOTFS / "usr" / "share" / "angelos" / "tools" / "desktop_tools.py").read_text(
+        tools = (SUITE / "usr" / "share" / "angelos" / "tools" / "desktop_tools.py").read_text(
             encoding="utf-8"
         )
         self.assertIn("clip-watch.lock", tools)

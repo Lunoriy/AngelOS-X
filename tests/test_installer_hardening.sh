@@ -5,8 +5,10 @@
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-BIN="$ROOT/profile/airootfs/usr/local/bin"
-SHARE="$ROOT/profile/airootfs/usr/share/angelos"
+SUITE="$ROOT/packages/angelos-suite/rootfs"
+PROFILE="$ROOT/profile/airootfs"
+BIN="$SUITE/usr/local/bin"
+SHARE="$SUITE/usr/share/angelos"
 TOOLS="$SHARE/tools"
 CORE="$TOOLS/angel-core"
 INSTALL_CORE="$TOOLS/angelos-install-core"

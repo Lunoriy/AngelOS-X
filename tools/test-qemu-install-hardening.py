@@ -22,8 +22,9 @@ from types import SimpleNamespace
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
-CORE = ROOT / "profile" / "airootfs" / "usr" / "share" / "angelos" / "tools" / "angelos-install-core"
-ANGEL_PASSWD = ROOT / "profile" / "airootfs" / "usr" / "local" / "bin" / "angel-passwd"
+SUITE = ROOT / "packages" / "angelos-suite" / "rootfs"
+CORE = SUITE / "usr" / "share" / "angelos" / "tools" / "angelos-install-core"
+ANGEL_PASSWD = SUITE / "usr" / "local" / "bin" / "angel-passwd"
 
 sys.path.insert(0, str(TOOLS))
 

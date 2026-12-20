@@ -7,11 +7,15 @@
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-BIN="$ROOT/profile/airootfs/usr/local/bin"
-SHARE="$ROOT/profile/airootfs/usr/share/angelos"
+# The suite ships as package angelos-suite from this source tree.
+SUITE="$ROOT/packages/angelos-suite/rootfs"
+PROFILE="$ROOT/profile/airootfs"
+BIN="$SUITE/usr/local/bin"
+SHARE="$SUITE/usr/share/angelos"
 TOOLS="$SHARE/tools"
 CORE="$TOOLS/angel-core"
 INSTALL_CORE="$TOOLS/angelos-install-core"
+INSTALL_STEPS="$TOOLS/angelos-install-steps.sh"
 BOOTVIDEO="$BIN/angel-boot-video"
 
 tmp=$(mktemp -d)
@@ -536,78 +540,103 @@ EOF
 }
 
 test_installer_copy_list() {
-  local -a listed=() missing=() extra=()
-  local -a missing_paths=()
-  local name entry rel
+  local -a copied=() missing=() suite_copied=()
+  local entry desktop
 
-  mapfile -t listed < <(awk '/^copy_live_assets\(\) \{/{f=1; next} f && /^}/{exit} f' "$INSTALL_CORE" \
-    | grep -oE '/usr/local/bin/[A-Za-z0-9_.-]+' | sed 's|.*/||' | sort -u)
-  if ((${#listed[@]} == 0)); then
-    bad "installer copy list" "no /usr/local/bin entries parsed from $INSTALL_CORE"
+  # The installer copies only live-only files and ISO build artifacts. The
+  # suite itself is installed as package angelos-suite via pacstrap.
+  mapfile -t copied < <(awk '/^copy_live_assets\(\) \{/{f=1; next} f && /^}/{exit} f' "$INSTALL_CORE" \
+    | awk '/for path in \\/{f=1; next} f && /; do/{exit} f' \
+    | sed 's/[[:space:]\\]//g' | grep '^/' | sort -u)
+  if ((${#copied[@]} == 0)); then
+    bad "installer copy list" "no copy paths parsed from $INSTALL_CORE"
     return
   fi
 
-  for name in "${listed[@]}"; do
-    case $name in
-      angelbootd) continue ;; # daemon binary built by `make iso`, not tracked
+  # No suite file may be copied loose. keys/ and splash/ are generated at ISO
+  # build time, angelbootd is compiled by `make angelbootd`.
+  for entry in "${copied[@]}"; do
+    case $entry in
+      /usr/local/bin/angelbootd) continue ;;
+      /usr/share/angelos/keys/*|/usr/share/angelos/splash*) continue ;;
     esac
-    [[ -e $BIN/$name ]] || missing+=("$name")
+    case $entry in
+      /usr/local/bin/*|/usr/share/angelos/*|/usr/share/applications/*|\
+      /usr/share/doc/angelos*|/etc/angelos*|/etc/zsh*|/etc/skel*|/Wings/*)
+        suite_copied+=("$entry") ;;
+    esac
+  done
+  if ((${#suite_copied[@]} == 0)); then
+    ok "installer copy list contains no suite files"
+  else
+    bad "installer copy list" "suite paths are still copied loose: ${suite_copied[*]}"
+  fi
+
+  # Every copied path must exist in the live tree: live-only files in
+  # profile/airootfs, suite-root files only for generated artifacts.
+  for entry in "${copied[@]}"; do
+    case $entry in
+      /usr/local/bin/angelbootd) continue ;; # built by make angelbootd, installed by build.sh
+      /usr/share/angelos/keys/*) [[ -r $ROOT/keys/angelos-repo.asc ]] || missing+=("$entry (keys/angelos-repo.asc missing)") ;;
+      /usr/share/angelos/splash*) continue ;; # rendered by make assets
+      *) [[ -e $PROFILE$entry ]] || missing+=("$entry") ;;
+    esac
   done
   if ((${#missing[@]} == 0)); then
-    ok "installer copy list entries exist in /usr/local/bin"
+    ok "installer copy list paths exist in the live tree"
   else
-    bad "installer copy list" "lists missing /usr/local/bin scripts: ${missing[*]}"
+    bad "installer copy list" "paths missing from the live tree: ${missing[*]}"
   fi
 
-  # Every shipped script must reach the target, except helpers that only
-  # create the live ISO user (their systemd unit is live-only too).
-  local live_only=" angel-user-setup "
+  if grep -q 'for angelos_item in /usr/share/angelos/\*' "$INSTALL_CORE"; then
+    bad "installer copy list" "the /usr/share/angelos glob copy is still present"
+  else
+    ok "installer no longer copies /usr/share/angelos/* loose"
+  fi
+
+  if grep -q 'readonly SUITE_PACKAGE="angelos-suite"' "$INSTALL_CORE" \
+    && grep -q 'packages+=("$SUITE_PACKAGE")' "$INSTALL_STEPS"; then
+    ok "installer installs package angelos-suite via pacstrap"
+  else
+    bad "installer suite package" "SUITE_PACKAGE is not added to the pacstrap package set"
+  fi
+
+  # The package must carry every shipped suite script and desktop entry, and
+  # none of them may be left loose in the profile.
+  local -a pkg_missing=() loose_bins=() loose_desktop=() desktop_missing=()
   for entry in $(ls "$BIN" | sort); do
-    [[ $live_only == *" $entry "* ]] && continue
-    if [[ " ${listed[*]} " != *" $entry "* ]]; then
-      extra+=("$entry")
-    fi
+    [[ -f $BIN/$entry && -x $BIN/$entry ]] || pkg_missing+=("$entry")
   done
-  if ((${#extra[@]} == 0)); then
-    ok "installer copy list covers all shipped /usr/local/bin scripts"
+  if ((${#pkg_missing[@]} == 0)); then
+    ok "suite package ships all /usr/local/bin scripts as executables"
   else
-    bad "installer copy list" "forgot to copy: ${extra[*]}"
+    bad "suite package" "missing or not executable in usr/local/bin: ${pkg_missing[*]}"
   fi
-
-  # The remaining copy_live_assets paths must exist in the profile tree.
-  while IFS= read -r entry; do
-    case $entry in
-      /usr/local/bin/*) continue ;;
-      /etc/systemd/system/getty@tty1.service.d/boot-video.conf) continue ;; # copied separately
-    esac
-    rel="profile/airootfs$entry"
-    [[ -e $ROOT/$rel ]] || missing_paths+=("$entry")
-  done < <(awk '/for path in \\/{f=1; next} f && /; do/{exit} f' "$INSTALL_CORE" \
-    | sed 's/[[:space:]\\]//g' | grep '^/')
-  if ((${#missing_paths[@]} == 0)); then
-    ok "installer copy list paths exist in profile/airootfs"
-  else
-    bad "installer copy list" "paths missing from profile/airootfs: ${missing_paths[*]}"
-  fi
-
-  if grep -q 'for angelos_item in /usr/share/angelos/\*' "$INSTALL_CORE" \
-    && grep -q '== repo \]\] && continue' "$INSTALL_CORE"; then
-    ok "installer copies /usr/share/angelos/* except repo"
-  else
-    bad "installer copy list" "the /usr/share/angelos glob copy is missing"
-  fi
-
-  local -a desktop_missing=()
-  local desktop
-  for desktop in "$ROOT"/profile/airootfs/usr/share/applications/*.desktop; do
-    [[ -f $desktop ]] || continue
-    grep -qF "/usr/share/applications/${desktop##*/}" "$INSTALL_CORE" \
-      || desktop_missing+=("${desktop##*/}")
+  for entry in "$ROOT"/profile/airootfs/usr/local/bin/*; do
+    [[ -e $entry ]] || continue
+    loose_bins+=("${entry##*/}")
   done
-  if ((${#desktop_missing[@]} == 0)); then
-    ok "installer copy list covers all shipped desktop entries"
+  if ((${#loose_bins[@]} == 0)); then
+    ok "profile has no loose /usr/local/bin suite scripts"
   else
-    bad "installer copy list" "forgot to copy desktop entries: ${desktop_missing[*]}"
+    bad "suite package" "scripts still loose in profile/airootfs/usr/local/bin: ${loose_bins[*]}"
+  fi
+  for desktop in "$ROOT"/profile/airootfs/usr/share/applications/angel*.desktop; do
+    [[ -e $desktop ]] && loose_desktop+=("${desktop##*/}")
+  done
+  if ((${#loose_desktop[@]} == 0)); then
+    ok "profile has no loose desktop entries"
+  else
+    bad "suite package" "desktop entries still loose in profile: ${loose_desktop[*]}"
+  fi
+  local desktops=0
+  for desktop in "$SUITE"/usr/share/applications/angel*.desktop; do
+    [[ -f $desktop ]] && desktops=$((desktops + 1))
+  done
+  if ((desktops > 0)); then
+    ok "desktop entries ship only in the package ($desktops files)"
+  else
+    bad "suite package" "no desktop entries found in the suite package"
   fi
 }
 
@@ -687,7 +716,7 @@ test_mai_cli() {
   if ((rc != 0)); then
     printf '%s\n' "$out" >&2
   fi
-  if bash -n "$BIN/mai" && bash -n "$ROOT/profile/airootfs/Wings/Mai/mai"; then
+  if bash -n "$BIN/mai" && bash -n "$SUITE/Wings/Mai/mai"; then
     ok "bash -n mai scripts"
   else
     bad "bash -n mai scripts" "syntax error"
@@ -715,7 +744,7 @@ test_boot_video_asset() {
   digest=$(sha256sum "$asset" | awk '{print $1}')
   check_eq "boot video asset SHA-256" \
     "46791b26913455009aab7c09aaf152b6f01f5de496c00c5f195a27473fd02de0" "$digest"
-  if find "$ROOT/profile/airootfs/Wings/Orbital" -maxdepth 1 -type f -name '*.mp4' 2>/dev/null | grep -q .; then
+  if find "$PROFILE/Wings/Orbital" "$SUITE/Wings/Orbital" -maxdepth 1 -type f -name '*.mp4' 2>/dev/null | grep -q .; then
     bad "boot video duplicate" "Wings/Orbital still contains an mp4 upload"
   else
     ok "boot video has no duplicate upload"

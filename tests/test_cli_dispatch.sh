@@ -4,8 +4,9 @@
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-CORE="$ROOT/profile/airootfs/usr/share/angelos/tools/angel-core"
-ANGEL="$ROOT/profile/airootfs/usr/local/bin/angel"
+SUITE="$ROOT/packages/angelos-suite/rootfs"
+CORE="$SUITE/usr/share/angelos/tools/angel-core"
+ANGEL="$SUITE/usr/local/bin/angel"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 stubs="$tmp/bin"

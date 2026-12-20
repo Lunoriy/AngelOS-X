@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-AIROOT = ROOT / "profile" / "airootfs"
+AIROOT = ROOT / "packages" / "angelos-suite" / "rootfs"
 THEME = AIROOT / "usr" / "share" / "angelos" / "firefox" / "theme"
 CSS = THEME / "chrome" / "userChrome.css"
 USER_JS = THEME / "user.js"
@@ -100,10 +100,11 @@ def test_static() -> None:
           re.search(r"^firefox$", packages, re.M) is not None)
     installer_core = (CORE.parent / "angelos-install-core").read_text(encoding="utf-8")
     installer_steps = (CORE.parent / "angelos-install-steps.sh").read_text(encoding="utf-8")
-    check("installer copies angel-firefox-theme",
-          "/usr/local/bin/angel-firefox-theme" in installer_core)
-    check("installer copies /usr/share/angelos (theme)",
-          "/usr/share/angelos/*" in installer_core)
+    check("installer installs the angelos-suite package",
+          'readonly SUITE_PACKAGE="angelos-suite"' in installer_core
+          and 'packages+=("$SUITE_PACKAGE")' in installer_steps)
+    check("package ships angel-firefox-theme and the Firefox policy",
+          SCRIPT.is_file() and all(path.is_file() for path in POLICIES))
     check("installer enables the glass profile for the new user",
           "angel-firefox-theme on --user" in installer_steps)
 
