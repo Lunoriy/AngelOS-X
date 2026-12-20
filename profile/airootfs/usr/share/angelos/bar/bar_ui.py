@@ -20,7 +20,11 @@ from pathlib import Path
 import bar_model as model
 import bar_netbt as netbt
 import bar_theme
+import bar_update
 from bar_model import ICONS, MenuState, NotificationCenter, StatusState
+from bar_calendar_ui import CalendarOverlayMixin
+from bar_notifications_ui import NotificationsMixin
+from bar_update_ui import UpdatePanelMixin
 
 BAR_HEIGHT = bar_theme.BAR_HEIGHT
 BAR_MARGIN = bar_theme.BAR_MARGIN
@@ -70,7 +74,7 @@ def _setup_layer(GtkLayerShell, window, namespace: str, layer, anchors: dict,
         GtkLayerShell.set_margin(window, edge, int(value))
 
 
-class BarUi:
+class BarUi(UpdatePanelMixin, CalendarOverlayMixin, NotificationsMixin):
     """Builds and drives the bar, control center and calendar."""
 
     def __init__(self, app, probe, server=None):
@@ -107,6 +111,9 @@ class BarUi:
         self._settings_mtime = 0.0
         self.palette = bar_theme.resolve_theme()
         self.server = server
+        self.updates = bar_update.UpdateMonitor()
+        self._update_signature = None
+        self._update_dialog = None
 
         self._build_windows()
         self._apply_theme(force=True)
@@ -115,6 +122,7 @@ class BarUi:
         self._refresh_net()
         self._refresh_workspaces()
         self._refresh_info()
+        self._refresh_updates()
         self._start_timers()
 
     # --- window construction ---------------------------------------------
@@ -257,6 +265,8 @@ class BarUi:
             grid.attach(value, 1, index, 1, 1)
             self.info_labels[key] = value
         panel.pack_start(grid, False, False, 0)
+
+        self._build_update_section(panel)
 
         # Quick toggles
         panel.pack_start(self._section_title("Quick"), False, False, 0)
@@ -485,58 +495,6 @@ class BarUi:
         button.connect("clicked", callback)
         return button, text_label
 
-    def _build_calendar_window(self):
-        Gtk, Gdk, GLib, Gio, GtkLayerShell = (
-            self.Gtk, self.Gdk, self.GLib, self.Gio, self.GtkLayerShell)
-        window = self._new_window()
-        _make_rgba_window(Gtk, Gdk, window)
-        _setup_layer(
-            GtkLayerShell, window, NAMESPACE_CALENDAR, GtkLayerShell.Layer.OVERLAY,
-            {"TOP": True, "BOTTOM": True, "LEFT": True, "RIGHT": True}, 0,
-        )
-        GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
-        window.connect("key-press-event", self._on_key_press)
-        window.connect("button-press-event", lambda _w, ev: self._on_overlay_click("calendar", ev))
-
-        root = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "overlay-root")
-        panel = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), "panel")
-        panel.set_size_request(CALENDAR_WIDTH, -1)
-        panel.set_halign(Gtk.Align.CENTER)
-        panel.set_valign(Gtk.Align.START)
-        panel.set_margin_top(EXCLUSIVE_ZONE)
-        root.pack_start(panel, True, True, 0)
-        window.add(root)
-        self.calendar_window = window
-        self.calendar_panel = panel
-
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        prev_button = Gtk.Button(label=ICONS["chevron-left"])
-        prev_button.set_relief(Gtk.ReliefStyle.NONE)
-        self._css_class(prev_button, "tile", "nav-btn")
-        prev_button.set_tooltip_text("Previous month")
-        prev_button.connect("clicked", lambda *_a: self._shift_calendar(-1))
-        next_button = Gtk.Button(label=ICONS["chevron-right"])
-        next_button.set_relief(Gtk.ReliefStyle.NONE)
-        self._css_class(next_button, "tile", "nav-btn")
-        next_button.set_tooltip_text("Next month")
-        next_button.connect("clicked", lambda *_a: self._shift_calendar(1))
-        self.month_label = self._css_class(Gtk.Label(label=""), "panel-title")
-        self.month_label.set_hexpand(True)
-        self.month_label.set_halign(Gtk.Align.CENTER)
-        head.pack_start(prev_button, False, False, 0)
-        head.pack_start(self.month_label, True, True, 0)
-        head.pack_end(next_button, False, False, 0)
-        panel.pack_start(head, False, False, 0)
-
-        self.calendar_grid = Gtk.Grid(column_spacing=2, row_spacing=2,
-                                      column_homogeneous=True, row_homogeneous=True)
-        panel.pack_start(self.calendar_grid, False, False, 0)
-        self.calendar_footer = self._css_class(Gtk.Label(label=""), "dim")
-        panel.pack_start(self.calendar_footer, False, False, 0)
-
-        window.show_all()
-        window.hide()
-
     # --- timers -----------------------------------------------------------
 
     def _start_timers(self):
@@ -545,6 +503,7 @@ class BarUi:
         GLib.timeout_add(2000, self._tick_status)
         GLib.timeout_add(1500, self._tick_workspaces)
         GLib.timeout_add(2000, self._tick_theme)
+        GLib.timeout_add(500, self._tick_update)
 
     def _tick_clock(self) -> bool:
         try:
@@ -596,6 +555,7 @@ class BarUi:
         self.wifi_on = self.probe.wifi_enabled()
         self.bt_on = self.state.bluetooth.powered
         items = model.status_items(self.state)
+        items.insert(0, bar_update.bar_item(self.updates.snapshot()))
         self._render_status(items)
         self.volume_value.set_text("Muted" if self.state.volume.muted else
                                    (f"{self.state.volume.percent}%" if self.state.volume.percent is not None else "--"))
@@ -626,6 +586,8 @@ class BarUi:
             button = Gtk.Button()
             button.set_relief(Gtk.ReliefStyle.NONE)
             self._css_class(button, "bar-btn", "status-btn")
+            if item.id == "update":
+                self._css_class(button, "update-btn")
             context = button.get_style_context()
             if item.level in {"off", "alert", "critical"}:
                 context.add_class(item.level)
@@ -788,69 +750,6 @@ class BarUi:
             self.workspace_box.pack_start(button, False, False, 0)
         self.workspace_box.show_all()
 
-    def _notifications_changed(self):
-        GLib = self.GLib
-        GLib.idle_add(self._render_notifications)
-
-    def _render_notifications(self) -> bool:
-        items = self.center.items()
-        signature = tuple((n.id, n.app, n.summary, n.body) for n in items)
-        if signature == self._notif_signature:
-            return False
-        self._notif_signature = signature
-        Gtk = self.Gtk
-        for child in self.notif_list.get_children():
-            self.notif_list.remove(child)
-        self.notif_count.set_text(str(len(items)))
-        self.clear_button.set_sensitive(bool(items))
-        if not items:
-            empty = self._css_class(Gtk.Label(label="No notifications"), "dim")
-            empty.set_xalign(0)
-            self.notif_list.pack_start(empty, False, False, 0)
-        else:
-            now = datetime.now().timestamp()
-            for item in items[:20]:
-                self.notif_list.pack_start(self._notification_row(item, now), False, False, 0)
-        self.notif_list.show_all()
-        return False
-
-    def _notification_row(self, item, now):
-        Gtk = self.Gtk
-        frame = self._css_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2), "notif")
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        app = self._css_class(Gtk.Label(label=item.app), "notif-app")
-        app.set_xalign(0)
-        app.set_ellipsize(3)  # Pango.EllipsizeMode.END
-        stamp = self._css_class(Gtk.Label(label=model.format_time_ago(item.timestamp, now)),
-                                "notif-app")
-        close = Gtk.Button(label=ICONS["close"])
-        close.set_relief(Gtk.ReliefStyle.NONE)
-        self._css_class(close, "notif-close")
-        close.set_tooltip_text("Dismiss")
-        close.connect("clicked", lambda _b, nid=item.id: self._dismiss_notification(nid))
-        top.pack_start(app, True, True, 0)
-        top.pack_start(stamp, False, False, 0)
-        top.pack_end(close, False, False, 0)
-        frame.pack_start(top, False, False, 0)
-        summary = self._css_class(Gtk.Label(label=item.summary), "notif-summary")
-        summary.set_xalign(0)
-        summary.set_line_wrap(True)
-        summary.set_max_width_chars(38)
-        summary.set_lines(2)
-        summary.set_ellipsize(3)
-        frame.pack_start(summary, False, False, 0)
-        if item.body:
-            body = self._css_class(Gtk.Label(label=item.body), "notif-body")
-            body.set_xalign(0)
-            body.set_line_wrap(True)
-            body.set_max_width_chars(38)
-            body.set_lines(3)
-            body.set_ellipsize(3)
-            frame.pack_start(body, False, False, 0)
-        if item.urgency >= 2:
-            self._css_class(app, "error-text")
-        return frame
-
     # --- theme ------------------------------------------------------------
 
     def _theme_files(self):
@@ -898,89 +797,7 @@ class BarUi:
 
     # --- calendar ---------------------------------------------------------
 
-    def _draw_calendar(self):
-        Gtk = self.Gtk
-        now = datetime.now()
-        for child in self.calendar_grid.get_children():
-            self.calendar_grid.remove(child)
-        self.month_label.set_text(model.month_title(self.calendar_year, self.calendar_month))
-        for column, name in enumerate(model.WEEKDAYS_SHORT):
-            label = self._css_class(Gtk.Label(label=name[:2]), "day-head")
-            self.calendar_grid.attach(label, column, 0, 1, 1)
-        grid = model.month_grid(self.calendar_year, self.calendar_month)
-        for row_index, week in enumerate(grid, start=1):
-            for column, day in enumerate(week):
-                label = Gtk.Label(label=str(day) if day else "")
-                label.set_size_request(34, 28)
-                self._css_class(label, "day-cell")
-                if day == 0:
-                    self._css_class(label, "other")
-                elif (self.calendar_year, self.calendar_month, day) == (now.year, now.month, now.day):
-                    self._css_class(label, "today")
-                self.calendar_grid.attach(label, column, row_index, 1, 1)
-        self.calendar_footer.set_text(model.format_long_date(now))
-        self.calendar_grid.show_all()
-
-    def _shift_calendar(self, delta: int):
-        self.calendar_year, self.calendar_month = model.shift_month(
-            self.calendar_year, self.calendar_month, delta)
-        self._draw_calendar()
-
-    def _open_calendar(self):
-        now = datetime.now()
-        self.calendar_year, self.calendar_month = now.year, now.month
-        self._draw_calendar()
-
     # --- overlay control --------------------------------------------------
-
-    def _toggle(self, name: str):
-        if self.menu.is_open(name):
-            self._close_overlays()
-        else:
-            self.menu.show(name)
-            self._open_overlay(name)
-
-    def _close_overlays(self):
-        self.menu.close()
-        for name in ("control", "calendar"):
-            window = self.control_window if name == "control" else self.calendar_window
-            self.GtkLayerShell.set_keyboard_mode(window, self.GtkLayerShell.KeyboardMode.NONE)
-            window.hide()
-
-    def _open_overlay(self, name: str):
-        other = self.calendar_window if name == "control" else self.control_window
-        self.GtkLayerShell.set_keyboard_mode(other, self.GtkLayerShell.KeyboardMode.NONE)
-        other.hide()
-        window = self.control_window if name == "control" else self.calendar_window
-        if name == "control":
-            self._refresh_status()
-            self._refresh_info()
-            self._refresh_net()
-            self._render_notifications()
-        else:
-            self._open_calendar()
-        self.GtkLayerShell.set_keyboard_mode(window, self.GtkLayerShell.KeyboardMode.EXCLUSIVE)
-        window.show_all()
-        window.present()
-
-    def _on_overlay_click(self, name: str, event) -> bool:
-        if getattr(event, "type", None) not in (self.Gdk.EventType.BUTTON_PRESS,):
-            return False
-        panel = self.control_panel if name == "control" else self.calendar_panel
-        window = self.control_window if name == "control" else self.calendar_window
-        ok, px, py = panel.translate_coordinates(window, 0, 0)
-        if ok:
-            width = panel.get_allocated_width()
-            height = panel.get_allocated_height()
-            if px <= event.x < px + width and py <= event.y < py + height:
-                return False  # click inside the panel
-        self._close_overlays()
-        return True
-
-    def _on_key_press(self, _widget, event) -> bool:
-        if event.keyval == self.Gdk.KEY_Escape:
-            return self._close_overlays() or True
-        return False
 
     # --- actions ----------------------------------------------------------
 
@@ -1254,14 +1071,6 @@ class BarUi:
         if action in {"reboot", "shutdown", "logout"}:
             self._close_overlays()
         self.probe.launch(command)
-
-    def _dismiss_notification(self, nid: int):
-        self.center.close(nid)
-        self._render_notifications()
-
-    def _clear_notifications(self):
-        self.center.clear()
-        self._render_notifications()
 
     def _set_color_mode(self, mode: str):
         import bar_system
