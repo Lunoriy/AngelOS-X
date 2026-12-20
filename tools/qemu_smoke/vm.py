@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from .iso import find_ovmf, kvm_usable
+from .iso import find_ovmf, kvm_usable, qemu_data_dir
 from .result import Result
 
 
@@ -54,6 +54,11 @@ class QemuVm:
             "qemu-system-x86_64",
             "-name", self.name,
             "-machine", "q35",
+        ]
+        data_dir = qemu_data_dir()
+        if data_dir:
+            cmd += ["-L", data_dir]
+        cmd += [
             "-m", str(self.mem_mb),
             "-smp", str(self.cpus),
             *accel,
