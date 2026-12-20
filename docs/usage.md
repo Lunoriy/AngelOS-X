@@ -111,7 +111,17 @@ login prompt.
 | `angel firefox glass [on\|off\|status]` | Firefox glass profile theme: transparent tabs, toolbar and sidebar; `off` returns to the standard opaque UI |
 | `angel vencord` | set up Vencord for Discord |
 | `angel media`, `bt`, `net`, `audio`, `settings`, `center` | terminal apps |
+| `angelos-settings` | system settings app (same as `angel settings`): language, keyboard, time zone, NTP, bar clock, hostname, default apps, Dawn/Mono, glass strength |
 | `angel version` | version and kernel identity |
+
+`angel settings` (also `angelos-settings`) reads every value from the real system
+state. It sets the system language (`/etc/locale.gen`, `/etc/locale.conf`), the
+console keymap (`/etc/vconsole.conf`) and Hyprland layout, the time zone
+(`/etc/localtime`), NTP, the top bar clock and date format, the hostname
+(`/etc/hostname` and `/etc/hosts` together), default apps through
+`xdg-settings`/`xdg-mime`, Dawn/Mono through `angel color set` and the glass
+strength through `angel config set GLASS_ALPHA`. A confirmation dialog opens
+before every change; system files are written with `pkexec`.
 
 `angel logs` passes its options to `angellog`: `-f`, `-n <lines>`, `-p
 <priority>`, `-u <unit>`, `-b`, `-s/--since`, `--until`, `--source

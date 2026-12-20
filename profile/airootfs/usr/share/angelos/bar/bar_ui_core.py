@@ -635,9 +635,12 @@ class BarUi(bar_audio.AudioPanelMixin):
 
     def _refresh_clock(self):
         now = datetime.now()
-        self.clock_label.set_text(model.format_clock(now))
-        self.date_label.set_text(model.format_date(now))
-        self.control_date.set_text(model.format_date(now))
+        settings = bar_theme.load_settings()
+        hour12 = model.bar_clock_hour12(settings)
+        date_style = model.bar_date_style(settings)
+        self.clock_label.set_text(model.format_clock(now, hour12=hour12))
+        self.date_label.set_text(model.format_date(now, date_style))
+        self.control_date.set_text(model.format_date(now, date_style))
         if self.menu.is_open("calendar"):
             self._draw_calendar()
 
@@ -1133,7 +1136,8 @@ class BarUi(bar_audio.AudioPanelMixin):
     def _apply_theme(self, force: bool = False):
         self.palette = bar_theme.resolve_theme()
         self._settings_mtime = self._latest_theme_mtime()
-        css = bar_theme.gtk_css(self.palette)
+        settings = bar_theme.load_settings()
+        css = bar_theme.gtk_css(self.palette, glass_alpha=bar_theme.glass_alpha(settings))
         Gtk, Gdk = self.Gtk, self.Gdk
         provider = Gtk.CssProvider()
         provider.load_from_data(css.encode("utf-8"))

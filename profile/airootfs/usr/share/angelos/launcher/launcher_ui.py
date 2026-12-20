@@ -28,7 +28,8 @@ LIST_HEIGHT = 300
 
 def _install_css(palette: theme.Palette) -> None:
     provider = Gtk.CssProvider()
-    provider.load_from_data(theme.gtk_css(palette).encode("utf-8"))
+    alpha = theme.glass_alpha(theme.load_settings())
+    provider.load_from_data(theme.gtk_css(palette, glass_alpha=alpha).encode("utf-8"))
     screen = Gdk.Screen.get_default()
     if screen is not None:
         Gtk.StyleContext.add_provider_for_screen(

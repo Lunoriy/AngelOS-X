@@ -132,6 +132,8 @@ def load_settings(
         merged["SPEED"] = angelos["ANGELVD_SPEED"]
     if "ANGELVD_PALETTE" in angelos:
         merged["PALETTE"] = angelos["ANGELVD_PALETTE"]
+    if "GLASS_ALPHA" in angelos:
+        merged["GLASS_ALPHA"] = angelos["GLASS_ALPHA"]
 
     for env_key, key in (
         ("ANGELVD_VOLUME", "VOLUME"),

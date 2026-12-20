@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""AngelOS! settings app starter - loads the app from /usr/share/angelos/settings."""
+import os
+import sys
+from pathlib import Path
+
+SETTINGS_DIR = os.environ.get("ANGELOS_SETTINGS_DIR", "/usr/share/angelos/settings")
+if not (Path(SETTINGS_DIR) / "settings_ui.py").is_file():
+    repo = Path(__file__).resolve().parents[2] / "share/angelos/settings"
+    if (repo / "settings_ui.py").is_file():
+        SETTINGS_DIR = str(repo)
+sys.path.insert(0, SETTINGS_DIR)
+try:
+    from settings_ui import main  # noqa: E402
+except ImportError as exc:
+    print(f"angelos-settings: settings app not found in {SETTINGS_DIR}: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+
+raise SystemExit(main())

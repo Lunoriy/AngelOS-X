@@ -234,10 +234,22 @@ def resolve_theme(mode: str | None = None, theme_name: str | None = None,
     )
 
 
-def gtk_css(palette: Palette) -> str:
+def glass_alpha(settings: dict[str, str], default: float = 0.60) -> float:
+    """Glass strength from settings.conf (GLASS_ALPHA), or the bar default."""
+    try:
+        value = float(str(settings.get("GLASS_ALPHA", "")).strip())
+    except (TypeError, ValueError):
+        return default
+    if value < 0.35 or value > 0.95:
+        return default
+    return value
+
+
+def gtk_css(palette: Palette, glass_alpha: float | None = None) -> str:
     """Build the GTK3 stylesheet for bar, control center and calendar."""
     p = palette
-    glass = p.rgba(p.bg, 0.60)
+    alpha = 0.60 if glass_alpha is None else max(0.35, min(0.95, float(glass_alpha)))
+    glass = p.rgba(p.bg, alpha)
     panel = p.rgba(p.bg, 0.80)
     border = p.rgba(p.fg, 0.16)
     border_strong = p.rgba(p.fg, 0.26)
