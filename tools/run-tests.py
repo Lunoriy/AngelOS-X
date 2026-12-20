@@ -44,6 +44,7 @@ KNOWN_TEST_FILES = (
     "tools/test-firefox-glass.py",
     "tools/test-mai.py",
     "tools/test-network-bluetooth.py",
+    "tools/test-power.py",
     "tools/test-qemu-install-hardening.py",
     "tools/test-qemu-install.py",
     "tools/test-run-tests.py",

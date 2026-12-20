@@ -96,6 +96,7 @@ backup=(
   'etc/angelos/session-user'
   'etc/angelos/terminal.conf'
   'etc/pacman.d/angelos-repo.conf'
+  'etc/systemd/logind.conf.d/angelos-power.conf'
   'etc/skel/.config/angelos/mai.conf'
   'etc/skel/.config/angelos/settings.conf'
   'etc/skel/.config/angelvd/config.conf'

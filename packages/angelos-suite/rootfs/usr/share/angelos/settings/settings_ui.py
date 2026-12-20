@@ -47,6 +47,7 @@ class SettingsApp:
         self.sections = [
             ("language", "Language & Keyboard"),
             ("clock", "Clock"),
+            ("energy", "Energy"),
             ("network", "Network"),
             ("apps", "Default Apps"),
             ("look", "Appearance"),
@@ -87,6 +88,8 @@ class SettingsApp:
                 Row("date_format", "Top bar date", date_format,
                     "Date format of the top bar: short, long or iso."),
             ]
+        if self.section == "energy":
+            return self.build_energy_rows()
         if self.section == "network":
             return [
                 Row("hostname", "Hostname", state.hostname() or "not set",
@@ -114,6 +117,25 @@ class SettingsApp:
                 "Dawn is the colored theme, Mono is black, gray and white."),
             Row("glass", "Glass strength", f"{state.glass_alpha():.2f}",
                 "Opacity of glass surfaces (0.35 to 0.95)."),
+        ]
+
+    def build_energy_rows(self) -> list[Row]:
+        """Rows of the Energy section; every change goes through `angel power`."""
+        try:
+            power = self.state.power_overview()
+        except Exception as exc:
+            return [Row("power_status", "Power status", "unavailable",
+                        f"Could not read the power status: {exc}")]
+        return [
+            Row("power_profile", "Power profile",
+                power.profile if power.profile_available else "unavailable",
+                "performance, balanced or power-saver via power-profiles-daemon "
+                "(angel power profile)."),
+            Row("lid_mode", "Lid close", power.lid_mode,
+                "ignore, suspend or hibernate. Writes the logind drop-in via angel power lid."),
+            Row("idle_time", "Idle suspend", power.idle_label,
+                "Minutes without input until the screen locks and the system suspends; "
+                "off disables it."),
         ]
 
     def draw(self):
@@ -191,6 +213,9 @@ class SettingsApp:
             "ntp": self.controller.toggle_ntp,
             "time_format": self.controller.edit_time_format,
             "date_format": self.controller.edit_date_format,
+            "power_profile": self.controller.edit_power_profile,
+            "lid_mode": self.controller.edit_lid_mode,
+            "idle_time": self.controller.edit_idle_time,
             "hostname": self.controller.edit_hostname,
             "color_mode": self.controller.edit_color_mode,
             "glass": self.controller.edit_glass,

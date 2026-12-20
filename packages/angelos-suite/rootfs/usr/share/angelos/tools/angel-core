@@ -458,6 +458,29 @@ cmd_history() {
     sed 's/^[0-9-]* [0-9:]*  //'
 }
 
+# --- Power (profile, lid, idle) --------------------------------------------
+# The logic lives in /usr/share/angelos/tools/angel-power.py (next to this
+# file in the repository layout). `angel power` only dispatches to it.
+cmd_power() {
+  local tool="${ANGELOS_POWER_TOOL:-$ANGEL_SHARE/tools/angel-power.py}"
+  if [[ ! -r $tool ]]; then
+    local self_dir=${BASH_SOURCE[0]%/*}
+    [[ $self_dir == "${BASH_SOURCE[0]}" ]] && self_dir=.
+    if [[ -r $self_dir/angel-power.py ]]; then
+      tool=$self_dir/angel-power.py
+    fi
+  fi
+  if [[ ! -r $tool ]]; then
+    printf 'angel power: helper missing: %s\n' "$tool" >&2
+    return 2
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'python3 is missing (needed by %s).\n' "$tool" >&2
+    return 1
+  fi
+  exec python3 "$tool" "$@"
+}
+
 # --- Doctor (read-only self-check) -----------------------------------------
 # The checks live in /usr/share/angelos/tools/angel-doctor (next to this file
 # in the repository layout). `angel doctor` only dispatches to it.
@@ -555,6 +578,7 @@ AngelOS! – System CLI
   angel record [start|stop|status|toggle]  Screen recording via wf-recorder
   angel clip [list|clear|watch]  Clipboard history via cliphist
   angel preset [status|install|path]  Check or repair the preset (fastfetch/btop)
+  angel power [status|profile|suspend|hibernate|lid|idle]  Power profile, lid and idle
   angel status [--brief]    System overview
   angel top [--json|--once] [--interval N] [--top N]  System monitor (no extra packages)
   angel monitor             Live monitoring (btop)
@@ -637,6 +661,7 @@ case ${1:-help} in
   history) shift; cmd_history "$@" ;;
   logs | log) shift; exec angellog "$@" ;;
   doctor) shift; cmd_doctor "$@" ;;
+  power) shift; cmd_power "$@" ;;
   version | --version | -v)
     kernel=$(uname -r)
     label="AngelOS! Kernel ${ANGELOS_KERNEL_VERSION:-1.0} (${ANGELOS_KERNEL_CODENAME:-Fable})"
