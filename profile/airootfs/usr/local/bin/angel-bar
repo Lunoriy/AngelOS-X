@@ -1,11 +1,28 @@
 #!/usr/bin/env python3
-"""Starter for the AngelOS! top bar and control center (Hyprland shell)."""
+"""Starter for the AngelOS! top bar, control center and OSD pill (Hyprland shell)."""
 import os
 import sys
 
+here = os.path.dirname(os.path.realpath(__file__))
+share = os.path.normpath(os.path.join(here, "..", "..", "share", "angelos"))
+
+# OSD mode: `angel-bar --osd <volume|brightness> <up|down|mute>` shows the
+# volume/brightness pill (osd/osd.py) without starting the bar.
+if len(sys.argv) > 1 and sys.argv[1] == "--osd":
+    osd_dir = os.environ.get("ANGELOS_OSD_DIR") or os.path.join(share, "osd")
+    if not os.path.isfile(os.path.join(osd_dir, "osd.py")):
+        osd_dir = "/usr/share/angelos/osd"
+    sys.path.insert(0, osd_dir)
+    try:
+        import osd  # noqa: E402
+    except ImportError as exc:
+        print(f"angel-bar: cannot load osd.py from {osd_dir}: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+    raise SystemExit(osd.main(sys.argv[2:]))
+
 candidates = (
     os.environ.get("ANGELOS_BAR_DIR", ""),
-    os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "share", "angelos", "bar"),
+    os.path.join(share, "bar"),
     "/usr/share/angelos/bar",
 )
 base = next((c for c in candidates if c and os.path.isfile(os.path.join(c, "bar.py"))), "")

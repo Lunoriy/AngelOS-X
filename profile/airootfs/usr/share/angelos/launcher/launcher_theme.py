@@ -42,7 +42,62 @@ FALLBACK_MONO = {
 }
 
 NAMESPACE = "angelos-launcher"
-FONT_STACK = '"JetBrainsMono Nerd Font", "Noto Sans", "Noto Sans Symbols2", sans-serif'
+
+
+def _load_angel_glass():
+    """Load the shared glass scale from ../angel_glass.py if present."""
+    candidate = Path(__file__).resolve().parent.parent / "angel_glass.py"
+    if not candidate.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("angel_launcher_glass", candidate)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:
+        return None
+
+
+class _GlassFallback:
+    """Mirrors angel_glass.py when the launcher is copied without it."""
+
+    SHELL_ALPHA, SHELL_ALPHA_END, OVERLAY_ALPHA, SURFACE_BASE = 0.82, 0.86, 0.92, 0.60
+    MUTED_ALPHA, SLIDER_RING_ALPHA = 0.55, 0.85
+    TILE_ALPHA, HOVER_ALPHA, SELECTED_ALPHA = 0.06, 0.08, 0.12
+    LINE_ALPHA, LINE_STRONG_ALPHA, SECONDARY_ALPHA = 0.16, 0.26, 0.86
+    ACCENT_BORDER_ALPHA, DANGER_ALPHA, SCROLL_ALPHA = 0.70, 0.30, 0.25
+    WINDOW, CONTROL, PANEL, PILL = 12, 8, 22, 999
+    XS, SM, MD, LG = 4, 8, 12, 16
+    FONT_CAPTION, FONT_BODY, FONT_TITLE, FONT_DISPLAY = 12, 13, 14, 16
+    FAST_MS, BASE_MS, SLOW_MS = 120, 160, 200
+    FONT_STACK = ('"JetBrainsMono Nerd Font", "Noto Sans", "Noto Sans Symbols2", '
+                  '"Noto Color Emoji", sans-serif')
+    SHADOW = "0 8px 24px rgba(0,0,0,0.40)"
+
+    @staticmethod
+    def rgba(color, alpha):
+        clean = (color or "").strip().lstrip("#")
+        if len(clean) == 3:
+            clean = "".join(ch * 2 for ch in clean)
+        try:
+            red, green, blue = int(clean[0:2], 16), int(clean[2:4], 16), int(clean[4:6], 16)
+        except (ValueError, IndexError):
+            red, green, blue = 255, 255, 255
+        return f"rgba({red},{green},{blue},{max(0.0, min(1.0, float(alpha))):.3f})"
+
+    @classmethod
+    def tint(cls, color, base_alpha=SURFACE_BASE):
+        def layer(effective):
+            return max(0.0, min(1.0, (effective - base_alpha) / (1.0 - base_alpha))) if base_alpha < 1.0 else 1.0
+        top = cls.rgba(color, layer(cls.SHELL_ALPHA))
+        bottom = cls.rgba(color, layer(cls.SHELL_ALPHA_END))
+        return f"linear-gradient(to bottom, {top}, {bottom})"
+
+
+GLASS = _load_angel_glass() or _GlassFallback
+FONT_STACK = GLASS.FONT_STACK
 
 
 def _load_angel_colors():
@@ -207,24 +262,25 @@ def resolve_theme(mode: str | None = None, theme_name: str | None = None,
 def gtk_css(palette: Palette) -> str:
     """Build the GTK3 stylesheet for the launcher panel."""
     p = palette
-    glass = p.rgba(p.bg, 0.62)
-    panel = p.rgba(p.bg, 0.72)
-    border = p.rgba(p.fg, 0.16)
-    border_strong = p.rgba(p.fg, 0.26)
-    fg = p.rgba(p.fg, 0.94)
-    fg_soft = p.rgba(p.fg, 0.72)
+    g = GLASS
+    surface = p.rgba(p.bg, g.SURFACE_BASE)
+    surface_image = g.tint(p.bg, g.SURFACE_BASE)
+    overlay = p.rgba(p.bg, g.OVERLAY_ALPHA)
+    border = p.rgba(p.fg, g.LINE_ALPHA)
+    border_strong = p.rgba(p.fg, g.LINE_STRONG_ALPHA)
+    fg = p.rgba(p.fg, 1.0)
+    fg_soft = p.rgba(p.fg, g.SECONDARY_ALPHA)
     dim = p.rgba(p.dim, 1.0)
     accent = p.rgba(p.accent, 1.0)
-    accent_soft = p.rgba(p.accent, 0.26)
-    accent_border = p.rgba(p.accent, 0.70)
-    tile = p.rgba(p.fg, 0.07)
-    tile_hover = p.rgba(p.fg, 0.14)
-    danger = p.rgba(p.err, 0.30)
-    shadow = "rgba(0,0,0,0.45)"
+    accent_soft = p.rgba(p.accent, g.SELECTED_ALPHA)
+    accent_border = p.rgba(p.accent, g.ACCENT_BORDER_ALPHA)
+    tile = p.rgba(p.fg, g.TILE_ALPHA)
+    tile_hover = p.rgba(p.fg, g.HOVER_ALPHA)
+    danger = p.rgba(p.err, g.DANGER_ALPHA)
     return f"""
 * {{
   font-family: {FONT_STACK};
-  font-size: 13px;
+  font-size: {g.FONT_BODY}px;
   text-shadow: none;
 }}
 window, window.background, .launcher-root {{
@@ -232,32 +288,32 @@ window, window.background, .launcher-root {{
   background-image: none;
 }}
 .launcher-panel {{
-  background-color: {glass};
+  background-color: {surface};
+  background-image: {surface_image};
   border: 1px solid {border_strong};
-  border-radius: 22px;
-  box-shadow: 0 14px 40px {shadow};
-  padding: 18px;
+  border-radius: {g.PANEL}px;
+  box-shadow: {g.SHADOW};
+  padding: {g.LG}px;
   color: {fg};
 }}
 .launcher-title {{
-  font-size: 12px;
+  font-size: {g.FONT_CAPTION}px;
   font-weight: bold;
   color: {dim};
   letter-spacing: 1px;
 }}
 .search-entry {{
-  background-color: {panel};
-  background-image: none;
+  background-color: {overlay};
   color: {fg};
   border: 1px solid {border};
-  border-radius: 14px;
-  padding: 9px 14px;
+  border-radius: {g.CONTROL}px;
+  padding: {g.SM}px {g.LG}px;
   min-height: 22px;
   caret-color: {accent};
 }}
 .search-entry:focus {{
   border-color: {accent_border};
-  box-shadow: 0 0 0 3px {accent_soft};
+  box-shadow: 0 0 0 2px {accent_soft};
 }}
 .result-list {{
   background-color: transparent;
@@ -266,9 +322,9 @@ window, window.background, .launcher-root {{
 .result-row {{
   background-color: transparent;
   border: 1px solid transparent;
-  border-radius: 12px;
-  padding: 6px 10px;
-  margin: 1px 0;
+  border-radius: {g.CONTROL}px;
+  padding: {g.SM}px {g.MD}px;
+  margin: 0;
 }}
 .result-row:hover {{
   background-color: {tile_hover};
@@ -283,7 +339,7 @@ window, window.background, .launcher-root {{
   background-color: {tile};
 }}
 .row-glyph {{
-  font-size: 16px;
+  font-size: {g.FONT_DISPLAY}px;
   color: {accent};
   min-width: 26px;
 }}
@@ -292,40 +348,41 @@ window, window.background, .launcher-root {{
   color: {fg};
 }}
 .row-sub {{
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
   color: {dim};
 }}
 .preview {{
-  background-color: {panel};
+  background-color: {overlay};
   border: 1px solid {border};
-  border-radius: 16px;
-  padding: 10px 14px;
+  border-radius: {g.WINDOW}px;
+  padding: {g.MD}px {g.LG}px;
 }}
 .preview-title {{
   font-weight: bold;
   color: {fg};
 }}
 .preview-exec {{
-  font-size: 12px;
+  font-size: {g.FONT_CAPTION}px;
   color: {fg_soft};
 }}
 .preview-meta {{
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
   color: {dim};
 }}
 .hint {{
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
   color: {dim};
 }}
 .hint-danger {{
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
   color: {p.rgba(p.err, 1.0)};
   background-color: {danger};
-  border-radius: 8px;
-  padding: 2px 8px;
+  border-radius: {g.CONTROL}px;
+  padding: {g.XS}px {g.SM}px;
 }}
 .empty {{
   color: {dim};
-  padding: 18px;
+  padding: {g.LG}px;
 }}
+{g.feedback_css(accent_border)}
 """

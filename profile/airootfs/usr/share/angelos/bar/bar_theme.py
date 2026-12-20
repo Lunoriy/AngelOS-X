@@ -43,17 +43,72 @@ FALLBACK_MONO = {
     "err": "#FFFFFF",
 }
 
-BAR_HEIGHT = 30
-BAR_MARGIN = 6
+def _load_angel_glass():
+    """Load the shared glass scale from ../angel_glass.py if present."""
+    candidate = Path(__file__).resolve().parent.parent / "angel_glass.py"
+    if not candidate.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("angel_bar_glass", candidate)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:
+        return None
+
+
+class _GlassFallback:
+    """Mirrors angel_glass.py when the bar is copied without the shared file."""
+
+    SHELL_ALPHA, SHELL_ALPHA_END, OVERLAY_ALPHA, SURFACE_BASE = 0.82, 0.86, 0.92, 0.60
+    MUTED_ALPHA, SLIDER_RING_ALPHA = 0.55, 0.85
+    TILE_ALPHA, HOVER_ALPHA, SELECTED_ALPHA = 0.06, 0.08, 0.12
+    LINE_ALPHA, LINE_STRONG_ALPHA, SECONDARY_ALPHA = 0.16, 0.26, 0.86
+    ACCENT_BORDER_ALPHA, DANGER_ALPHA, SCROLL_ALPHA = 0.70, 0.30, 0.25
+    WINDOW, CONTROL, PANEL, PILL = 12, 8, 22, 999
+    XS, SM, MD, LG = 4, 8, 12, 16
+    FONT_CAPTION, FONT_BODY, FONT_TITLE, FONT_DISPLAY = 12, 13, 14, 16
+    FAST_MS, BASE_MS, SLOW_MS = 120, 160, 200
+    BAR_HEIGHT, BAR_MARGIN = 30, 4
+    BAR_EXCLUSIVE_ZONE = BAR_HEIGHT + BAR_MARGIN * 2
+    FONT_STACK = ('"JetBrainsMono Nerd Font", "Noto Sans", "Noto Sans Symbols2", '
+                  '"Noto Color Emoji", sans-serif')
+    SHADOW = "0 8px 24px rgba(0,0,0,0.40)"
+    SHADOW_COMPACT = "0 4px 12px rgba(0,0,0,0.40)"
+
+    @staticmethod
+    def rgba(color, alpha):
+        clean = (color or "").strip().lstrip("#")
+        if len(clean) == 3:
+            clean = "".join(ch * 2 for ch in clean)
+        try:
+            red, green, blue = int(clean[0:2], 16), int(clean[2:4], 16), int(clean[4:6], 16)
+        except (ValueError, IndexError):
+            red, green, blue = 255, 255, 255
+        return f"rgba({red},{green},{blue},{max(0.0, min(1.0, float(alpha))):.3f})"
+
+    @classmethod
+    def tint(cls, color, base_alpha=SURFACE_BASE):
+        def layer(effective):
+            return max(0.0, min(1.0, (effective - base_alpha) / (1.0 - base_alpha))) if base_alpha < 1.0 else 1.0
+        top = cls.rgba(color, layer(cls.SHELL_ALPHA))
+        bottom = cls.rgba(color, layer(cls.SHELL_ALPHA_END))
+        return f"linear-gradient(to bottom, {top}, {bottom})"
+
+
+GLASS = _load_angel_glass() or _GlassFallback
+BAR_HEIGHT = GLASS.BAR_HEIGHT
+BAR_MARGIN = GLASS.BAR_MARGIN
 # Exclusive zone: top margin + bar height + bottom gap. Windows start below it.
-BAR_EXCLUSIVE_ZONE = BAR_HEIGHT + BAR_MARGIN * 2
+BAR_EXCLUSIVE_ZONE = GLASS.BAR_EXCLUSIVE_ZONE
 
 NAMESPACE_BAR = "angelos-bar"
 NAMESPACE_CONTROL = "angelos-control"
 NAMESPACE_CALENDAR = "angelos-calendar"
 
-FONT_STACK = '"JetBrainsMono Nerd Font", "Noto Sans", "Noto Sans Symbols2", sans-serif'
-
+FONT_STACK = GLASS.FONT_STACK
 
 def _load_angel_colors():
     """Load the shared theme object from ../shell/angel_colors.py if present."""
@@ -237,27 +292,29 @@ def resolve_theme(mode: str | None = None, theme_name: str | None = None,
 def gtk_css(palette: Palette) -> str:
     """Build the GTK3 stylesheet for bar, control center and calendar."""
     p = palette
-    glass = p.rgba(p.bg, 0.60)
-    panel = p.rgba(p.bg, 0.80)
-    border = p.rgba(p.fg, 0.16)
-    border_strong = p.rgba(p.fg, 0.26)
-    fg = p.rgba(p.fg, 0.94)
-    fg_soft = p.rgba(p.fg, 0.72)
+    g = GLASS
+    surface = p.rgba(p.bg, g.SURFACE_BASE)
+    surface_image = g.tint(p.bg, g.SURFACE_BASE)
+    overlay = p.rgba(p.bg, g.OVERLAY_ALPHA)
+    border = p.rgba(p.fg, g.LINE_ALPHA)
+    border_strong = p.rgba(p.fg, g.LINE_STRONG_ALPHA)
+    fg = p.rgba(p.fg, 1.0)
+    fg_soft = p.rgba(p.fg, g.SECONDARY_ALPHA)
     dim = p.rgba(p.dim, 1.0)
     accent = p.rgba(p.accent, 1.0)
-    accent_soft = p.rgba(p.accent, 0.30)
-    accent_border = p.rgba(p.accent, 0.70)
-    hover = p.rgba(p.fg, 0.12)
-    tile = p.rgba(p.fg, 0.07)
-    tile_hover = p.rgba(p.fg, 0.14)
-    tile_active = p.rgba(p.accent, 0.26)
-    danger = p.rgba(p.err, 0.30)
-    track = p.rgba(p.fg, 0.16)
-    shadow = "rgba(0,0,0,0.45)"
+    accent_soft = p.rgba(p.accent, g.SELECTED_ALPHA)
+    accent_border = p.rgba(p.accent, g.ACCENT_BORDER_ALPHA)
+    hover = p.rgba(p.fg, g.HOVER_ALPHA)
+    tile = p.rgba(p.fg, g.TILE_ALPHA)
+    tile_hover = p.rgba(p.fg, g.HOVER_ALPHA)
+    tile_active = p.rgba(p.accent, g.SELECTED_ALPHA)
+    danger = p.rgba(p.err, g.DANGER_ALPHA)
+    track = p.rgba(p.fg, g.LINE_ALPHA)
+    scroll = p.rgba(p.fg, g.SCROLL_ALPHA)
     return f"""
 * {{
   font-family: {FONT_STACK};
-  font-size: 13px;
+  font-size: {g.FONT_BODY}px;
   text-shadow: none;
 }}
 window, window.background, .overlay-root {{
@@ -265,10 +322,11 @@ window, window.background, .overlay-root {{
   background-image: none;
 }}
 .bar-box {{
-  background-color: {glass};
+  background-color: {surface};
+  background-image: {surface_image};
   border: 1px solid {border};
-  border-radius: 15px;
-  box-shadow: 0 4px 18px {shadow};
+  border-radius: {g.PILL}px;
+  box-shadow: {g.SHADOW_COMPACT};
 }}
 .bar-btn, .ws-btn {{
   background-image: none;
@@ -277,9 +335,9 @@ window, window.background, .overlay-root {{
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 2px 8px;
-  margin: 2px 1px;
-  border-radius: 10px;
+  padding: {g.XS}px {g.SM}px;
+  margin: 0 {g.XS}px;
+  border-radius: {g.CONTROL}px;
   min-height: 0;
   min-width: 0;
 }}
@@ -288,7 +346,7 @@ window, window.background, .overlay-root {{
   border-color: {border};
 }}
 .ws-btn {{
-  padding: 2px 7px;
+  padding: {g.XS}px {g.SM}px;
   color: {fg_soft};
 }}
 .ws-btn.active {{
@@ -301,7 +359,7 @@ window, window.background, .overlay-root {{
   color: {fg};
 }}
 .clock-btn {{
-  padding: 2px 14px;
+  padding: {g.XS}px {g.LG}px;
 }}
 .clock-time {{
   font-weight: bold;
@@ -309,10 +367,10 @@ window, window.background, .overlay-root {{
 }}
 .clock-date {{
   color: {dim};
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
 }}
 .status-btn {{
-  padding: 2px 8px;
+  padding: {g.XS}px {g.SM}px;
   color: {fg};
 }}
 .status-btn.off {{
@@ -325,20 +383,21 @@ window, window.background, .overlay-root {{
   color: {p.rgba(p.err, 1.0)};
 }}
 .panel {{
-  background-color: {panel};
+  background-color: {surface};
+  background-image: {surface_image};
   border: 1px solid {border_strong};
-  border-radius: 18px;
-  box-shadow: 0 10px 32px {shadow};
-  padding: 14px;
+  border-radius: {g.PANEL}px;
+  box-shadow: {g.SHADOW};
+  padding: {g.LG}px;
   color: {fg};
 }}
 .panel-title {{
-  font-size: 14px;
+  font-size: {g.FONT_TITLE}px;
   font-weight: bold;
   color: {fg};
 }}
 .section-title {{
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
   font-weight: bold;
   color: {dim};
 }}
@@ -352,11 +411,11 @@ window, window.background, .overlay-root {{
   background-image: none;
   background-color: {tile};
   border: 1px solid {border};
-  border-radius: 12px;
+  border-radius: {g.WINDOW}px;
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 8px 10px;
+  padding: {g.SM}px {g.MD}px;
   min-height: 0;
 }}
 .tile:hover {{
@@ -371,31 +430,39 @@ window, window.background, .overlay-root {{
   background-color: {danger};
 }}
 .tile.net-row {{
-  padding: 5px 8px;
-  font-size: 12px;
+  padding: {g.XS}px {g.SM}px;
+  font-size: {g.FONT_CAPTION}px;
 }}
 entry {{
   background-image: none;
   background-color: {tile};
   border: 1px solid {border};
-  border-radius: 10px;
+  border-radius: {g.CONTROL}px;
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 5px 8px;
+  padding: {g.XS}px {g.SM}px;
   min-height: 0;
 }}
 entry:focus {{
   border-color: {accent_border};
   background-color: {tile_hover};
 }}
+menu, popover, dialog {{
+  background-color: {overlay};
+  border: 1px solid {border_strong};
+  border-radius: {g.WINDOW}px;
+  box-shadow: {g.SHADOW};
+  color: {fg};
+  padding: {g.SM}px;
+}}
 .pill {{
-  background-color: {p.rgba(p.fg, 0.10)};
+  background-color: {tile};
   border: 1px solid {border};
-  border-radius: 999px;
-  padding: 1px 8px;
+  border-radius: {g.PILL}px;
+  padding: 0 {g.SM}px;
   color: {dim};
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
 }}
 .error-text {{
   color: {p.rgba(p.err, 1.0)};
@@ -409,8 +476,8 @@ entry:focus {{
 .notif {{
   background-color: {tile};
   border: 1px solid {border};
-  border-radius: 10px;
-  padding: 8px 10px;
+  border-radius: {g.WINDOW}px;
+  padding: {g.SM}px {g.MD}px;
 }}
 .notif-summary {{
   font-weight: bold;
@@ -418,14 +485,14 @@ entry:focus {{
 }}
 .notif-app {{
   color: {dim};
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
 }}
 .notif-body {{
   color: {fg_soft};
-  font-size: 12px;
+  font-size: {g.FONT_BODY}px;
 }}
 .notif-close {{
-  padding: 0 6px;
+  padding: 0 {g.SM}px;
   margin: 0;
   min-height: 0;
   min-width: 0;
@@ -440,27 +507,27 @@ scale {{
 scale trough {{
   background-color: {track};
   border: none;
-  border-radius: 4px;
+  border-radius: {g.XS}px;
   min-height: 6px;
 }}
 scale highlight {{
   background-color: {accent};
-  border-radius: 4px;
+  border-radius: {g.XS}px;
   min-height: 6px;
 }}
 scale slider {{
   background-image: none;
   background-color: {accent};
-  border: 2px solid {p.rgba(p.bg, 0.85)};
-  border-radius: 8px;
-  min-width: 12px;
-  min-height: 12px;
+  border: 2px solid {p.rgba(p.bg, g.SLIDER_RING_ALPHA)};
+  border-radius: {g.CONTROL}px;
+  min-width: {g.MD}px;
+  min-height: {g.MD}px;
   margin: -5px;
   box-shadow: none;
 }}
 .day-head {{
   color: {dim};
-  font-size: 11px;
+  font-size: {g.FONT_CAPTION}px;
   font-weight: bold;
 }}
 .day-cell {{
@@ -470,13 +537,13 @@ scale slider {{
   box-shadow: none;
   text-shadow: none;
   color: {fg};
-  padding: 3px;
+  padding: {g.XS}px;
   min-height: 0;
   min-width: 0;
-  border-radius: 10px;
+  border-radius: {g.CONTROL}px;
 }}
 .day-cell.other {{
-  color: {p.rgba(p.dim, 0.55)};
+  color: {p.rgba(p.dim, g.MUTED_ALPHA)};
 }}
 .day-cell.today {{
   background-color: {accent_soft};
@@ -488,7 +555,7 @@ scale slider {{
   background-color: {hover};
 }}
 .nav-btn {{
-  padding: 2px 8px;
+  padding: {g.XS}px {g.SM}px;
 }}
 sep {{
   background-color: {border};
@@ -499,12 +566,12 @@ scrollbar {{
   border: none;
 }}
 scrollbar slider {{
-  background-color: {p.rgba(p.fg, 0.25)};
-  border-radius: 4px;
-  min-width: 4px;
+  background-color: {scroll};
+  border-radius: {g.XS}px;
+  min-width: {g.XS}px;
 }}
+{g.feedback_css(accent_border)}
 """
-
 
 def inline_style(palette: Palette) -> str:
     """Short single-line style used by --print-theme for quick inspection."""
