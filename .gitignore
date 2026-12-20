@@ -15,6 +15,9 @@
 /profile/airootfs/usr/share/angelos/splash/*/banner.rgba
 /Angelos preset.zip
 
+# Kernel package cache bundle (CI and local runs)
+/.ci-cache/
+
 # Signing: private key stays in build/, keyring copy in keyring/
 /keyring/angelos-repo.asc
 
