@@ -61,6 +61,8 @@ boot_mode_skips_video() {
   for token in $(<"$CMDLINE_FILE"); do
     case $token in
       angelos.boot=installer | angelos.boot=recovery) return 0 ;;
+      # Safe graphics path: keep the static splash, never touch DRM here.
+      nomodeset | angelos.safe=1 | angelos.safe=true | angelos.gpu=off | angelos.gpu=none) return 0 ;;
     esac
   done
   return 1
@@ -86,7 +88,7 @@ drm_ok=0
 selected_mode="splash"
 reason="video disabled (BOOT_VIDEO=$enabled)"
 if boot_mode_skips_video; then
-  reason="installer/recovery boot mode"
+  reason="installer/recovery/safe graphics boot mode"
 elif [[ $enabled != on ]]; then
   reason="video disabled (BOOT_VIDEO=$enabled)"
 elif (( ! asset_ok )); then
@@ -155,7 +157,7 @@ EOF
 esac
 
 if [[ $selected_mode != video ]]; then
-  if [[ $enabled != on || $reason == "installer/recovery boot mode" || $fallback == on ]]; then
+  if [[ $enabled != on || $reason == "installer/recovery/safe graphics boot mode" || $fallback == on ]]; then
     note "$reason – static AngelBoot splash stays active."
     exit 0
   fi
