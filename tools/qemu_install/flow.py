@@ -9,12 +9,12 @@ import shutil
 import time
 from pathlib import Path
 
-from qemu_smoke.iso import build_esp, extract_iso_files, kvm_usable
+from qemu_smoke.iso import build_esp, extract_iso_files, kvm_usable, qemu_data_dir
 from qemu_smoke.result import Result, extract_key_lines
 from qemu_smoke.vm import Guest, QemuVm
 
 from .checks import run_target_checks
-from .preflight import _installer_config
+from .preflight import LUKS_KEY_PATH, _installer_config
 
 
 def _write_guest_file(guest: Guest, path: str, content: str) -> None:
@@ -33,7 +33,13 @@ def _plan_cmd(*, work: Path, iso: Path, esp: Path, target_disk: Path,
     accel = ["-enable-kvm", "-cpu", "host"] if kvm_usable() else \
             ["-accel", "tcg,thread=multi", "-cpu", "max"]
     cmd = [
-        "qemu-system-x86_64", "-machine", "q35", "-m", str(mem_mb),
+        "qemu-system-x86_64", "-machine", "q35",
+    ]
+    data_dir = qemu_data_dir()
+    if data_dir:
+        cmd += ["-L", data_dir]
+    cmd += [
+        "-m", str(mem_mb),
         "-smp", str(cpus), *accel,
         "-drive", "if=pflash,format=raw,readonly=on,file=<OVMF_CODE>",
         "-drive", f"if=pflash,format=raw,file={work / 'OVMF_VARS.fd'}",
@@ -95,7 +101,7 @@ def _poweroff_live(vm: QemuVm, result: Result) -> None:
 
 def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
                settings: dict[str, str], user_pass: str, root_pass: str,
-               result: Result, args: argparse.Namespace) -> Path:
+               luks_pass: str, result: Result, args: argparse.Namespace) -> Path:
     live_out = out / "live"
     live_work = work / "live"
     live_out.mkdir(parents=True, exist_ok=True)
@@ -167,8 +173,14 @@ def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
         result.add("PASS", "live/target-disk", f"{target_dev} ({disk_line.split()[1]} bytes)")
 
         config_path = "/tmp/angelos-unattended.conf"
+        encrypted = settings.get("encrypt") == "yes"
+        if encrypted:
+            _write_guest_file(guest, LUKS_KEY_PATH, luks_pass + "\n")
+            result.add("PASS", "install/luks-key",
+                       f"wrote mode-0600 passphrase file {LUKS_KEY_PATH} in the live guest")
         _write_guest_file(guest, config_path,
-                          _installer_config(settings, target_dev, user_pass, root_pass))
+                          _installer_config(settings, target_dev, user_pass, root_pass,
+                                            LUKS_KEY_PATH))
         result.add("PASS", "install/config", f"wrote {config_path} for {target_dev}")
 
         # A dry run first proves the plan renders on the live system without
@@ -203,16 +215,31 @@ def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
         esp_line = next((ln for ln in parts.splitlines() if "ANGELOS-ESP" in ln), "")
         root_line = next((ln for ln in parts.splitlines()
                           if re.search(r"\bANGELOS\b", ln) and "ANGELOS-ESP" not in ln), "")
-        if esp_line and "vfat" in esp_line and root_line and (
+        if encrypted:
+            luks_ok = "crypto_LUKS" in parts
+            mapper_ok = "cryptroot" in parts and ("ext4" in parts or "btrfs" in parts)
+            if esp_line and "vfat" in esp_line and luks_ok and mapper_ok:
+                result.add("PASS", "install/partitions",
+                           "ESP (vfat, ANGELOS-ESP), LUKS2 root (crypto_LUKS) and cryptroot filesystem written")
+            else:
+                result.fail("install/partitions", f"unexpected encrypted target layout: {parts[:300]}")
+            if re.search(r"ANGELOS-ESP\s+\S+\s+[0-9A-Fa-f-]{36}", parts) and \
+                    re.search(r"crypto_LUKS.*[0-9A-Fa-f-]{36}", parts):
+                result.add("PASS", "install/uuids",
+                           "ESP and LUKS2 root carry UUIDs")
+            else:
+                result.fail("install/uuids", f"missing UUIDs: {parts[:300]}")
+        elif esp_line and "vfat" in esp_line and root_line and (
                 "ext4" in root_line or "btrfs" in root_line):
             result.add("PASS", "install/partitions", "ESP (vfat, ANGELOS-ESP) and root (ANGELOS) written")
         else:
             result.fail("install/partitions", f"unexpected target layout: {parts[:300]}")
-        if re.search(r"ANGELOS-ESP\s+\S+\s+[0-9A-Fa-f-]{36}", parts) and \
-                re.search(r"\bANGELOS\s+\S+\s+[0-9A-Fa-f-]{36}", parts):
-            result.add("PASS", "install/uuids", "ESP and root carry filesystem UUIDs")
-        else:
-            result.fail("install/uuids", f"missing filesystem UUIDs: {parts[:300]}")
+        if not encrypted:
+            if re.search(r"ANGELOS-ESP\s+\S+\s+[0-9A-Fa-f-]{36}", parts) and \
+                    re.search(r"\bANGELOS\s+\S+\s+[0-9A-Fa-f-]{36}", parts):
+                result.add("PASS", "install/uuids", "ESP and root carry filesystem UUIDs")
+            else:
+                result.fail("install/uuids", f"missing filesystem UUIDs: {parts[:300]}")
 
         _status, install_log = guest.run(
             "sudo -n tail -n 80 /var/log/angelos-install.log 2>&1", 60)
@@ -221,6 +248,13 @@ def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
             result.fail("install/log", "installer log contains error lines")
         else:
             result.add("PASS", "install/log", "no error lines in /var/log/angelos-install.log")
+        if encrypted:
+            if luks_pass and (luks_pass in install_out or luks_pass in install_log):
+                result.fail("install/passphrase-hidden",
+                            "the LUKS passphrase appeared in installer output or log")
+            else:
+                result.add("PASS", "install/passphrase-hidden",
+                           "the LUKS passphrase is not in installer output or log")
 
         vm.screenshot("live-install-finished", result)
         _poweroff_live(vm, result)
@@ -231,8 +265,8 @@ def _boot_live(iso: Path, out: Path, work: Path, target_qcow2: Path,
 
 
 def _boot_target(iso: Path, esp: Path, out: Path, work: Path, target_raw: Path,
-                 settings: dict[str, str], user_pass: str, result: Result,
-                 args: argparse.Namespace) -> None:
+                 settings: dict[str, str], user_pass: str, luks_pass: str,
+                 result: Result, args: argparse.Namespace) -> None:
     target_out = out / "target"
     target_work = work / "target"
     target_out.mkdir(parents=True, exist_ok=True)
@@ -257,6 +291,19 @@ def _boot_target(iso: Path, esp: Path, out: Path, work: Path, target_raw: Path,
         lines = extract_key_lines(vm.text(), r"Linux version \d", 1)
         result.add("PASS", "target/boot-kernel", lines[0][:200] if lines else "Linux started")
         vm.screenshot("target-kernel", result)
+
+        if settings.get("encrypt") == "yes":
+            prompt = vm.wait_for(r"(?i)enter passphrase|passphrase for",
+                                 min(args.boot_timeout, 600))
+            if not prompt:
+                result.fail("target/luks-prompt",
+                            "no initramfs passphrase prompt from the encrypt hook")
+                vm.screenshot("target-no-luks-prompt", result)
+                result.findings["Target serial tail"] = extract_key_lines(vm.text(), r".", 40)
+                raise RuntimeError("encrypted root did not ask for the passphrase")
+            vm.send(luks_pass + "\n")
+            result.add("PASS", "target/luks-prompt",
+                       "passphrase sent to the initramfs encrypt hook prompt")
 
         if vm.wait_for(
             r"Reached target (Multi-User|Graphical|Basic) System|Startup finished in",
@@ -285,7 +332,7 @@ def _boot_target(iso: Path, esp: Path, out: Path, work: Path, target_raw: Path,
         result.add("PASS", "target/serial-login",
                    f"logged in as {settings['user']} on ttyS0 with the installer password")
 
-        run_target_checks(guest, vm, result, settings)
+        run_target_checks(guest, vm, result, settings, user_password=user_pass)
         vm.screenshot("target-final", result)
         result.findings["Target serial excerpt"] = extract_key_lines(
             vm.text(), r"Linux version|AngelOS|systemd\[1\]:|login:|angel", 40)
