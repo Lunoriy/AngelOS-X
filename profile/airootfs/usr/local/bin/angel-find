@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""angel-find - AngelOS file and folder search (pure os.walk, no fd/locate).
+
+Usage: angel-find [OPTIONS] QUERY [PATH...]
+
+Search by a name part (case-insensitive). Without PATH the search starts in
+$HOME. Hidden folders and .cache, node_modules, .git are skipped. Output is
+one path per line, or JSON with --json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def _load_search_module():
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parents[2] / "share" / "angelos" / "launcher",
+        Path("/usr/share/angelos/launcher"),
+    ]
+    for candidate in candidates:
+        if (candidate / "file_search.py").is_file():
+            if str(candidate) not in sys.path:
+                sys.path.insert(0, str(candidate))
+            break
+    import file_search  # noqa: E402
+
+    return file_search
+
+
+def build_parser(file_search) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="angel-find",
+        description="Find files and folders by name part in $HOME or given paths.",
+        epilog="Enter opens a hit in the launcher; Ctrl+Enter opens its folder in yazi.",
+    )
+    parser.add_argument("query", help="name part to look for (case-insensitive)")
+    parser.add_argument("paths", nargs="*", help="folders to search (default: $HOME)")
+    parser.add_argument("--json", action="store_true", dest="json_output",
+                        help="print the result as a JSON object")
+    parser.add_argument("--limit", type=int, default=file_search.DEFAULT_LIMIT,
+                        metavar="N", help="stop after N hits (default: %(default)s)")
+    parser.add_argument("--dirs-only", action="store_true",
+                        help="return folders only")
+    parser.add_argument("--type", dest="ext", default="", metavar="EXT",
+                        help="return files with this extension only (for example png)")
+    parser.add_argument("--depth", type=int, default=file_search.DEFAULT_DEPTH,
+                        metavar="N", help="maximum depth below each root (default: %(default)s)")
+    parser.add_argument("--timeout", type=float, default=file_search.DEFAULT_TIMEOUT,
+                        metavar="SECONDS", help="time limit in seconds (default: %(default)s)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    file_search = _load_search_module()
+    parser = build_parser(file_search)
+    args = parser.parse_args(argv)
+    if args.limit < 1:
+        parser.error("--limit must be at least 1")
+    if args.depth < 1:
+        parser.error("--depth must be at least 1")
+    if args.timeout < 0:
+        parser.error("--timeout must not be negative")
+
+    if args.paths:
+        roots: list[str] = []
+        for item in args.paths:
+            expanded = os.path.abspath(os.path.expanduser(item))
+            if os.path.isdir(expanded):
+                roots.append(expanded)
+            else:
+                print(f"angel-find: not a directory, skipped: {item}", file=sys.stderr)
+        if not roots:
+            if args.json_output:
+                outcome = file_search.SearchOutcome(query=args.query)
+                print(json.dumps(outcome.as_dict(), indent=2))
+            else:
+                print("angel-find: no valid search folder given.", file=sys.stderr)
+            return 1
+    else:
+        roots = [os.environ.get("HOME") or str(Path.home())]
+
+    outcome = file_search.search_files(
+        args.query,
+        roots,
+        limit=args.limit,
+        max_depth=args.depth,
+        dirs_only=args.dirs_only,
+        ext=args.ext,
+        timeout=args.timeout,
+    )
+
+    if args.json_output:
+        print(json.dumps(outcome.as_dict(), indent=2))
+    else:
+        for hit in outcome.results:
+            print(hit.path)
+        if outcome.timed_out:
+            print(f"angel-find: {outcome.message()}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

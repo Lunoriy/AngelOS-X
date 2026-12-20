@@ -64,6 +64,7 @@ class Entry:
     terminal: bool = False
     source: str = ""
     glyph: str = ""
+    path: str = ""
 
 
 def normalize(text: str) -> str:
@@ -224,11 +225,64 @@ def fixed_entries() -> list[Entry]:
     ]
 
 
+FILE_GLYPHS = {"folder": "▸", "file": "▤"}
+FILE_KINDS = tuple(FILE_GLYPHS)
+NON_SELECTABLE_KINDS = ("section", "notice")
+
+
+def file_entry(hit) -> Entry:
+    """Build a launcher entry from a file_search.FileHit or result dict."""
+    if isinstance(hit, dict):
+        path = str(hit.get("path", ""))
+        name = str(hit.get("name") or os.path.basename(path))
+        is_dir = bool(hit.get("is_dir"))
+    else:
+        path = str(getattr(hit, "path", ""))
+        name = str(getattr(hit, "name", "") or os.path.basename(path))
+        is_dir = bool(getattr(hit, "is_dir", False))
+    kind = "folder" if is_dir else "file"
+    return Entry(
+        id=f"{kind}:{path}",
+        name=name,
+        kind=kind,
+        exec=path,
+        source="files",
+        glyph=FILE_GLYPHS[kind],
+        path=path,
+    )
+
+
+def should_search_files(query: str, app_results: list[Entry]) -> bool:
+    """File search runs only for a non-empty query without app/action hits."""
+    return bool(normalize(query)) and not any(
+        entry.kind in ("app", "action") for entry in app_results
+    )
+
+
+def merge_results(app_items: list[Entry], file_items: list[Entry],
+                  command: Entry | None = None, file_notice: str = "",
+                  limit: int = 0) -> list[Entry]:
+    """Combine app rows with a separate Files section and optional notice."""
+    rows = list(app_items)
+    if file_items or file_notice:
+        rows.append(Entry(id="section:files", name="Files", kind="section", exec=""))
+        rows.extend(file_items)
+        if file_notice:
+            rows.append(Entry(id="notice:files", name=file_notice, kind="notice", exec=""))
+    if command is not None:
+        rows.append(command)
+    return rows[:limit] if limit else rows
+
+
 def _glyph_of(entry: Entry) -> str:
     if entry.glyph:
         return entry.glyph
     if entry.kind == "command":
         return "›_"
+    if entry.kind in FILE_GLYPHS:
+        return FILE_GLYPHS[entry.kind]
+    if entry.kind in NON_SELECTABLE_KINDS:
+        return ""
     return glyph_for_icon(entry.icon, entry.name)
 
 
@@ -373,6 +427,9 @@ _SHELL_META = re.compile(r"[|&;<>()`$]")
 
 def build_launch_argv(entry: Entry, terminal_cmd: str = "kitty") -> list[str]:
     """Build the argv list to start an entry in the background."""
+    if entry.kind in FILE_KINDS:
+        target = (entry.path or entry.exec or "").strip()
+        return ["xdg-open", target] if target else []
     command = (entry.exec or "").strip()
     if entry.kind != "command":
         command = clean_exec(command)
@@ -390,6 +447,29 @@ def build_launch_argv(entry: Entry, terminal_cmd: str = "kitty") -> list[str]:
     return argv
 
 
+def _file_path(entry: Entry) -> str:
+    return (entry.path or entry.exec or "").strip()
+
+
+def clipboard_text(entry: Entry) -> str:
+    """Text copied by Shift+Enter: the full path of a file or folder hit."""
+    if entry.kind in FILE_KINDS:
+        return _file_path(entry)
+    return ""
+
+
+def open_in_yazi_argv(entry: Entry) -> list[str]:
+    """Ctrl+Enter: open the hit's folder (or parent folder) in yazi."""
+    if entry.kind not in FILE_KINDS:
+        return []
+    target = _file_path(entry)
+    if not target:
+        return []
+    if entry.kind == "file":
+        target = os.path.dirname(target) or "."
+    return ["angel-files", target]
+
+
 def all_entries(dirs: list[Path] | None = None) -> list[Entry]:
     """Fixed actions plus .desktop applications."""
     return fixed_entries() + load_desktop_entries(dirs)
@@ -400,7 +480,8 @@ def preview_lines(entry: Entry) -> tuple[str, str, str]:
     glyph = _glyph_of(entry)
     title = f"{glyph}  {entry.name}"
     meta_parts = [{"app": "Application", "action": "AngelOS action",
-                   "command": "Command"}.get(entry.kind, entry.kind)]
+                   "command": "Command", "folder": "Folder",
+                   "file": "File"}.get(entry.kind, entry.kind)]
     if entry.terminal:
         meta_parts.append("terminal")
     if entry.kind == "app" and entry.id:
@@ -415,6 +496,12 @@ def subtitle(entry: Entry) -> str:
         return entry.exec
     if entry.kind == "command":
         return "Shell command"
+    if entry.kind in FILE_KINDS:
+        return entry.path or entry.exec
+    if entry.kind == "notice":
+        return entry.name
+    if entry.kind == "section":
+        return ""
     extra = entry.comment or entry.generic or entry.exec
     return extra
 

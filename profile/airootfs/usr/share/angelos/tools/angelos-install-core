@@ -401,6 +401,7 @@ copy_live_assets() {
     /usr/local/bin/angel-launcher \
     /usr/local/bin/angel-keys \
     /usr/local/bin/angel-files \
+    /usr/local/bin/angel-find \
     /usr/local/bin/mai \
     /Wings/Mai \
     /usr/share/angelos/tools/angel-core-lib.sh \

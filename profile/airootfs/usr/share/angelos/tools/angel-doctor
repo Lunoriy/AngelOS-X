@@ -353,7 +353,7 @@ doctor_check_wrappers() {
     angel-passwd angelos-install angelos-extra-packages angel-vencord angel-firefox-theme
     angelVD angelvd angel-vlc angel-media angel-bt angel-net angel-audio angel-settings
     angel-center angel-shot angel-record angel-clip angel-ls angel-tree angel-wingline
-    angel-bar angel-launcher angel-keys angel-files mai)
+    angel-bar angel-launcher angel-keys angel-files angel-find mai)
   local -a missing=() notexec=()
   root=$(doctor_root)
   for name in "${names[@]}"; do

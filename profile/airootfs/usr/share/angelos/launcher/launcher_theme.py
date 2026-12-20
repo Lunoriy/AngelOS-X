@@ -334,4 +334,16 @@ window, window.background, .launcher-root {{
   color: {dim};
   padding: {m.px(18)}px;
 }}
+.section-title {{
+  font-size: {m.small_font}px;
+  font-weight: bold;
+  color: {dim};
+  letter-spacing: 1px;
+  padding: {m.px(8)}px {m.px(10)}px {m.px(2)}px;
+}}
+.file-notice {{
+  font-size: {m.small_font}px;
+  color: {dim};
+  padding: {m.px(4)}px {m.px(10)}px;
+}}
 """
