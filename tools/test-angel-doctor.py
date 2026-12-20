@@ -17,6 +17,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -158,6 +159,13 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
 
     write(home / ".config/hypr/hyprland.lua", "-- user Hyprland config\n")
     write(home / ".config/angelos/settings.conf", "THEME=preset\n")
+    backup_archive = home / ".local/state/angelos/backups/angel-backup-test.tar.zst"
+    write(backup_archive, "fake backup\n")
+    write(home / ".local/state/angelos/backup-state.json", json.dumps({
+        "last_backup": "2026-12-20T00:00:00Z",
+        "last_backup_epoch": int(time.time()),
+        "archive": str(backup_archive),
+    }) + "\n")
 
     write(root / "proc/asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n")
     write(root / "proc/modules", "")
@@ -296,6 +304,42 @@ def main() -> int:
               "Hint:" in res_f.stdout and "Summary:" in res_f.stdout and "check(s) failed." in res_f.stdout)
         check("FAIL scenario: no 'command not found'", "command not found" not in res_f.stdout + res_f.stderr)
 
+        # ------------------------------------------------ backup hint check
+        old_dir = base / "old-backup"
+        root_b, home_b, bin_b = make_fixture(old_dir / "sys")
+        old_state = home_b / ".local/state/angelos/backup-state.json"
+        old_archive = home_b / ".local/state/angelos/backups/angel-backup-old.tar.zst"
+        write(old_archive, "fake old backup\n")
+        old_state.write_text(json.dumps({
+            "last_backup": "2026-01-01T00:00:00Z",
+            "last_backup_epoch": int(time.time()) - 40 * 86400,
+            "archive": str(old_archive),
+        }) + "\n", encoding="utf-8")
+        res_old = run_doctor(root_b, home_b, bin_b)
+        check("old backup: WARN, not FAIL",
+              res_old.returncode == 1 and "[FAIL]" not in res_old.stdout
+              and "older than 30 days" in res_old.stdout, res_old.stdout[:800])
+        check("old backup: hint suggests angel backup",
+              "angel backup" in res_old.stdout)
+        res_old_json = run_doctor(root_b, home_b, bin_b, ("--json",))
+        try:
+            old_data = json.loads(res_old_json.stdout)
+            old_by_id = {item.get("id"): item for item in old_data.get("checks", [])}
+            check("old backup: JSON check is WARN",
+                  old_by_id.get("backup", {}).get("status") == "WARN",
+                  json.dumps(old_by_id.get("backup")))
+        except json.JSONDecodeError as exc:
+            check("old backup: JSON parses", False, str(exc))
+
+        missing_bk_dir = base / "missing-backup"
+        root_mb, home_mb, bin_mb = make_fixture(missing_bk_dir / "sys")
+        (home_mb / ".local/state/angelos/backup-state.json").unlink()
+        res_mb = run_doctor(root_mb, home_mb, bin_mb)
+        check("missing backup: WARN with hint, not FAIL",
+              res_mb.returncode == 1 and "[FAIL]" not in res_mb.stdout
+              and "No AngelOS backup found" in res_mb.stdout
+              and "angel backup" in res_mb.stdout, res_mb.stdout[:800])
+
         # ------------------------------------------------------------ JSON
         res_j = run_doctor(root, home, bin_dir, ("--json",))
         check("JSON OK: exit code 0", res_j.returncode == 0, f"rc={res_j.returncode}")
@@ -324,7 +368,8 @@ def main() -> int:
                             "services.pipewire", "services.wireplumber", "services.update-timer",
                             "pacman.config", "pacman.repo", "keyring", "bootvideo.asset",
                             "bootvideo.service", "wrappers", "hypr", "skins", "wallpaper",
-                            "gpu.drivers", "audio", "wlan", "home.write", "config.write", "logs"}
+                            "gpu.drivers", "audio", "wlan", "home.write", "config.write",
+                            "backup", "logs"}
             check("JSON OK: expected check ids", expected_ids <= ids, str(sorted(expected_ids - ids)))
             check("JSON OK: each check has a message",
                   all(item.get("message") for item in data.get("checks", [])))

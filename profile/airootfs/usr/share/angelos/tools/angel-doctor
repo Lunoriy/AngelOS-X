@@ -599,6 +599,38 @@ doctor_check_write() {
   fi
 }
 
+doctor_check_backup() {
+  local home state line epoch archive now age_days
+  home=$(doctor_home_dir)
+  state=${ANGEL_DOCTOR_BACKUP_STATE:-$home/.local/state/angelos/backup-state.json}
+  if [[ ! -r $state ]]; then
+    doctor_add backup Backup WARN "No AngelOS backup found (none younger than 30 days)." \
+      "Create a backup: angel backup"
+    return
+  fi
+  line=$(sed -n 's/.*"last_backup_epoch"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$state")
+  epoch=${line%%$'\n'*}
+  line=$(sed -n 's/.*"archive"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$state")
+  archive=${line%%$'\n'*}
+  if [[ ! $epoch =~ ^[0-9]+$ ]]; then
+    doctor_add backup Backup WARN "Backup state is unreadable: $state." \
+      "Create a new backup: angel backup"
+    return
+  fi
+  now=$(printf '%(%s)T' -1)
+  age_days=$(( (now - epoch) / 86400 ))
+  (( age_days < 0 )) && age_days=0
+  if [[ -n $archive && ! -r $archive ]]; then
+    doctor_add backup Backup WARN "The recorded backup archive is missing: $archive." \
+      "Create a new backup: angel backup"
+  elif (( age_days > 30 )); then
+    doctor_add backup Backup WARN "The newest backup is $age_days days old (older than 30 days)." \
+      "Create a new backup: angel backup"
+  else
+    doctor_add backup Backup OK "Newest backup is $age_days day(s) old: ${archive:-$state}."
+  fi
+}
+
 doctor_check_logs() {
   local root
   root=$(doctor_root)
@@ -698,8 +730,8 @@ Checks: kernel and os-release identity, Arch base decoupling, packages from the
 target list, systemd services and the update timer, keyring and pacman
 configuration, boot video asset and service, wrappers in /usr/local/bin,
 Hyprland configuration and skins, wallpaper, GPU drivers for the detected
-card, audio devices, WLAN device, write access to home and config, and readable
-logs.
+card, audio devices, WLAN device, write access to home and config, backup age
+(WARN when no backup is younger than 30 days), and readable logs.
 
 Options:
   --json    print a machine-readable JSON report
@@ -739,6 +771,7 @@ angel_doctor_main() {
   doctor_check_audio
   doctor_check_wlan
   doctor_check_write
+  doctor_check_backup
   doctor_check_logs
   doctor_render "$json" "$quiet"
   return $?
