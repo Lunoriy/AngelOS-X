@@ -77,8 +77,8 @@ local palettes = {
     warn = "#C4C4C4",
     err = "#FFFFFF",
     bg = "#000000",
-    accent = "#FFFFFF",
-    accent2 = "#D0D0D0",
+    accent = "#D8D8D8",
+    accent2 = "#FFFFFF",
     lock = "#FFFFFF",
   },
 }
