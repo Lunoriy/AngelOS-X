@@ -22,6 +22,7 @@ def rewrite_entry(
     install_dir: str,
     iso_uuid: str,
     force_mode: str | None = None,
+    extra_options: str = "",
 ) -> str:
     """Add the serial console and optionally force angelos.boot=<mode>."""
     out: list[str] = []
@@ -43,6 +44,8 @@ def rewrite_entry(
                 tokens.append(tok)
             if force_mode and not any(t.startswith("angelos.boot=") for t in tokens):
                 tokens.append(f"angelos.boot={force_mode}")
+            if extra_options:
+                tokens.extend(extra_options.split())
             tokens.extend(SERIAL_CONSOLE.split())
             line = "options  " + " ".join(tokens)
         out.append(line)
@@ -140,8 +143,35 @@ def extract_iso_files(iso: str, extract_dir: Path) -> None:
     chmod_writable(extract_dir)
 
 
+def extract_airootfs(iso: str, dest: Path) -> Path:
+    """Extract the live root filesystem image (airootfs.sfs) from the ISO."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    candidates = ["/arch/x86_64/airootfs.sfs"]
+    r = subprocess.run(
+        ["xorriso", "-indev", iso, "-find", "/", "-name", "airootfs.sfs"],
+        capture_output=True, text=True, timeout=120)
+    for line in r.stdout.splitlines():
+        path = line.strip()
+        if path.startswith("/") and path not in candidates:
+            candidates.append(path)
+    last_err = ""
+    for path in candidates:
+        if dest.is_file():
+            dest.unlink()
+        rr = subprocess.run(
+            ["xorriso", "-osirrox", "on", "-indev", iso, "-extract", path, str(dest)],
+            capture_output=True, text=True, timeout=900)
+        if rr.returncode == 0 and dest.is_file() and dest.stat().st_size > 0:
+            return dest
+        last_err = (rr.stderr or rr.stdout).strip()[-600:]
+    raise RuntimeError(
+        "ISO has no airootfs.sfs live root filesystem"
+        + (f": {last_err}" if last_err else "")
+    )
+
+
 def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str,
-              menu_timeout: int = 0) -> dict:
+              menu_timeout: int = 0, extra_options: str = "") -> dict:
     """Build a FAT test ESP from the ISO and return info about the entries."""
     loader_dir = extract_dir / "loader"
     entries_dir = loader_dir / "entries"
@@ -231,7 +261,8 @@ def build_esp(iso: str, extract_dir: Path, esp: Path, mode: str,
     for name in sorted(raw_entries):
         force = mode if name == target_name else None
         text = rewrite_entry(raw_entries[name], install_dir=install_dir,
-                             iso_uuid=iso_uuid, force_mode=force)
+                             iso_uuid=iso_uuid, force_mode=force,
+                             extra_options=extra_options if name == target_name else "")
         tmp = extract_dir / f"entry-{name}"
         tmp.write_text(text)
         mcopy(tmp, f"loader/entries/{name}")

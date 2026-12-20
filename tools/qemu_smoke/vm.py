@@ -19,9 +19,11 @@ class QemuVm:
     def __init__(self, *, iso: Path, esp: Path, work: Path, out: Path,
                  mem_mb: int, cpus: int, target_disk: Path | None = None,
                  target_format: str = "qcow2", boot_from_target: bool = False,
-                 name: str = "angelos-qemu-smoke", qmp: bool = False) -> None:
+                 name: str = "angelos-qemu-smoke", qmp: bool = False,
+                 root_squashfs: Path | None = None) -> None:
         self.iso = iso
         self.esp = esp
+        self.root_squashfs = root_squashfs
         self.work = work
         self.out = out
         self.mem_mb = mem_mb
@@ -74,6 +76,12 @@ class QemuVm:
                 "-drive", f"file={self.esp},format=raw,if=none,id=esp0",
                 "-device", "virtio-blk-pci,drive=esp0,bootindex=1",
             ]
+            if self.root_squashfs is not None:
+                # Live root filesystem from the ISO as a raw squashfs disk (/dev/vdb).
+                cmd += [
+                    "-drive", f"file={self.root_squashfs},format=raw,if=none,id=root0,readonly=on",
+                    "-device", "virtio-blk-pci,drive=root0",
+                ]
             if self.target_disk is not None:
                 # Second disk used as the unattended installation target.
                 cmd += [

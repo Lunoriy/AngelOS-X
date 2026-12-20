@@ -8,8 +8,8 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from qemu_smoke.iso import (build_cmd_preview, build_esp, extract_iso_files,
-                            find_ovmf, kvm_usable)
+from qemu_smoke.iso import (build_cmd_preview, build_esp, extract_airootfs,
+                            extract_iso_files, find_ovmf, kvm_usable)
 from qemu_smoke.vm import Guest, QemuVm
 
 from .capture import Capture, check_pillow
@@ -18,6 +18,11 @@ from .report import ShotReport
 from .scenes import (DESKTOP_SCENES, INSTALLER_SCENES, OPTIONAL_SCENES,
                      capture_boot_display, capture_installer_display,
                      run_desktop_scenes)
+
+# The ISO initramfs has no archiso hook, so the live root filesystem
+# (airootfs.sfs) is attached as a raw squashfs disk and mounted directly by the
+# initramfs with a volatile overlay (systemd.volatile=overlay).
+ROOTFS_CMDLINE = "root=/dev/vdb rootfstype=squashfs ro systemd.volatile=overlay"
 
 PLANNED_SCENES = (
     "boot display (splash/video frames)",
@@ -52,19 +57,22 @@ def _write_summary(out: Path, report: ShotReport, title: str, verdict: str) -> i
 
 
 def _run_installer_boot(iso: Path, work: Path, out: Path, extract_dir: Path,
-                        report: ShotReport, args: argparse.Namespace) -> None:
+                        rootfs: Path, report: ShotReport,
+                        args: argparse.Namespace) -> None:
     """Second QEMU boot with angelos.boot=installer: splash and installer screen."""
     install_work = work / "installer"
     install_work.mkdir(parents=True, exist_ok=True)
     vm: QemuVm | None = None
     try:
         esp = install_work / "esp.img"
-        info = build_esp(str(iso), extract_dir, esp, "installer")
+        info = build_esp(str(iso), extract_dir, esp, "installer",
+                         extra_options=ROOTFS_CMDLINE)
         report.add("PASS", "installer/esp",
                    f"entry {info['entry']} selected (angelos.boot=installer)")
         vm = QemuVm(iso=iso, esp=esp, work=install_work, out=out,
                     mem_mb=args.mem, cpus=args.cpus,
-                    name="angelos-screens-installer", qmp=True)
+                    name="angelos-screens-installer", qmp=True,
+                    root_squashfs=rootfs)
         vm.start()
         report.add("PASS", "installer/qemu",
                    "started (" + ("KVM" if vm.kvm else "TCG") + ")")
@@ -145,14 +153,20 @@ def main() -> int:
         extract_dir = work / "extract"
         shutil.rmtree(extract_dir, ignore_errors=True)
         extract_iso_files(str(iso), extract_dir)
+        rootfs = extract_airootfs(str(iso), work / "airootfs.sfs")
+        report.add("PASS", "iso/rootfs",
+                   f"live root filesystem {rootfs.name} extracted "
+                   f"({rootfs.stat().st_size} bytes)")
         esp = work / "esp.img"
-        info = build_esp(str(iso), extract_dir, esp, args.mode)
+        info = build_esp(str(iso), extract_dir, esp, args.mode,
+                         extra_options=ROOTFS_CMDLINE)
         report.add("PASS", "iso/esp",
                    f"entry {info['entry']} selected (angelos.boot={args.mode})")
 
         # ---------------- start QEMU ------------------------------------------
         vm = QemuVm(iso=iso, esp=esp, work=work, out=out,
-                    mem_mb=args.mem, cpus=args.cpus, qmp=True)
+                    mem_mb=args.mem, cpus=args.cpus, qmp=True,
+                    root_squashfs=rootfs)
         vm.start()
         report.meta["Acceleration"] = "kvm" if vm.kvm else "tcg"
         report.add("PASS", "qemu", "started (" + ("KVM" if vm.kvm else "TCG") + ")")
@@ -186,7 +200,7 @@ def main() -> int:
         vm = None
 
         # ---------------- installer boot (splash + installer screen) ----------
-        _run_installer_boot(iso, work, out, extract_dir, report, args)
+        _run_installer_boot(iso, work, out, extract_dir, rootfs, report, args)
 
         verdict = report.verdict()
         if verdict == "PASS":
