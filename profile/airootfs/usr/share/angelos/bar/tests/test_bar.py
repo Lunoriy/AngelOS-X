@@ -61,9 +61,10 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(grid[-1], [28, 29, 30, 31, 0, 0, 0])
 
     def test_month_grid_february_2026_starts_on_sunday(self):
-        self.assertEqual(model.month_grid(2026, 2)[0], [0, 0, 0, 0, 0, 0, 1])
-        self.assertEqual(len([d for week in model.month_grid(2026, 2) for d in week if d]), 28)
-        self.assertEqual(len(model.month_grid(2026, 2)[-1]), 7)
+        grid = model.month_grid(2026, 2)
+        self.assertEqual(grid[0], [0, 0, 0, 0, 0, 0, 1])
+        self.assertEqual(len([d for week in grid for d in week if d]), 28)
+        self.assertEqual(len(grid[-1]), 7)
 
     def test_month_title_and_shift(self):
         self.assertEqual(model.month_title(2026, 12), "December 2026")
