@@ -15,7 +15,7 @@ ParallelDownloads = 10
 SigLevel    = Required DatabaseOptional
 LocalFileSigLevel = Optional
 
-[angelos]
+[angelos-local]
 SigLevel = Optional TrustAll
 Server = file://@ANGELOS_REPO@
 
