@@ -92,11 +92,13 @@ login prompt.
 | Command | Purpose |
 | --- | --- |
 | `angel status [--brief]` | system overview: kernel, CPU, RAM, disk, GPU, network, theme |
-| `angel doctor [--json\|--quiet]` | read-only self-check after install: kernel, os-release, packages, services, timer, keyring, pacman config, boot video, wrappers, Hyprland, skins, wallpaper, GPU drivers, audio, WLAN, write access, logs; exit 0 OK, 1 WARN, 2 FAIL |
+| `angel doctor [--json\|--quiet]` | read-only self-check after install: kernel, os-release, packages, services, timer, keyring, pacman config, boot video, wrappers, Hyprland, skins, wallpaper, GPU drivers, audio, WLAN, write access, backup age (WARN when no backup is younger than 30 days), logs; exit 0 OK, 1 WARN, 2 FAIL |
 | `angel monitor` | `btop` (falls back to a live `angel status --brief` loop) |
 | `angel logs [options]` | `angellog` journal frontend |
 | `angel install` | starts `angelos-install` |
 | `angel update [check\|apply]` | verify the active channel and its database signature, then list or apply updates |
+| `angel backup [--out PATH] [--include-dotfiles] [--no-packages]` | create a `tar.zst` archive with a manifest and checksums of the user configuration, `/etc/angelos` and the package list |
+| `angel restore ARCHIVE [--dry-run] [--only config\|packages] [--yes]` | verify the archive, show the changes and restore after confirmation, with a restore backup directory first |
 | `angel channel [list\|show\|set <name>]` | list or switch update channel |
 | `angel theme [list\|current\|set <name>]` | shell and kitty theme |
 | `angel transparency [0..1]` | terminal opacity |
@@ -283,6 +285,36 @@ Each file contains `CHANNEL_SERVER` and `CHANNEL_SIGLEVEL`
 To build signed packages and the keyring, see
 [update-channels.md](update-channels.md) and
 [keyring/README.md](../keyring/README.md).
+
+## Backup and restore
+
+`angel backup` writes `~/.local/state/angelos/backups/angel-backup-<time>.tar.zst`
+(or the path given with `--out`). The archive contains `manifest.json` (time,
+AngelOS version, hostname, installed packages, standard apps and a SHA-256
+checksum per member), `packages.txt` (`pacman -Qqe`), the home configuration
+(`~/.config`, `~/.local/share/angelos`, `~/.zshrc`) and `/etc/angelos/**`.
+`--include-dotfiles` adds other top-level dotfiles from the home directory;
+`--no-packages` leaves the package list out. Caches, `.cache`, downloads,
+Steam libraries, browser profiles and history files are never stored.
+Sensitive files (`.ssh`, `.gnupg`, `keyrings`, `*.key`, `wallet`, `*.pem`)
+are always skipped and listed under `excluded` in the manifest. Symlinks that
+leave the archive are skipped and recorded. The backup stops with exit code 4
+when the target has not enough free space. The last backup time is saved in
+`~/.local/state/angelos/backup-state.json`; `angel doctor` shows a WARN when
+no backup is younger than 30 days.
+
+`angel restore ARCHIVE` verifies the manifest and every checksum, rejects
+unsafe member paths and symlinks outside the archive root, and prints which
+files will be added or overwritten. `--dry-run` stops after that plan and
+changes nothing. Without `--yes` the restore asks for confirmation. Existing
+files are copied to `~/.local/state/angelos/restore-backup-<time>` before they
+are replaced. Config files are written with their stored permissions.
+`--only config` skips packages, `--only packages` restores only packages.
+Packages are installed with `pacman -S --needed` on request; `--noconfirm` is
+only used together with `--yes`, and the pacman output is written to
+`~/.local/state/angelos/restore-log-<time>.log`. Exit codes: 0 ok, 1 failed,
+2 usage error, 3 invalid or unsafe archive, 4 not enough disk space,
+130 cancelled.
 
 ## Mai
 

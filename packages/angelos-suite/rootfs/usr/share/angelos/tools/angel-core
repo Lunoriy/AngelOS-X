@@ -242,6 +242,42 @@ cmd_update() {
   exec python3 "$tool" "$action" "$@"
 }
 
+cmd_backup() {
+  local tool="${ANGELOS_BACKUP_TOOL:-$ANGEL_SHARE/tools/angel-backup.py}" self_dir
+  if [[ ! -r $tool ]]; then
+    self_dir=${BASH_SOURCE[0]%/*}
+    [[ $self_dir == "${BASH_SOURCE[0]}" ]] && self_dir=.
+    [[ -r $self_dir/angel-backup.py ]] && tool=$self_dir/angel-backup.py
+  fi
+  if [[ ! -r $tool ]]; then
+    printf 'Backup helper missing: %s\n' "$tool" >&2
+    return 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'python3 is missing (needed by %s).\n' "$tool" >&2
+    return 1
+  fi
+  exec python3 "$tool" backup "$@"
+}
+
+cmd_restore() {
+  local tool="${ANGELOS_BACKUP_TOOL:-$ANGEL_SHARE/tools/angel-backup.py}" self_dir
+  if [[ ! -r $tool ]]; then
+    self_dir=${BASH_SOURCE[0]%/*}
+    [[ $self_dir == "${BASH_SOURCE[0]}" ]] && self_dir=.
+    [[ -r $self_dir/angel-backup.py ]] && tool=$self_dir/angel-backup.py
+  fi
+  if [[ ! -r $tool ]]; then
+    printf 'Backup helper missing: %s\n' "$tool" >&2
+    return 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'python3 is missing (needed by %s).\n' "$tool" >&2
+    return 1
+  fi
+  exec python3 "$tool" restore "$@"
+}
+
 cmd_config() {
   local action=${1:-show} key=${2:-} value=${3:-} file
   case $action in
@@ -506,6 +542,8 @@ AngelOS! – System CLI
   angel boot sound on|off   Start sound
   angel channel [list|show|set]  Update channel (stable/preview/nightly)
   angel update [check|apply]  Check for updates or apply them through the channel
+  angel backup [--out PATH] [--include-dotfiles] [--no-packages]  Create a backup archive
+  angel restore FILE [--dry-run] [--only config|packages] [--yes]  Restore a backup
   angel install             Start the installer for disk systems
   angel config show|path    Effective settings
   angel config get <KEY>    Read a setting
@@ -560,6 +598,8 @@ case ${1:-help} in
   boot) shift; cmd_boot "$@" ;;
   channel) shift; cmd_channel "$@" ;;
   update | upgrade) shift; cmd_update "$@" ;;
+  backup) shift; cmd_backup "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
   install) shift; exec angelos-install "$@" ;;
   config) shift; cmd_config "$@" ;;
   theme) shift; cmd_theme "$@" ;;

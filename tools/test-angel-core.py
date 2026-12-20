@@ -30,9 +30,9 @@ HELP_COMMANDS = (
     "center", "bar", "glass", "vd", "vencord", "firefox-theme", "media",
     "vlc", "files", "bt", "net", "audio", "settings", "launcher", "keybinds",
     "screenshot", "record", "clip", "preset", "status", "monitor",
-    "dashboard", "boot", "channel", "update", "install", "config", "theme",
-    "color", "transparency", "profile", "history", "doctor", "logs",
-    "version", "help",
+    "dashboard", "boot", "channel", "update", "backup", "restore", "install",
+    "config", "theme", "color", "transparency", "profile", "history", "doctor",
+    "logs", "version", "help",
 )
 
 DISPATCH = (
@@ -214,6 +214,21 @@ def test_dispatch() -> None:
             })
             check(f"{command} reaches the update tool",
                   proc.returncode == 0 and proc.stdout.strip() == "update:check --foo",
+                  f"rc={proc.returncode} out={proc.stdout.strip()!r} err={proc.stderr.strip()!r}")
+
+        fake_backup = stub_dir / "fake-backup.py"
+        fake_backup.write_text(
+            "import sys\n"
+            "print('backup:' + ' '.join(sys.argv[1:]))\n",
+            encoding="utf-8",
+        )
+        for command in ("backup", "restore"):
+            proc = run([BASH, str(CORE), command, "--foo", "bar"], {
+                **env,
+                "ANGELOS_BACKUP_TOOL": str(fake_backup),
+            })
+            check(f"{command} reaches the backup tool",
+                  proc.returncode == 0 and proc.stdout.strip() == f"backup:{command} --foo bar",
                   f"rc={proc.returncode} out={proc.stdout.strip()!r} err={proc.stderr.strip()!r}")
 
 
