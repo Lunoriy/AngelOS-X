@@ -93,6 +93,10 @@ package_linux-angel() {
   install -Dm644 System.map "${pkgdir}/boot/System.map-${pkgbase}"
 
   make INSTALL_MOD_PATH="${pkgdir}/usr" INSTALL_MOD_STRIP=1 modules_install
+  # modules_install links build/source into the build tree. The headers
+  # package owns lib/modules/${_kver}/build, so do not package the links.
+  rm -f "${pkgdir}/usr/lib/modules/${_kver}/build" \
+        "${pkgdir}/usr/lib/modules/${_kver}/source"
   install -Dm644 arch/x86/boot/bzImage \
     "${pkgdir}/usr/lib/modules/${_kver}/vmlinuz"
   # archiso and mkinitcpio detect the kernel package name through this file.
