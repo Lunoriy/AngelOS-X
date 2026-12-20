@@ -33,15 +33,22 @@ WRAPPERS = [
 ]
 SYSTEM_UNITS = [
     "NetworkManager.service", "bluetooth.service",
+    "cups.service", "avahi-daemon.service",
     "angelos-boot-video.service", "angelos-update-check.service",
     "angelos-update-check.timer",
 ]
 WANTS = {
     "NetworkManager.service": "multi-user.target.wants",
     "bluetooth.service": "multi-user.target.wants",
+    "cups.service": "multi-user.target.wants",
+    "avahi-daemon.service": "multi-user.target.wants",
     "angelos-boot-video.service": "multi-user.target.wants",
     "angelos-update-check.timer": "timers.target.wants",
 }
+DEFAULT_LPSTAT = (
+    "printer PDF is idle.  enabled since Sun 20 Dec 2026 01:00:00 AM CET\n"
+    "system default destination: PDF\n"
+)
 USER_UNITS = ["pipewire.service", "pipewire-pulse.service", "wireplumber.service"]
 
 failures = 0
@@ -73,7 +80,8 @@ def write(path: Path, text: str, mode: int = 0o644) -> None:
     path.chmod(mode)
 
 
-def write_fake_commands(bin_dir: Path, db_path: Path, *, systemctl_mode: str, uname_release: str) -> None:
+def write_fake_commands(bin_dir: Path, db_path: Path, lpstat_path: Path, *,
+                        systemctl_mode: str, uname_release: str) -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
     enabled_rc = 1 if systemctl_mode == "disabled" else 0
     active_state = "inactive" if systemctl_mode in ("inactive", "disabled") else "active"
@@ -116,11 +124,16 @@ Audio
  │      52. Built-in Audio Analog Stereo        [vol: 1.00]
 EOF
 """, 0o755)
+    write(bin_dir / "lpstat", f"""#!/bin/sh
+cat "{lpstat_path}"
+exit 0
+""", 0o755)
 
 
 def make_fixture(base: Path, *, packages: list[str] | None = None,
                  kernel: str = "7.3.5-fable1", gpu_vendor: str | None = "0x8086",
-                 systemctl_mode: str = "good") -> tuple[Path, Path, Path]:
+                 systemctl_mode: str = "good",
+                 lpstat_output: str = DEFAULT_LPSTAT) -> tuple[Path, Path, Path]:
     root = base / "root"
     home = base / "home"
     bin_dir = base / "bin"
@@ -169,7 +182,10 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
 
     db_path = base / "pacman-db.txt"
     db_path.write_text("\n".join(package_names() if packages is None else packages) + "\n", encoding="utf-8")
-    write_fake_commands(bin_dir, db_path, systemctl_mode=systemctl_mode, uname_release=kernel)
+    lpstat_path = base / "lpstat.txt"
+    lpstat_path.write_text(lpstat_output, encoding="utf-8")
+    write_fake_commands(bin_dir, db_path, lpstat_path,
+                        systemctl_mode=systemctl_mode, uname_release=kernel)
     return root, home, bin_dir
 
 
@@ -261,6 +277,32 @@ def main() -> int:
               "NVIDIA card found (nvidia)" in res_n.stdout
               and "nvidia-open-dkms is not installed" in res_n.stdout, res_n.stdout[:600])
 
+        # ------------------------------------- printing: no default printer
+        nodefault_dir = base / "nodefault"
+        nodefault_lpstat = (
+            "printer HP_LaserJet is idle.  enabled since Sun 20 Dec 2026 01:00:00 AM CET\n"
+            "printer PDF disabled since Sun 20 Dec 2026 01:00:00 AM CET -\n"
+            "\treason unknown\n"
+        )
+        root_nd, home_nd, bin_nd = make_fixture(
+            nodefault_dir / "sys", lpstat_output=nodefault_lpstat)
+        res_nd = run_doctor(root_nd, home_nd, bin_nd)
+        check("printing without default: exit code 1", res_nd.returncode == 1, f"rc={res_nd.returncode}")
+        check("printing without default: printers OK and default WARN",
+              "2 printer(s) configured." in res_nd.stdout
+              and "no default printer is set" in res_nd.stdout
+              and "lpadmin -d" in res_nd.stdout, res_nd.stdout[:900])
+
+        # ------------------------------------- printing: no printers at all
+        noprint_dir = base / "noprint"
+        root_np, home_np, bin_np = make_fixture(
+            noprint_dir / "sys", lpstat_output="")
+        res_np = run_doctor(root_np, home_np, bin_np)
+        check("no printers: exit code 1", res_np.returncode == 1, f"rc={res_np.returncode}")
+        check("no printers: WARN with hint",
+              "No printer is configured." in res_np.stdout
+              and "lpadmin -p <name>" in res_np.stdout, res_np.stdout[:900])
+
         # ------------------------------------------------- WARN only (exit 1)
         warn_dir = base / "warn"
         root_w, home_w, bin_w = make_fixture(warn_dir / "sys", systemctl_mode="disabled")
@@ -324,6 +366,8 @@ def main() -> int:
                             "services.pipewire", "services.wireplumber", "services.update-timer",
                             "pacman.config", "pacman.repo", "keyring", "bootvideo.asset",
                             "bootvideo.service", "wrappers", "hypr", "skins", "wallpaper",
+                            "printing.cups", "printing.avahi", "printing.printers",
+                            "printing.default",
                             "gpu.drivers", "audio", "wlan", "home.write", "config.write", "logs"}
             check("JSON OK: expected check ids", expected_ids <= ids, str(sorted(expected_ids - ids)))
             check("JSON OK: each check has a message",

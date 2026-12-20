@@ -139,7 +139,8 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         result.add("PASS", "target/systemd-failed-units", "none")
 
     units = (
-        "NetworkManager.service", "bluetooth.service", "angelbootd.service",
+        "NetworkManager.service", "bluetooth.service",
+        "cups.service", "cups.socket", "avahi-daemon.service", "angelbootd.service",
         "angelos-boot-video.service", "angelos-bootmode.service",
         "angelos-phase-filesystem.service", "angelos-phase-hardware.service",
         "angelos-phase-services.service", "fstrim.timer",

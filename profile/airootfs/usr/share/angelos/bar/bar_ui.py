@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import bar_model as model
 import bar_netbt as netbt
+import bar_print as printing
 import bar_update
 from bar_ui_core import *  # noqa: F401,F403
 from bar_ui_core import (  # noqa: F401
@@ -317,6 +318,222 @@ class BarUi(_CoreBarUi):
             self._set_message(self.bt_message_label, message, "ok" if ok else "error")
 
         self._run_bg(work, done)
+
+
+    # --- printing section -------------------------------------------------
+
+    def _init_printers(self):
+        self.printers = printing.PrintBackend()
+        self.printer_state = printing.PrintState()
+        self.print_busy = False
+        self._print_reading = False
+        self._print_poll = 0
+        self._print_signature: tuple = ()
+        self._print_notice: tuple[str, str] = ("", "dim")
+        self._printer_buttons: list[tuple[str, object]] = []
+        self._job_buttons: list[tuple[str, object]] = []
+
+    def _build_printers_section(self, panel):
+        Gtk = self.Gtk
+        panel.pack_start(self._section_title("Printing"), False, False, 0)
+        self.print_status_label = self._css_class(Gtk.Label(label="--"), "dim-soft")
+        self.print_status_label.set_xalign(0)
+        self.print_status_label.set_line_wrap(True)
+        self.print_status_label.set_max_width_chars(40)
+        panel.pack_start(self.print_status_label, False, False, 0)
+        self.printer_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        panel.pack_start(self._list_scroller(self.printer_list_box), False, False, 0)
+        queue_title = self._css_class(Gtk.Label(label="Print queue"), "dim")
+        queue_title.set_xalign(0)
+        panel.pack_start(queue_title, False, False, 0)
+        self.print_job_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        panel.pack_start(self._list_scroller(self.print_job_box), False, False, 0)
+        add_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.print_uri_entry = Gtk.Entry()
+        self.print_uri_entry.set_placeholder_text("ipp://printer.local:631/ipp/print")
+        self.print_uri_entry.set_tooltip_text("Printer address (ipp://, ipps://, socket://)")
+        self.print_uri_entry.connect("activate", lambda *_a: self._print_add())
+        self.print_add_button = Gtk.Button(label="Add")
+        self.print_add_button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.print_add_button, "tile")
+        self.print_add_button.set_tooltip_text("Add the printer at this address")
+        self.print_add_button.connect("clicked", lambda *_a: self._print_add())
+        add_row.pack_start(self.print_uri_entry, True, True, 0)
+        add_row.pack_start(self.print_add_button, False, False, 0)
+        panel.pack_start(add_row, False, False, 0)
+        self.print_message_label = self._css_class(Gtk.Label(label=""), "dim")
+        self.print_message_label.set_xalign(0)
+        self.print_message_label.set_line_wrap(True)
+        self.print_message_label.set_max_width_chars(40)
+        panel.pack_start(self.print_message_label, False, False, 0)
+
+    def _refresh_printers(self):
+        """Read CUPS state off the GTK thread; never block the GTK loop."""
+        if self._print_reading:
+            return
+        self._print_reading = True
+        backend = self.printers
+
+        def work():
+            return backend.read_state()
+
+        def done(result):
+            self._print_reading = False
+            if isinstance(result, printing.PrintState):
+                self.printer_state = result
+            else:
+                self.printer_state = printing.PrintState(
+                    available=False, error="Could not read the printing state.")
+            self._render_printers()
+
+        def fail(error):
+            self._print_reading = False
+            self.printer_state = printing.PrintState(
+                available=False, error=f"Could not read the printing state: {error}")
+            self._render_printers()
+
+        self._run_bg(work, done, fail)
+
+    def _print_set_notice(self, message: str, level: str):
+        self._print_notice = (message, level)
+        self._set_message(self.print_message_label, message, level)
+
+    def _render_printers(self):
+        state = self.printer_state
+        text, level = printing.state_message(state)
+        self._set_message(self.print_status_label, text, level)
+        notice_text, notice_level = self._print_notice
+        if notice_text:
+            self._set_message(self.print_message_label, notice_text, notice_level)
+        else:
+            self._set_message(self.print_message_label, "", "dim")
+        signature = (
+            state.available, state.service_active,
+            tuple((p.name, p.state, p.enabled, p.is_default) for p in state.printers),
+            tuple((j.id, j.printer, j.owner) for j in state.jobs),
+        )
+        if signature != self._print_signature:
+            self._print_signature = signature
+            self._rebuild_printer_rows(state)
+        sensitive = state.available and not self.print_busy and not state.error
+        for name, button in self._printer_buttons:
+            button.set_sensitive(sensitive and name != state.default)
+        for _job_id, button in self._job_buttons:
+            button.set_sensitive(sensitive)
+        self.print_add_button.set_sensitive(not self.print_busy)
+        self.print_uri_entry.set_sensitive(not self.print_busy)
+
+    def _rebuild_printer_rows(self, state):
+        Gtk = self.Gtk
+        for box in (self.printer_list_box, self.print_job_box):
+            for child in box.get_children():
+                box.remove(child)
+        self._printer_buttons = []
+        self._job_buttons = []
+        if state.printers:
+            for printer in state.printers:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                name = ("● " if printer.is_default else "") + printer.name
+                label = self._css_class(Gtk.Label(label=name), "dim-soft")
+                label.set_xalign(0)
+                label.set_ellipsize(3)  # Pango.EllipsizeMode.END
+                tip = "Default printer" if printer.is_default else printer.state
+                if not printer.enabled:
+                    tip += " (disabled)"
+                label.set_tooltip_text(tip)
+                button = Gtk.Button(label="Default" if printer.is_default else "Set default")
+                button.set_relief(Gtk.ReliefStyle.NONE)
+                self._css_class(button, "tile", "net-row")
+                button.set_tooltip_text("Set this printer as the default")
+                button.connect("clicked",
+                               lambda _b, target=printer.name: self._print_set_default(target))
+                row.pack_start(label, True, True, 0)
+                row.pack_start(button, False, False, 0)
+                self.printer_list_box.pack_start(row, False, False, 0)
+                self._printer_buttons.append((printer.name, button))
+        else:
+            hint = ("No printers configured. Add one by address below."
+                    if state.available and not state.error else "No printers available.")
+            label = self._css_class(Gtk.Label(label=hint), "dim")
+            label.set_xalign(0)
+            label.set_line_wrap(True)
+            label.set_max_width_chars(40)
+            self.printer_list_box.pack_start(label, False, False, 0)
+        if state.jobs:
+            for job in state.jobs:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                text = f"{job.id}" + (f" · {job.owner}" if job.owner else "")
+                label = self._css_class(Gtk.Label(label=text), "dim-soft")
+                label.set_xalign(0)
+                label.set_ellipsize(3)
+                label.set_tooltip_text(f"Queued job on {job.printer or 'printer'}")
+                button = Gtk.Button(label="Cancel")
+                button.set_relief(Gtk.ReliefStyle.NONE)
+                self._css_class(button, "tile", "net-row", "danger")
+                button.set_tooltip_text("Cancel this print job")
+                button.connect("clicked", lambda _b, jid=job.id: self._print_cancel_job(jid))
+                row.pack_start(label, True, True, 0)
+                row.pack_start(button, False, False, 0)
+                self.print_job_box.pack_start(row, False, False, 0)
+                self._job_buttons.append((job.id, button))
+        else:
+            hint = "The print queue is empty." if state.available and not state.error                 else "The print queue is not available."
+            label = self._css_class(Gtk.Label(label=hint), "dim")
+            label.set_xalign(0)
+            label.set_line_wrap(True)
+            self.print_job_box.pack_start(label, False, False, 0)
+        self.printer_list_box.show_all()
+        self.print_job_box.show_all()
+
+    def _print_action(self, work, fallback: str):
+        if self.print_busy:
+            return
+        self.print_busy = True
+        self._render_printers()
+
+        def done(result):
+            self.print_busy = False
+            if isinstance(result, tuple) and len(result) == 2:
+                ok, message = result
+            else:
+                ok, message = False, fallback
+            self._print_set_notice(message, "ok" if ok else "error")
+            self._refresh_printers()
+
+        def fail(error):
+            self.print_busy = False
+            self._print_set_notice(f"{fallback}: {error}", "error")
+            self._render_printers()
+
+        self._run_bg(work, done, fail)
+
+    def _print_set_default(self, name: str):
+        backend = self.printers
+        self._print_set_notice(f"Setting default printer to {name} ...", "dim")
+        self._print_action(lambda: backend.set_default(name),
+                           "Could not set the default printer")
+
+    def _print_cancel_job(self, job_id: str):
+        backend = self.printers
+        self._print_set_notice(f"Cancelling print job {job_id} ...", "dim")
+        self._print_action(lambda: backend.cancel_job(job_id),
+                           "Could not cancel the print job")
+
+    def _print_add(self):
+        if self.print_busy:
+            return
+        raw = self.print_uri_entry.get_text()
+        ok, result = printing.validate_printer_uri(raw)
+        if not ok:
+            self._print_set_notice(result, "error")
+            return
+        existing = tuple(p.name for p in self.printer_state.printers)
+        name = printing.suggest_printer_name(result, existing)
+        backend = self.printers
+        self.print_uri_entry.set_text("")
+        self._print_set_notice(f"Adding printer {name} ...", "dim")
+        self._print_action(lambda: backend.add_printer(result, name, existing),
+                           "Could not add the printer")
 
 
 # BarApplication (in bar_ui_core) constructs BarUi from its module globals.

@@ -285,6 +285,66 @@ doctor_check_services() {
   doctor_check_service services.update-timer "Update timer" angelos-update-check.timer
 }
 
+doctor_check_cups_service() {
+  local root svc sock enabled=0
+  root=$(doctor_root)
+  if ! doctor_unit_file cups.service && ! doctor_unit_file cups.socket; then
+    doctor_add printing.cups Printing FAIL "CUPS units (cups.service / cups.socket) are missing." \
+      "Install cups or restore the CUPS units from the ISO."
+    return
+  fi
+  if doctor_unit_enabled cups.service || doctor_unit_enabled cups.socket; then
+    enabled=1
+  fi
+  if (( ! enabled )); then
+    doctor_add printing.cups Printing WARN "CUPS is not enabled." \
+      "Enable it: sudo systemctl enable --now cups.socket"
+    return
+  fi
+  if [[ -d $root/run/systemd/system ]] && doctor_have systemctl; then
+    svc=$(systemctl is-active cups.service 2>/dev/null || true)
+    sock=$(systemctl is-active cups.socket 2>/dev/null || true)
+    if [[ $svc != active && $sock != active ]]; then
+      doctor_add printing.cups Printing WARN "CUPS is enabled but not running (state: ${svc:-unknown})." \
+        "Start it: sudo systemctl start cups.socket cups.service"
+      return
+    fi
+  fi
+  doctor_add printing.cups Printing OK "CUPS is enabled and running."
+}
+
+doctor_check_printing() {
+  local out rc count default
+  doctor_check_cups_service
+  doctor_check_service printing.avahi "Printer discovery" avahi-daemon.service
+  if ! doctor_have lpstat; then
+    doctor_add printing.printers Printing WARN "lpstat is missing; printers cannot be checked." \
+      "Install cups and start CUPS: sudo systemctl enable --now cups.socket"
+    return
+  fi
+  out=$(lpstat -p -d 2>/dev/null)
+  rc=$?
+  if (( rc != 0 )); then
+    doctor_add printing.printers Printing WARN "CUPS did not answer lpstat." \
+      "Start CUPS: sudo systemctl start cups.socket cups.service"
+    return
+  fi
+  count=$(printf '%s\n' "$out" | grep -c '^printer ' || true)
+  default=$(printf '%s\n' "$out" | awk '/^system default destination:/ { print $4; exit }')
+  if (( count == 0 )); then
+    doctor_add printing.printers Printing WARN "No printer is configured." \
+      "Add a printer in the control center or with: lpadmin -p <name> -E -v ipp://<host>/ipp/print -m everywhere"
+    return
+  fi
+  doctor_add printing.printers Printing OK "$count printer(s) configured."
+  if [[ -z $default ]]; then
+    doctor_add printing.default Printing WARN "Printers are configured, but no default printer is set." \
+      "Set one: lpadmin -d <printer>"
+  else
+    doctor_add printing.default Printing OK "Default printer: $default."
+  fi
+}
+
 doctor_check_pacman() {
   local root conf repo key missing=()
   root=$(doctor_root)
@@ -695,7 +755,8 @@ Usage: angel doctor [--json] [--quiet]
 Read-only self-check of the installed AngelOS! system. It changes nothing.
 
 Checks: kernel and os-release identity, Arch base decoupling, packages from the
-target list, systemd services and the update timer, keyring and pacman
+target list, systemd services and the update timer, printing (CUPS and Avahi
+services, configured printers, default printer), keyring and pacman
 configuration, boot video asset and service, wrappers in /usr/local/bin,
 Hyprland configuration and skins, wallpaper, GPU drivers for the detected
 card, audio devices, WLAN device, write access to home and config, and readable
@@ -731,6 +792,7 @@ angel_doctor_main() {
   doctor_check_identity
   doctor_check_packages
   doctor_check_services
+  doctor_check_printing
   doctor_check_pacman
   doctor_check_boot_video
   doctor_check_wrappers

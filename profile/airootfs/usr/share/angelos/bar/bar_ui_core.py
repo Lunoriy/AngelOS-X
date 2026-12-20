@@ -112,6 +112,7 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
         self._brightness_timer = None
         self._pending_brightness: int | None = None
         self._init_audio()
+        self._init_printers()
         self._status_items: list[model.StatusItem] = []
         self._status_busy = False
         self._info_busy = False
@@ -144,6 +145,7 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
         self._start_command_server()
         self._refresh_audio()
         self._refresh_profile()
+        self._refresh_printers()
         self._start_timers()
         self._restore_brightness()
 
@@ -331,6 +333,7 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
         panel.pack_start(apps, False, False, 0)
 
         self._build_audio_section(panel)
+        self._build_printers_section(panel)
 
         # Brightness (hidden when no backlight is present)
         self.brightness_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -641,6 +644,10 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
                 if self._audio_poll >= 2 and not self.audio_busy:
                     self._audio_poll = 0
                     self._refresh_audio()
+                self._print_poll += 1
+                if self._print_poll >= 4 and not self.print_busy:
+                    self._print_poll = 0
+                    self._refresh_printers()
         except Exception:
             pass
         return True
@@ -896,6 +903,17 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
                               f"Power profile failed: {error}", "error")
 
         self._run_bg(work, done, fail)
+
+    # Printing section hooks (implemented in bar_ui.py, no-ops without it).
+
+    def _init_printers(self):
+        pass
+
+    def _build_printers_section(self, panel):
+        pass
+
+    def _refresh_printers(self):
+        pass
 
 class BarApplication:
     """Gtk.Application wrapper. Built only when GTK is available."""
