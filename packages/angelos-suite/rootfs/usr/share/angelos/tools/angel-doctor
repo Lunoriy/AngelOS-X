@@ -412,7 +412,7 @@ doctor_check_wrappers() {
   local -a names=(angel angelbg angel-session angelboot angellog angel-boot-video
     angel-passwd angelos-install angelos-extra-packages angel-vencord angel-firefox-theme
     angelVD angelvd angel-vlc angel-media angel-bt angel-net angel-audio angel-settings
-    angel-center angel-shot angel-record angel-clip angel-ls angel-tree angel-wingline
+    angelos-settings angel-center angel-shot angel-record angel-clip angel-ls angel-tree angel-wingline
     angel-bar angel-launcher angel-keys angel-files mai)
   local -a missing=() notexec=()
   root=$(doctor_root)
@@ -649,6 +649,79 @@ doctor_check_sensors() {
   fi
 }
 
+doctor_check_system_settings() {
+  local root host="" line target="" tz="" loc=""
+  local -a bad=()
+  root=$(doctor_root)
+
+  if [[ -r $root/etc/hostname ]]; then
+    IFS= read -r host <"$root/etc/hostname" || true
+    host=${host%$'\r'}
+    host=$(doctor_trim "$host")
+  fi
+  if [[ -z $host ]]; then
+    bad+=("hostname is missing in /etc/hostname")
+  elif [[ ! -r $root/etc/hosts ]]; then
+    bad+=("/etc/hosts is missing")
+  elif doctor_have awk && ! awk -v h="$host" '
+      { for (i = 1; i <= NF; i++) if ($i == h) found = 1 }
+      END { exit(found ? 0 : 1) }
+    ' "$root/etc/hosts"; then
+    bad+=("hostname $host is not listed in /etc/hosts")
+  fi
+
+  if [[ ! -L $root/etc/localtime ]]; then
+    bad+=("timezone link /etc/localtime is missing")
+  elif doctor_have readlink; then
+    target=$(readlink "$root/etc/localtime" 2>/dev/null || true)
+    tz=${target#/usr/share/zoneinfo/}
+    if [[ -z $target ]]; then
+      bad+=("timezone link is empty")
+    elif [[ $target == "$tz" ]]; then
+      bad+=("timezone link does not point into /usr/share/zoneinfo")
+    elif [[ ! -f $root/usr/share/zoneinfo/$tz ]]; then
+      bad+=("timezone $tz is not valid")
+    fi
+  else
+    bad+=("timezone link could not be read")
+  fi
+
+  if [[ -r $root/etc/locale.conf ]]; then
+    local key value
+    while IFS='=' read -r key value || [[ -n ${key:-} ]]; do
+      [[ $key == LANG ]] || continue
+      value=${value%$'\r'}
+      value=${value#\"}
+      value=${value%\"}
+      loc=$(doctor_trim "$value")
+    done < "$root/etc/locale.conf"
+  fi
+  if [[ -z $loc ]]; then
+    bad+=("LANG is not set in /etc/locale.conf")
+  elif [[ ! -r $root/etc/locale.gen ]]; then
+    bad+=("locale list /etc/locale.gen is missing")
+  elif doctor_have awk && ! awk -v l="$loc" '
+      /^[[:space:]]*#/ { next }
+      { if ($1 == l) found = 1 }
+      END { exit(found ? 0 : 1) }
+    ' "$root/etc/locale.gen"; then
+    bad+=("locale $loc is not enabled in /etc/locale.gen")
+  fi
+
+  if (( ${#bad[@]} == 0 )); then
+    doctor_add system.settings "System settings" OK \
+      "Locale ($loc), timezone ($tz) and hostname ($host) are consistent."
+  else
+    local detail="" item
+    for item in "${bad[@]}"; do
+      detail=${detail:+$detail; }$item
+    done
+    doctor_add system.settings "System settings" WARN \
+      "Locale, timezone or hostname need attention: $detail." \
+      "Open the settings app: angel settings"
+  fi
+}
+
 doctor_check_write() {
   local home cfg
   home=$(doctor_home_dir)
@@ -779,7 +852,8 @@ services, configured printers, default printer), keyring and pacman
 configuration, boot video asset and service, wrappers in /usr/local/bin,
 Hyprland configuration and skins, wallpaper, GPU drivers for the detected
 card, audio devices, WLAN device, temperature sensors (OK when no sensors
-exist), write access to home and config, and readable logs.
+exist), system settings consistency (locale, timezone, hostname), write access
+to home and config, and readable logs.
 
 Options:
   --json    print a machine-readable JSON report
@@ -820,6 +894,7 @@ angel_doctor_main() {
   doctor_check_audio
   doctor_check_wlan
   doctor_check_sensors
+  doctor_check_system_settings
   doctor_check_write
   doctor_check_logs
   doctor_render "$json" "$quiet"

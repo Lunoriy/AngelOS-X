@@ -25,6 +25,7 @@ module. Run ``python3 angel_glass.py --help`` for the generators.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -34,6 +35,9 @@ SHELL_ALPHA_END = 0.86
 OVERLAY_ALPHA = 0.92
 # Base fill under the tint layer. The tint layer lifts it to SHELL_ALPHA..END.
 SURFACE_BASE = 0.60
+GLASS_ALPHA_MIN = 0.35
+GLASS_ALPHA_MAX = 0.95
+DEFAULT_GLASS_ALPHA = SURFACE_BASE
 TINT_RAMP = SHELL_ALPHA_END - SHELL_ALPHA
 TILE_ALPHA = 0.06
 HOVER_ALPHA = 0.08
@@ -141,6 +145,90 @@ OPACITY_SHELL = (
 )
 
 
+def settings_path() -> Path:
+    """User settings file that stores the glass strength (GLASS_ALPHA)."""
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg:
+        return Path(xdg) / "angelos" / "settings.conf"
+    home = os.environ.get("HOME", "").strip()
+    return (Path(home) if home else Path.home()) / ".config" / "angelos" / "settings.conf"
+
+
+def read_glass_alpha(path: str | Path | None = None) -> float:
+    """Read the user glass strength; invalid or missing values use the default."""
+    target = Path(path) if path is not None else settings_path()
+    try:
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return DEFAULT_GLASS_ALPHA
+    raw = ""
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        if key.strip() == "GLASS_ALPHA":
+            raw = value.strip().strip('"').strip("'")
+    try:
+        number = float(raw)
+    except ValueError:
+        return DEFAULT_GLASS_ALPHA
+    if not GLASS_ALPHA_MIN <= number <= GLASS_ALPHA_MAX:
+        return DEFAULT_GLASS_ALPHA
+    return number
+
+
+def glass_alpha(path: str | Path | None = None) -> float:
+    """Effective glass strength used by every surface."""
+    return read_glass_alpha(path)
+
+
+def set_glass_alpha(value: str | float, path: str | Path | None = None) -> float:
+    """Validate and write the glass strength through the single glass path."""
+    try:
+        number = float(str(value).strip())
+    except ValueError:
+        raise ValueError("Glass strength must be a number.") from None
+    if not GLASS_ALPHA_MIN <= number <= GLASS_ALPHA_MAX:
+        raise ValueError(
+            f"Glass strength must be between {GLASS_ALPHA_MIN:.2f} and {GLASS_ALPHA_MAX:.2f}."
+        )
+    target = Path(path) if path is not None else settings_path()
+    lines: list[str] = []
+    try:
+        existing = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        existing = []
+    for line in existing:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            if stripped.split("=", 1)[0].strip() == "GLASS_ALPHA":
+                continue
+        lines.append(line)
+    lines.append(f"GLASS_ALPHA={number:.2f}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, target)
+    return number
+
+
+def _current_alphas():
+    """(base, shell top, shell bottom, overlay) for the current glass strength."""
+    base = glass_alpha()
+    if abs(base - SURFACE_BASE) < 1e-9:
+        return SURFACE_BASE, SHELL_ALPHA, SHELL_ALPHA_END, OVERLAY_ALPHA
+    top_layer = tint_alpha(SURFACE_BASE, SHELL_ALPHA)
+    end_layer = tint_alpha(SURFACE_BASE, SHELL_ALPHA_END)
+    overlay_layer = tint_alpha(SURFACE_BASE, OVERLAY_ALPHA)
+    return (
+        base,
+        min(1.0, compose(base, top_layer)),
+        min(1.0, compose(base, end_layer)),
+        min(1.0, compose(base, overlay_layer)),
+    )
+
+
 # --- Helpers ----------------------------------------------------------------
 def rgba(color: str, alpha: float) -> str:
     """Build a GTK CSS ``rgba(r,g,b,a)`` string from a hex color."""
@@ -167,15 +255,17 @@ def tint_alpha(base_alpha: float, effective: float) -> float:
     return max(0.0, min(1.0, (effective - base_alpha) / (1.0 - base_alpha)))
 
 
-def tint(color: str, base_alpha: float = SURFACE_BASE) -> str:
+def tint(color: str, base_alpha: float | None = None) -> str:
     """CSS gradient that lifts a surface from SHELL_ALPHA to SHELL_ALPHA_END."""
+    base_alpha = glass_alpha() if base_alpha is None else base_alpha
     top = rgba(color, tint_alpha(base_alpha, SHELL_ALPHA))
     bottom = rgba(color, tint_alpha(base_alpha, SHELL_ALPHA_END))
     return f"linear-gradient(to bottom, {top}, {bottom})"
 
 
-def surface_css(color: str, base_alpha: float = SURFACE_BASE, indent: str = "  ") -> str:
+def surface_css(color: str, base_alpha: float | None = None, indent: str = "  ") -> str:
     """CSS declarations for a glass surface: base fill plus tint layer."""
+    base_alpha = glass_alpha() if base_alpha is None else base_alpha
     base = rgba(color, base_alpha)
     return (
         f"background-color: {base};\n"
@@ -208,12 +298,14 @@ def kitty_height() -> str:
 # --- Generators -------------------------------------------------------------
 def render_lua() -> str:
     """Return hypr/conf/glass.lua: the scale for appearance.lua and rules.lua."""
+    base, shell, shell_end, overlay = _current_alphas()
+    opacity = f"{shell_end:.2f} override {shell:.2f} override 1.0 override"
     return f"""-- Generated by angel_glass.py - do not edit manually.
 -- Shared glass scale: glass alpha, radii, blur, spacing, type and motion.
 return {{
-  shell_alpha = {SHELL_ALPHA:.2f},
-  shell_alpha_end = {SHELL_ALPHA_END:.2f},
-  overlay_alpha = {OVERLAY_ALPHA:.2f},
+  shell_alpha = {shell:.2f},
+  shell_alpha_end = {shell_end:.2f},
+  overlay_alpha = {overlay:.2f},
   window_radius = {WINDOW},
   control_radius = {CONTROL},
   panel_radius = {PANEL},
@@ -237,7 +329,7 @@ return {{
   popin = {POPIN_PERCENT},
   kitty_width = "{kitty_width()}",
   kitty_height = "{kitty_height()}",
-  opacity_shell = "{OPACITY_SHELL}",
+  opacity_shell = "{opacity}",
   font_caption = {FONT_CAPTION},
   font_body = {FONT_BODY},
   font_title = {FONT_TITLE},
@@ -256,11 +348,12 @@ return {{
 
 def render_kitty_conf() -> str:
     """Return kitty/angel-glass.conf: font, frame, opacity and blur."""
+    shell = _current_alphas()[1]
     return f"""# Generated by angel_glass.py - do not edit manually.
 # Shared glass scale for kitty. User transparency stays in angel-opacity.conf.
 font_size            {KITTY_FONT_SIZE:.1f}
 window_padding_width {KITTY_PADDING}
-background_opacity   {KITTY_OPACITY:.2f}
+background_opacity   {shell:.2f}
 background_blur      {KITTY_BLUR}
 """
 
@@ -276,7 +369,7 @@ def shell_values() -> dict[str, str]:
         "GLASS_FONT_SIZE": f"{KITTY_FONT_SIZE:.1f}",
         "GLASS_KITTY_PADDING": str(KITTY_PADDING),
         "GLASS_KITTY_BLUR": str(KITTY_BLUR),
-        "GLASS_KITTY_OPACITY": f"{KITTY_OPACITY:.2f}",
+        "GLASS_KITTY_OPACITY": f"{_current_alphas()[1]:.2f}",
     }
 
 
@@ -305,7 +398,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="exit 0 when the scale is consistent")
     parser.add_argument("--write", nargs=2, metavar=("KIND", "PATH"),
                         help="write lua or kitty output to PATH")
+    parser.add_argument("--get-alpha", action="store_true", help="print the current glass strength")
+    parser.add_argument("--set-alpha", metavar="VALUE",
+                        help="save the glass strength (0.35-0.95) through angel_glass.py")
     args = parser.parse_args(argv)
+    if args.get_alpha:
+        print(f"{glass_alpha():.2f}")
+        return 0
+    if args.set_alpha is not None:
+        try:
+            set_glass_alpha(args.set_alpha)
+        except (OSError, ValueError) as exc:
+            print(f"angel_glass: {exc}", file=sys.stderr)
+            return 2
+        return 0
     if args.write:
         return write_output(args.write[0], args.write[1])
     if args.lua:

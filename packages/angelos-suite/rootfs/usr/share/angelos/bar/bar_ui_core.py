@@ -671,9 +671,12 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
 
     def _refresh_clock(self):
         now = datetime.now()
-        self.clock_label.set_text(model.format_clock(now))
-        self.date_label.set_text(model.format_date(now))
-        self.control_date.set_text(model.format_date(now))
+        settings = bar_theme.load_settings()
+        hour12 = model.bar_clock_hour12(settings)
+        date_style = model.bar_date_style(settings)
+        self.clock_label.set_text(model.format_clock(now, hour12=hour12))
+        self.date_label.set_text(model.format_date(now, date_style))
+        self.control_date.set_text(model.format_date(now, date_style))
         if self.menu.is_open("calendar"):
             self._draw_calendar()
 

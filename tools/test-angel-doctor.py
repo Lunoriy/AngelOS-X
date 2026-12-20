@@ -28,7 +28,7 @@ WRAPPERS = [
     "angel", "angelbg", "angel-session", "angelboot", "angellog", "angel-boot-video",
     "angel-passwd", "angelos-install", "angelos-extra-packages", "angel-vencord",
     "angel-firefox-theme", "angelVD", "angelvd", "angel-vlc", "angel-media",
-    "angel-bt", "angel-net", "angel-audio", "angel-settings", "angel-center",
+    "angel-bt", "angel-net", "angel-audio", "angel-settings", "angelos-settings", "angel-center",
     "angel-shot", "angel-record", "angel-clip", "angel-ls", "angel-tree",
     "angel-wingline", "angel-bar", "angel-launcher", "angel-keys", "angel-files", "mai",
 ]
@@ -163,6 +163,15 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
     write(root / "usr/share/angelos/boot/angelos-orbital-loop.mp4", "fake boot video data\n")
     for name in WRAPPERS:
         write(root / "usr/local/bin" / name, "#!/bin/sh\nexit 0\n", 0o755)
+
+    write(root / "etc/hostname", "angelos\n")
+    write(root / "etc/hosts",
+          "127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\tangelos.localdomain angelos\n")
+    write(root / "etc/locale.conf", "LANG=en_US.UTF-8\n")
+    write(root / "etc/locale.gen", "en_US.UTF-8 UTF-8\n#de_DE.UTF-8 UTF-8\n")
+    write(root / "usr/share/zoneinfo/UTC", "fake timezone data\n")
+    (root / "etc/localtime").parent.mkdir(parents=True, exist_ok=True)
+    os.symlink("/usr/share/zoneinfo/UTC", root / "etc/localtime")
 
     write(root / "etc/skel/.config/hypr/hyprland.lua", "-- default Hyprland config\n")
     write(root / "etc/skel/.config/kitty/kitty.conf", "# default kitty config\n")
@@ -369,7 +378,8 @@ def main() -> int:
                             "bootvideo.service", "wrappers", "hypr", "skins", "wallpaper",
                             "printing.cups", "printing.avahi", "printing.printers",
                             "printing.default",
-                            "gpu.drivers", "audio", "wlan", "home.write", "config.write", "logs"}
+                            "gpu.drivers", "audio", "wlan", "system.settings",
+                            "home.write", "config.write", "logs"}
             check("JSON OK: expected check ids", expected_ids <= ids, str(sorted(expected_ids - ids)))
             check("JSON OK: each check has a message",
                   all(item.get("message") for item in data.get("checks", [])))
@@ -409,6 +419,32 @@ def main() -> int:
         check("quiet OK: exit code 0 and empty output",
               res_qo.returncode == 0 and res_qo.stdout.strip() == "",
               f"rc={res_qo.returncode} out={res_qo.stdout[:200]!r}")
+
+        # ----------------------------------- system settings consistency (WARN only)
+        settings_dir = base / "settings"
+        root_s, home_s, bin_s = make_fixture(settings_dir / "sys")
+        write(root_s / "etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tother.localdomain other\n")
+        (root_s / "etc/localtime").unlink()
+        os.symlink("/usr/share/zoneinfo/Missing/Zone", root_s / "etc/localtime")
+        res_s = run_doctor(root_s, home_s, bin_s)
+        check("system settings: inconsistent files give exit 1", res_s.returncode == 1,
+              f"rc={res_s.returncode}")
+        check("system settings: WARN, not FAIL",
+              "[WARN]" in res_s.stdout and "[FAIL]" not in res_s.stdout
+              and "hostname angelos is not listed in /etc/hosts" in res_s.stdout
+              and "timezone Missing/Zone is not valid" in res_s.stdout,
+              res_s.stdout[:900])
+        check("system settings: hint points to settings app",
+              "angel settings" in res_s.stdout)
+        write(root_s / "etc/locale.gen", "#en_US.UTF-8 UTF-8\n")
+        write(root_s / "etc/locale.conf", "LANG=de_DE.UTF-8\n")
+        res_l = run_doctor(root_s, home_s, bin_s, ("--json",))
+        data_l = json.loads(res_l.stdout)
+        by_id_l = {item.get("id"): item for item in data_l.get("checks", [])}
+        check("system settings: JSON reports locale hint as WARN",
+              by_id_l.get("system.settings", {}).get("status") == "WARN"
+              and "de_DE.UTF-8 is not enabled" in by_id_l.get("system.settings", {}).get("message", ""),
+              json.dumps(by_id_l.get("system.settings")))
 
         # ------------------------------------------------------------ help
         res_h = run_doctor(root, home, bin_dir, ("--help",))

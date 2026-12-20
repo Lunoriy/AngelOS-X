@@ -58,12 +58,19 @@ ICONS = {
 
 # --- Clock and calendar ----------------------------------------------------
 
-def format_clock(moment: datetime, seconds: bool = False) -> str:
+def format_clock(moment: datetime, seconds: bool = False, hour12: bool = False) -> str:
+    if hour12:
+        text = moment.strftime("%I:%M:%S" if seconds else "%I:%M")
+        return text[1:] if text.startswith("0") else text
     return moment.strftime("%H:%M:%S" if seconds else "%H:%M")
 
 
-def format_date(moment: datetime) -> str:
-    """Short date for the bar: 'Sat, 19 Dec'."""
+def format_date(moment: datetime, style: str = "short") -> str:
+    """Date for the bar: 'Sat, 19 Dec', long or ISO 8601."""
+    if style == "iso":
+        return moment.strftime("%Y-%m-%d")
+    if style == "long":
+        return format_long_date(moment)
     return f"{WEEKDAYS_SHORT[moment.weekday()]}, {moment.day} {MONTHS[moment.month - 1][:3]}"
 
 
@@ -71,6 +78,15 @@ def format_long_date(moment: datetime) -> str:
     """Long English date without relying on the system locale."""
     return (f"{WEEKDAYS_LONG[moment.weekday()]}, {moment.day} "
             f"{MONTHS[moment.month - 1]} {moment.year}")
+
+
+def bar_clock_hour12(settings: dict[str, str]) -> bool:
+    return str(settings.get("BAR_TIME_FORMAT", "24h")).strip().lower() == "12h"
+
+
+def bar_date_style(settings: dict[str, str]) -> str:
+    style = str(settings.get("BAR_DATE_FORMAT", "short")).strip().lower()
+    return style if style in {"short", "long", "iso"} else "short"
 
 
 def format_time_ago(timestamp: float, now: float) -> str:

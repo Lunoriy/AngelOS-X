@@ -96,6 +96,11 @@ class _GlassFallback:
         return f"rgba({red},{green},{blue},{max(0.0, min(1.0, float(alpha))):.3f})"
 
     @classmethod
+    @classmethod
+    def glass_alpha(cls):
+        return cls.SURFACE_BASE
+
+    @classmethod
     def tint(cls, color, base_alpha=SURFACE_BASE):
         def layer(effective):
             return max(0.0, min(1.0, (effective - base_alpha) / (1.0 - base_alpha))) if base_alpha < 1.0 else 1.0
@@ -322,8 +327,9 @@ def gtk_css(palette: Palette, scale: float = 1.0) -> str:
     px = m.px
     p = palette
     g = GLASS
-    surface = p.rgba(p.bg, g.SURFACE_BASE)
-    surface_image = g.tint(p.bg, g.SURFACE_BASE)
+    alpha = g.glass_alpha() if hasattr(g, "glass_alpha") else g.SURFACE_BASE
+    surface = p.rgba(p.bg, alpha)
+    surface_image = g.tint(p.bg, alpha)
     overlay = p.rgba(p.bg, g.OVERLAY_ALPHA)
     border = p.rgba(p.fg, g.LINE_ALPHA)
     border_strong = p.rgba(p.fg, g.LINE_STRONG_ALPHA)
