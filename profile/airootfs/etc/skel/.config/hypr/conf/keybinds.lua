@@ -37,7 +37,7 @@ hl.bind(mod .. " + ALT + E", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Setting
 -- AngelVD glass player (libVLC, glass window; terminal player stays `angel vd`)
 hl.bind(mod .. " + ALT + V", hl.dsp.exec_cmd("angelvd"))
 
--- Desktop apps in the preset (transparent via conf/rules.lua)
+-- Desktop apps in the preset
 hl.bind(mod .. " + ALT + F", hl.dsp.exec_cmd("firefox"))
 hl.bind(mod .. " + ALT + D", hl.dsp.exec_cmd("discord"))
 hl.bind(mod .. " + ALT + T", hl.dsp.exec_cmd("telegram-desktop"))
@@ -94,8 +94,13 @@ hl.bind(mod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
--- Volume and brightness
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true, repeating = true })
+-- Show the level only after the device command succeeds.
+local function level(command, kind)
+  return hl.dsp.exec_cmd(command .. " && gapplication action os.angelos.Bar osd-" .. kind)
+end
+hl.bind("XF86AudioRaiseVolume", level("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", "volume"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", level("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", "volume"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute", level("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", "volume"), { locked = true, repeating = true })
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp", level("brightnessctl set +5%", "brightness"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", level("brightnessctl -n 1 set 5%-", "brightness"), { locked = true, repeating = true })
