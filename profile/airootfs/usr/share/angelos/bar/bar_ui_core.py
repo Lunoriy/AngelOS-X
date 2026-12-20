@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 import bar_audio
+import bar_gaming
 import bar_model as model
 import bar_netbt as netbt
 import bar_system
@@ -26,6 +27,7 @@ import bar_update
 import monitors as monitor_util
 from bar_model import ICONS, MenuState, NotificationCenter, StatusState
 from bar_update_ui import UpdatePanelMixin
+from bar_gaming_ui import GamingPanelMixin
 from bar_ui_core_actions import BarUiActionsMixin
 
 BAR_HEIGHT = bar_theme.BAR_HEIGHT
@@ -79,7 +81,7 @@ def _setup_layer(GtkLayerShell, window, namespace: str, layer, anchors: dict,
         GtkLayerShell.set_margin(window, edge, int(value))
 
 
-class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
+class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin, GamingPanelMixin):
     """Builds and drives the bar, control center and calendar."""
 
     def __init__(self, app, probe, server=None, monitor=None):
@@ -132,6 +134,12 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
         self.updates = bar_update.UpdateMonitor()
         self._update_signature = None
         self._update_dialog = None
+        self.gaming = bar_gaming.GamingMonitor()
+        self.gaming_status = bar_gaming.GamingStatus()
+        self.gaming_gamemode = True
+        self.gaming_mangohud = True
+        self._gaming_busy = False
+        self._gaming_dialog = None
 
         self._build_windows()
         self._apply_theme(force=True)
@@ -141,6 +149,7 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
         self._refresh_workspaces()
         self._refresh_info()
         self._refresh_updates()
+        self._refresh_gaming()
         self._start_command_server()
         self._refresh_audio()
         self._refresh_profile()
@@ -307,6 +316,7 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
         panel.pack_start(grid, False, False, 0)
 
         self._build_update_section(panel)
+        self._build_gaming_section(panel)
 
         # Quick toggles
         panel.pack_start(self._section_title("Quick"), False, False, 0)
@@ -620,6 +630,7 @@ class BarUi(BarUiActionsMixin, bar_audio.AudioPanelMixin, UpdatePanelMixin):
         GLib.timeout_add(1500, self._tick_workspaces)
         GLib.timeout_add(2000, self._tick_theme)
         GLib.timeout_add(500, self._tick_update)
+        GLib.timeout_add(8000, self._tick_gaming)
 
     def _tick_clock(self) -> bool:
         try:
