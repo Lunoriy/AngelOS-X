@@ -5,10 +5,10 @@ display.
 
 ## CI (`ci.yml`)
 
-Runs on every push, every pull request, on manual dispatch and when the merge
-bot calls it. Steps:
+Runs on every push to `main`, on every pull request, on manual dispatch and
+when the merge bot calls it. Steps:
 
-1. Install `lua5.4` and `zsh` on `ubuntu-latest`.
+1. Install `lua5.4`, `zsh` and `python3-yaml` on `ubuntu-latest`.
 2. Run `python3 tools/ci-static-check.py`:
    - `bash -n` for all shell scripts, `zsh -n` for zsh files, `py_compile` for
      Python files (including extensionless scripts with a Python shebang),
@@ -18,8 +18,13 @@ bot calls it. Steps:
    - Stale references: Makefile targets, recipe paths, Markdown links and
      removed legacy script names.
    - Accidental secrets and private keys in tracked text files.
-   - German UI text in changed files under `profile/airootfs/` (warning only).
-3. Run the project tests that work without Arch or a display with
+3. Run `python3 tools/ci-hardening-check.py`:
+   - PyYAML parsing for tracked `.yml` and `.yaml` files.
+   - Required settings and `file_permissions` syntax in
+     `profile/profiledef.sh`.
+   - Repo paths named in `.github/workflows/*.yml` that do not exist.
+   - German UI text anywhere under `profile/airootfs/` (error).
+4. Run the project tests that work without Arch or a display with
    `python3 tools/run-tests.py` (also available as `make test`). The runner
    starts every test in its own process with a timeout, prints a result table
    and a summary, and exits 1 when a test fails or times out. Known tests
@@ -28,7 +33,10 @@ bot calls it. Steps:
    `--quiet`, `--json` and `--timeout SECONDS`. See
    [tools/README-tests.md](../tools/README-tests.md).
 
-The summary is written to the job summary. Warnings do not fail the job.
+All static checks and the test runner write their result to the job summary,
+including the test counts (total, passed, failed, skipped, timeouts and
+duration). Static-check warnings do not fail the job; errors and failed tests
+do.
 
 ## Merge bot (`merge-bot.yml`)
 

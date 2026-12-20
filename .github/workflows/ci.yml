@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
     inputs:
@@ -40,7 +42,7 @@ jobs:
       - name: Install check tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq lua5.4 zsh >/dev/null
+          sudo apt-get install -y -qq lua5.4 zsh python3-yaml >/dev/null
 
       - name: Collect changed files
         shell: bash
@@ -70,5 +72,74 @@ jobs:
       - name: Static checks (syntax, permissions, references, secrets)
         run: python3 tools/ci-static-check.py --changed-files changed-files.txt
 
+      - name: CI hardening checks (YAML, profiledef, workflow refs, German UI)
+        run: python3 tools/ci-hardening-check.py
+
       - name: Project tests (no Arch, no display)
-        run: python3 tools/run-tests.py
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 tools/run-tests.py --quiet --json > test-report.json
+          rc=$?
+          if [ "$rc" -ne 0 ] && [ ! -s test-report.json ]; then
+            echo "::error::tools/run-tests.py failed without a JSON report (exit $rc)"
+            exit "$rc"
+          fi
+
+          python3 - <<'PY' > test-summary.md
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("test-report.json").read_text(encoding="utf-8"))
+          summary = report["summary"]
+          lines = [
+              "## Project tests",
+              "",
+              f"- Result: **{'PASS' if report['ok'] else 'FAIL'}**",
+              f"- Total: {summary['total']}",
+              f"- Passed: {summary['passed']}",
+              f"- Failed: {summary['failed']}",
+              f"- Skipped: {summary['skipped']}",
+              f"- Timeouts: {summary['timeouts']}",
+              f"- Duration: {float(summary['duration_seconds']):.1f} s",
+          ]
+          failed = [test for test in report["tests"] if test["status"] == "fail"]
+          if failed:
+              lines += ["", "### Failed tests", ""]
+              for test in failed:
+                  lines.append(f"- `{test['name']}`: {test['reason']}")
+          print("\n".join(lines))
+          PY
+          summary_rc=$?
+          if [ -s test-summary.md ]; then
+            cat test-summary.md
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              cat test-summary.md >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("test-report.json").read_text(encoding="utf-8"))
+          print("RESULT   TIME  TEST")
+          for test in report["tests"]:
+              line = f"{test['status'].upper():<4}  {test['duration_seconds']:>6.2f}s  {test['name']}"
+              if test.get("reason"):
+                  line += f" - {test['reason']}"
+              print(line)
+              if test["status"] == "fail" and test.get("output", "").strip():
+                  print("--- output ---")
+                  print(test["output"].rstrip())
+                  print("--- end output ---")
+          PY
+          table_rc=$?
+
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          if [ "$summary_rc" -ne 0 ]; then
+            exit "$summary_rc"
+          fi
+          exit "$table_rc"
