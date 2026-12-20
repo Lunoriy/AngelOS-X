@@ -16,7 +16,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-AIROOT = ROOT / "profile/airootfs"
+# The AngelOS! suite lives in the angelos-suite package source tree.
+SUITE = ROOT / "packages/angelos-suite/rootfs"
+AIROOT = SUITE
 BIN = AIROOT / "usr/local/bin"
 TOOLS = AIROOT / "usr/share/angelos/tools"
 CORE = TOOLS / "angel-core"

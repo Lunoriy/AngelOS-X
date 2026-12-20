@@ -21,7 +21,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-AIROOT = ROOT / "profile/airootfs"
+# The AngelOS! suite lives in the angelos-suite package source tree.
+SUITE = ROOT / "packages/angelos-suite/rootfs"
+AIROOT = SUITE
 SHARE = AIROOT / "usr/share/angelos"
 WRAPPER = AIROOT / "usr/local/bin/angel-vlc"
 HYPR_RULES = AIROOT / "etc/skel/.config/hypr/conf/rules.lua"

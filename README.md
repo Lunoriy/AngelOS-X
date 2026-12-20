@@ -34,7 +34,8 @@ flowchart TD
     H --> LOG[angellog journalctl frontend]
 
     K --> R[make kernel: linux-angel + linux-angel-headers]
-    R --> REPO[make iso-repo: offline repo]
+    SUITE[make suite: angelos-suite package] --> REPO[make iso-repo: offline repo]
+    R --> REPO
     REPO --> ISO[make iso: mkarchiso]
     ISO --> INST[angelos-install on the live ISO]
     INST --> T[target: GPT, ESP, ext4/btrfs, optional LUKS2, systemd-boot]
@@ -55,8 +56,17 @@ sudo pacman -S --needed base-devel archiso pacman-contrib libdrm python \
 
 make check-patches  # apply the kernel patches offline
 make kernel         # build linux-angel and linux-angel-headers 1.0 (Fable)
+make suite          # build the angelos-suite package and add it to profile/repo
 make iso            # assets, media, overlay daemon, offline repo, ISO
 ```
+
+The AngelOS! suite (bar, launcher, shell, installer, players, configs and
+desktop entries) is the package `angelos-suite`, built from
+`packages/angelos-suite/` by `make suite`. Its version comes from `VERSION`.
+The live ISO and the installer take the suite from the offline repository as a
+package; no suite file is copied loose from `profile/airootfs/`. See
+[packages/angelos-suite/README.md](packages/angelos-suite/README.md) for the
+file inventory and the package details.
 
 The kernel source, base configuration and patches are vendored in `kernel/`;
 `make kernel` needs no network access. It reassembles
@@ -95,6 +105,7 @@ VLC and the GPU userspace stack are part of the base system; optional
 | [docs/usage.md](docs/usage.md) | Installation, boot modes, commands, terminal apps, configuration |
 | [docs/architecture.md](docs/architecture.md) | Components, boot flow, installer, channels, repository layout |
 | [docs/update-channels.md](docs/update-channels.md) | Update channels, repository signing and publishing |
+| [packages/angelos-suite/README.md](packages/angelos-suite/README.md) | Suite package: file inventory, PKGBUILD, backup files, build and checks |
 | [kernel/README.md](kernel/README.md) | Kernel packages, vendored source, configuration, patches, identity module |
 | [branding/README.md](branding/README.md) | Brand assets and boot banner workflow |
 | [keyring/README.md](keyring/README.md) | Repository signing and keyring package |

@@ -35,7 +35,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
-AIROOTFS = ROOT / "profile" / "airootfs"
+AIROOTFS = ROOT / "packages" / "angelos-suite" / "rootfs"
 ANGEL = AIROOTFS / "usr" / "local" / "bin" / "angel"
 CORE = AIROOTFS / "usr" / "share" / "angelos" / "tools" / "angel-core"
 HELPER = AIROOTFS / "usr" / "share" / "angelos" / "tools" / "angel-update.py"

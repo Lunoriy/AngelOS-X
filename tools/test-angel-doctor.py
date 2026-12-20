@@ -20,8 +20,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CORE = ROOT / "profile/airootfs/usr/share/angelos/tools/angel-core"
-PKG_LIST = ROOT / "profile/airootfs/usr/share/angelos/install/packages"
+SUITE = ROOT / "packages/angelos-suite/rootfs"
+CORE = SUITE / "usr/share/angelos/tools/angel-core"
+PKG_LIST = SUITE / "usr/share/angelos/install/packages"
 
 WRAPPERS = [
     "angel", "angelbg", "angel-session", "angelboot", "angellog", "angel-boot-video",

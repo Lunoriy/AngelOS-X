@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COLORS_PY = ROOT / "profile/airootfs/usr/share/angelos/shell/angel_colors.py"
+COLORS_PY = ROOT / "packages/angelos-suite/rootfs/usr/share/angelos/shell/angel_colors.py"
 
 failures = 0
 total = 0

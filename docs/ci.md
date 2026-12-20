@@ -1,7 +1,9 @@
 # CI and merge bot
 
 Both workflows live in `.github/workflows/` and need no Arch build and no
-display.
+display. The suite files live in `packages/angelos-suite/rootfs/`; the tests and
+`tools/ci-static-check.py` read them from there. A real package build
+(`make suite`, `makepkg`) and the ISO build need an Arch Linux host.
 
 ## CI (`ci.yml`)
 
@@ -18,12 +20,14 @@ bot calls it. Steps:
    - Stale references: Makefile targets, recipe paths, Markdown links and
      removed legacy script names.
    - Accidental secrets and private keys in tracked text files.
-   - German UI text in changed files under `profile/airootfs/` (warning only).
+   - German UI text in changed files under `profile/airootfs/` and
+     `packages/angelos-suite/rootfs/` (warning only).
 3. Run the project tests that work without Arch or a display:
-   `profile/airootfs/usr/share/angelos/shell/tests/test_shell.py`,
-   `tools/test-*.py`, `tests/*.sh`, `tests/test_*.py`,
-   `profile/airootfs/usr/share/angelos/*/tests/test_*.py`,
-   `profile/airootfs/usr/share/angelos/*/test_*.py` and
+   `packages/angelos-suite/rootfs/usr/share/angelos/shell/tests/test_shell.py`,
+   `tools/test-*.py` (including `tools/test-suite-package.py` for the
+   `angelos-suite` package), `tests/*.sh`, `tests/test_*.py`,
+   `packages/angelos-suite/rootfs/usr/share/angelos/*/tests/test_*.py`,
+   `packages/angelos-suite/rootfs/usr/share/angelos/*/test_*.py` and
    `angelvd.py --selftest`. The step prints the number of test files that ran
    and fails with `NO TESTS RAN` when the count is zero.
 
