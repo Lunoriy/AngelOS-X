@@ -49,9 +49,26 @@ Configuration file keys (also available as `ANGELOS_INSTALL_<KEY>` environment
 variables; CLI options win over the file, the file wins over the environment):
 `DISK`, `HOSTNAME`, `USER`/`USERNAME`, `FILESYSTEM`, `ENCRYPT`, `TIMEZONE`,
 `LOCALE`, `KEYMAP`, `EXTRAS`, `NO_EXTRAS`, `PASSWORD`, `ROOT_PASSWORD`,
-`BOOTLOADER`, `UNATTENDED`. `--unattended` requires a target disk and both
-passwords, validates them with `angel-passwd --check`, skips all prompts and
-does not support LUKS (`--encrypt` needs an interactive passphrase).
+`BOOTLOADER`, `LUKS_PASSPHRASE_FILE`, `UNATTENDED`. `--unattended` requires a
+target disk and both passwords, validates them with `angel-passwd --check` and
+skips all prompts. For LUKS2 it also needs `LUKS_PASSPHRASE_FILE` (or
+`ANGELOS_INSTALL_LUKS_PASSPHRASE_STDIN=1`); the passphrase is never a command
+argument.
+
+## Encrypted scenario
+
+`python3 tools/qemu-install-test.py --iso out/angelos-*.iso --encrypt` runs the
+same flow with a LUKS2 root. The driver generates a passphrase, writes it as a
+mode-0600 file `/tmp/angelos-luks.key` in the live guest and sets
+`ENCRYPT=1` plus `LUKS_PASSPHRASE_FILE` in the unattended config. The live
+checks expect `crypto_LUKS` on `ANGELOS-ROOT` and a `cryptroot` mapping, and
+assert that the passphrase is not in installer output or the log. The target
+boot waits for the initramfs prompt (`Enter passphrase`) and sends the
+passphrase over the serial console. The installed-system checks then verify
+`cryptdevice=UUID=...:cryptroot root=/dev/mapper/cryptroot`, the dm-crypt root,
+`/etc/crypttab` and the `encrypt` hook. Without `--encrypt` the flow is
+unchanged. `--dry-run --encrypt` shows the planned encrypted config without
+starting QEMU.
 
 ## Triggers and artifacts
 

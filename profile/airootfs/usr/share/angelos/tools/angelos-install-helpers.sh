@@ -24,7 +24,10 @@ angelos-install – install AngelOS! to a disk
   --hostname <name>     Hostname (default: angelos)
   --user <name>         User account (asked interactively otherwise)
   --filesystem <fs>     ext4 (default) or btrfs
-  --encrypt             Encrypt the root partition with LUKS2
+  --encrypt             Encrypt the root partition with LUKS2 (mapper cryptroot)
+  --passphrase-file <f> Non-interactive LUKS passphrase: first line of file
+  --passphrase-stdin    Non-interactive LUKS passphrase: first line on stdin
+                        (the passphrase is never accepted as an argument)
   --timezone <zone>     Time zone (default: Europe/Berlin)
   --locale <locale>     Locale (default: de_DE.UTF-8)
   --keymap <map>        Console keyboard layout (default: de)
@@ -40,10 +43,14 @@ angelos-install – install AngelOS! to a disk
   --help                This help
 
 Unattended configuration keys: DISK, HOSTNAME, USER (or USERNAME), FILESYSTEM,
-ENCRYPT, TIMEZONE, LOCALE, KEYMAP, EXTRAS, NO_EXTRAS, PASSWORD,
-ROOT_PASSWORD, BOOTLOADER, UNATTENDED. Environment variables use the same
-names with the ANGELOS_INSTALL_ prefix (for example ANGELOS_INSTALL_DISK).
-Passwords are written only to the target system and never logged.
+ENCRYPT, LUKS_PASSPHRASE_FILE, TIMEZONE, LOCALE, KEYMAP, EXTRAS, NO_EXTRAS,
+PASSWORD, ROOT_PASSWORD, BOOTLOADER, UNATTENDED. Environment variables use
+the same names with the ANGELOS_INSTALL_ prefix (for example
+ANGELOS_INSTALL_DISK, ANGELOS_INSTALL_LUKS_PASSPHRASE_FILE or
+ANGELOS_INSTALL_LUKS_PASSPHRASE_STDIN=1). Passwords and the LUKS passphrase
+are written only to the target system and never logged. Unattended encryption
+needs --passphrase-file or --passphrase-stdin. TPM2 auto-unlock is not part
+of this installer; unlock with the passphrase.
 
 Without --extras and without --yes, the installer opens a checklist
 for optional packages in the terminal (yazi, cava, firefox, discord, vencord, …).
@@ -53,8 +60,11 @@ Vencord is patched after the first Discord start with `angel vencord`,
 because it is not an official Arch package. NVIDIA Open (`nvidia-open-dkms`)
 automatically pulls in the matching kernel headers (`linux-angel-headers`).
 
-The device is repartitioned with GPT: 1 GiB ESP (FAT32) and the rest as
-root. The installer sets up systemd-boot, the AngelOS! Kernel 1.0 (Fable),
+The device is repartitioned with GPT: 1 GiB ESP (FAT32, unencrypted) and the
+rest as root. With --encrypt the root partition gets LUKS2, is opened as
+cryptroot and holds the filesystem directly. The installer writes /etc/crypttab
+and the encrypt hook into /etc/mkinitcpio.conf, sets up systemd-boot, the
+AngelOS! Kernel 1.0 (Fable),
 NetworkManager, AngelShell and the password policy. All packages are already on the
 ISO; the installation needs neither an existing system nor a network.
 

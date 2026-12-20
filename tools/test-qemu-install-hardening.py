@@ -31,6 +31,7 @@ from qemu_install.main import (DEFAULT_SETTINGS, HOST_TOOLS, _policy_ok,  # noqa
                                generate_password, main as qemu_main,
                                missing_host_tools, preflight_problems,
                                validate_disk_size, validate_settings)
+from qemu_install.preflight import LUKS_KEY_PATH, _installer_config  # noqa: E402
 
 GOOD_PASSWORD = "Qz7!mR4#vT9@kL2p"
 OTHER_PASSWORD = "Wm8@nB3$xC6&pJ5r"
@@ -194,7 +195,7 @@ class InstallerHardeningTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(
             res.stdout.strip(),
-            "rd.luks.name=1111-2222=cryptangel root=/dev/mapper/cryptangel",
+            "cryptdevice=UUID=1111-2222:cryptroot root=/dev/mapper/cryptroot",
         )
 
         res = _bash(
@@ -296,12 +297,24 @@ class QemuPreflightTests(unittest.TestCase):
             ({"keymap": "de;rm"}, "invalid keymap"),
             ({"filesystem": "xfs"}, "unsupported filesystem"),
             ({"bootloader": "grub"}, "unsupported bootloader"),
+            ({"encrypt": "maybe"}, "unsupported encrypt value"),
             ({"timezone": ""}, "timezone"),
         ]
         for override, message in cases:
             settings = dict(DEFAULT_SETTINGS, **override)
             errors = validate_settings(settings)
             self.assertTrue(any(message in e for e in errors), (override, errors))
+
+    def test_encrypt_settings_and_installer_config(self) -> None:
+        settings = dict(DEFAULT_SETTINGS, encrypt="yes")
+        self.assertEqual(validate_settings(settings), [])
+        config = _installer_config(settings, "/dev/vdb", GOOD_PASSWORD, OTHER_PASSWORD)
+        self.assertIn("ENCRYPT=1\n", config)
+        self.assertIn(f"LUKS_PASSPHRASE_FILE={LUKS_KEY_PATH}\n", config)
+        plain = _installer_config(DEFAULT_SETTINGS, "/dev/vdb",
+                                  GOOD_PASSWORD, OTHER_PASSWORD)
+        self.assertIn("ENCRYPT=0\n", plain)
+        self.assertNotIn("LUKS_PASSPHRASE_FILE", plain)
 
     def test_validate_disk_size(self) -> None:
         self.assertIsNone(validate_disk_size("24G"))
@@ -374,6 +387,24 @@ class QemuPreflightTests(unittest.TestCase):
             self.assertIn("<generated user password>", summary)
             self.assertIn("dry run - QEMU was not started", summary)
             self.assertNotIn("| **FAIL** |", summary)
+            self.assertIn("encrypt=no", summary)
+
+            enc_out = Path(tmp) / "out-enc"
+            buf = io.StringIO()
+            try:
+                sys.argv = ["qemu-install-test.py", "--dry-run", "--encrypt",
+                            "--out", str(enc_out)]
+                with contextlib.redirect_stdout(buf):
+                    code = qemu_main()
+            finally:
+                sys.argv = old_argv
+            self.assertEqual(code, 0, buf.getvalue())
+            enc_summary = (enc_out / "summary.md").read_text()
+            self.assertIn("encrypt=yes", enc_summary)
+            self.assertIn("ENCRYPT=1", enc_summary)
+            self.assertIn(f"LUKS_PASSPHRASE_FILE={LUKS_KEY_PATH}", enc_summary)
+            self.assertIn("| **SKIP** |", enc_summary)
+            self.assertNotIn("Correct-Horse", enc_summary)
 
             bad_out = Path(tmp) / "bad-out"
             buf = io.StringIO()

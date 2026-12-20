@@ -126,36 +126,113 @@ partition_disk() {
   die_step "Partitions did not appear (${ESP}, ${ROOT_PART})."
 }
 
-prepare_crypto() {
-  [[ $ENCRYPT == 1 ]] || { ROOT_DEV=$ROOT_PART; return 0; }
-  step "Encrypting ${ROOT_PART} with LUKS2"
-  if (( DRY_RUN )); then
-    say "  + cryptsetup luksFormat --type luks2 $ROOT_PART"
-    say "  + cryptsetup open $ROOT_PART $LUKS_NAME"
-    ROOT_DEV="/dev/mapper/$LUKS_NAME"
-    LUKS_UUID="<luks-uuid>"
-    return 0
-  fi
+validate_luks_passphrase() {
+  local pass=$1
+  ((${#pass} >= LUKS_MIN_PASSPHRASE)) ||
+    die_usage "LUKS passphrase is too short (at least $LUKS_MIN_PASSPHRASE characters)."
+}
+
+load_luks_passphrase_file() {
+  local file=$LUKS_PASSPHRASE_FILE
+  [[ -n $file ]] || die_usage "No LUKS passphrase file given."
+  [[ -r $file ]] || die_usage "LUKS passphrase file is not readable: $file"
+  LUKS_PASS=""
+  IFS= read -r LUKS_PASS <"$file" || true
+  LUKS_PASS=${LUKS_PASS%$'\r'}
+  [[ -n $LUKS_PASS ]] || die_usage "LUKS passphrase file is empty: $file"
+}
+
+load_luks_passphrase_stdin() {
+  LUKS_PASS=""
+  IFS= read -r LUKS_PASS || true
+  LUKS_PASS=${LUKS_PASS%$'\r'}
+  [[ -n $LUKS_PASS ]] || die_usage "No LUKS passphrase on standard input."
+}
+
+prompt_luks_passphrase() {
   local first second
   while :; do
     read -rsp "LUKS passphrase: " first >&2 || die_usage "Cancelled."
     printf '\n' >&2
-    read -rsp "Repeat: " second >&2 || die_usage "Cancelled."
+    read -rsp "Repeat passphrase: " second >&2 || die_usage "Cancelled."
     printf '\n' >&2
-    [[ $first == "$second" ]] || { warn "Passphrases do not match."; continue; }
-    ((${#first} >= 8)) || { warn "At least 8 characters."; continue; }
-    break
+    if [[ $first != "$second" ]]; then
+      warn "Passphrases do not match."
+      continue
+    fi
+    if ((${#first} < LUKS_MIN_PASSPHRASE)); then
+      warn "At least $LUKS_MIN_PASSPHRASE characters."
+      continue
+    fi
+    LUKS_PASS=$first
+    unset first second
+    return 0
   done
-  printf '%s' "$first" | cryptsetup luksFormat --batch-mode --type luks2 \
-    --key-file - "$ROOT_PART" ||
+}
+
+prepare_passphrase() {
+  # Read and check the LUKS passphrase before the disk is erased. The value is
+  # kept in a shell variable only and is never passed as a command argument or
+  # written to the log.
+  (( ENCRYPT == 1 )) || return 0
+  if (( DRY_RUN )); then
+    if [[ -n $LUKS_PASSPHRASE_FILE ]]; then
+      load_luks_passphrase_file
+      validate_luks_passphrase "$LUKS_PASS"
+      LUKS_PASS=""
+      say "  LUKS passphrase: read from file (dry run)"
+    else
+      say "  LUKS passphrase: would be asked twice without echo (or read from file/stdin)"
+    fi
+    return 0
+  fi
+  if [[ -n $LUKS_PASSPHRASE_FILE ]] && (( LUKS_PASSPHRASE_STDIN == 1 )); then
+    die_usage "Use either --passphrase-file or --passphrase-stdin, not both."
+  fi
+  if [[ -n $LUKS_PASSPHRASE_FILE ]]; then
+    load_luks_passphrase_file
+  elif (( LUKS_PASSPHRASE_STDIN == 1 )); then
+    load_luks_passphrase_stdin
+  elif (( INTERACTIVE && ! UNATTENDED )); then
+    prompt_luks_passphrase
+  else
+    die_usage "Encrypted install needs a passphrase source: --passphrase-file <file> or --passphrase-stdin (never a command-line argument)."
+  fi
+  validate_luks_passphrase "$LUKS_PASS"
+}
+
+prepare_crypto() {
+  [[ $ENCRYPT == 1 ]] || { ROOT_DEV=$ROOT_PART; return 0; }
+  step "Encrypting ${ROOT_PART} with LUKS2 ($LUKS_NAME)"
+  if (( DRY_RUN )); then
+    say "  + cryptsetup luksFormat --type luks2 --batch-mode --key-file - $ROOT_PART"
+    say "  + cryptsetup open --key-file - $ROOT_PART $LUKS_NAME"
+    ROOT_DEV="/dev/mapper/$LUKS_NAME"
+    LUKS_UUID="<luks-uuid>"
+    return 0
+  fi
+  [[ -n $LUKS_PASS ]] || die_usage "No LUKS passphrase available."
+  log "+ cryptsetup luksFormat --type luks2 --batch-mode --key-file - $ROOT_PART"
+  if ! printf '%s' "$LUKS_PASS" |
+    cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$ROOT_PART"; then
+    unset LUKS_PASS
     die_step "cryptsetup luksFormat failed on $ROOT_PART (exit $?)."
-  printf '%s' "$first" | cryptsetup open --key-file - "$ROOT_PART" "$LUKS_NAME" ||
-    die_step "cryptsetup open failed on $ROOT_PART (exit $?)."
+  fi
+  # Mark the mapping as opened before open: cleanup then tries cryptsetup close
+  # even when open fails partway.
   LUKS_OPENED=1
+  log "+ cryptsetup open --key-file - $ROOT_PART $LUKS_NAME"
+  if ! printf '%s' "$LUKS_PASS" |
+    cryptsetup open --key-file - "$ROOT_PART" "$LUKS_NAME"; then
+    unset LUKS_PASS
+    die_step "cryptsetup open failed on $ROOT_PART (exit $?)."
+  fi
+  unset LUKS_PASS
   ROOT_DEV="/dev/mapper/$LUKS_NAME"
   LUKS_UUID=$(blkid -s UUID -o value "$ROOT_PART" 2>/dev/null || true)
   [[ -n $LUKS_UUID ]] || die_step "Could not read the LUKS UUID of $ROOT_PART."
-  unset first second
+  say "  LUKS UUID: $LUKS_UUID"
+  log "LUKS UUID: $LUKS_UUID"
 }
 
 make_filesystems() {
@@ -306,7 +383,8 @@ verify_design() {
 boot_root_arg() {
   if (( ENCRYPT == 1 )); then
     [[ -n $LUKS_UUID && $LUKS_UUID != "<luks-uuid>" ]] || return 1
-    printf 'rd.luks.name=%s=%s root=/dev/mapper/%s' "$LUKS_UUID" "$LUKS_NAME" "$LUKS_NAME"
+    printf 'cryptdevice=UUID=%s:%s root=/dev/mapper/%s' \
+      "$LUKS_UUID" "$LUKS_NAME" "$LUKS_NAME"
   else
     [[ -n $ROOT_UUID ]] || return 1
     printf 'root=UUID=%s' "$ROOT_UUID"
@@ -345,6 +423,94 @@ configure_bootloader() {
       die_step "Could not write boot entry ${entry}.conf (exit $?)."
   done
   say "  Boot entries: angelos.conf and angelos-fallback.conf (${root_arg%% *})"
+}
+
+write_crypttab() {
+  [[ -n $LUKS_UUID && $LUKS_UUID != "<luks-uuid>" ]] ||
+    die_step "LUKS UUID missing; cannot write /etc/crypttab."
+  printf '# <name> <device> <password> <options>\n%s UUID=%s none luks\n' \
+    "$LUKS_NAME" "$LUKS_UUID" >"$TARGET/etc/crypttab" ||
+    die_step "Could not write $TARGET/etc/crypttab (exit $?)."
+  say "  /etc/crypttab: $LUKS_NAME UUID=$LUKS_UUID none luks"
+}
+
+update_mkinitcpio_crypto() {
+  # Add encrypt (and lvm2 only for an LVM layout) before filesystems.
+  local conf=$1 hooks
+  [[ -r $conf ]] || die_step "mkinitcpio configuration missing: $conf"
+  grep -Eq '^[[:space:]]*HOOKS=\(.*filesystems' "$conf" ||
+    die_step "$conf has no HOOKS line with filesystems."
+  if ! grep -Eq '^[[:space:]]*HOOKS=\(.*encrypt' "$conf"; then
+    sed -i -E 's/^([[:space:]]*HOOKS=\(.*[[:space:]])filesystems/\1encrypt filesystems/' "$conf" ||
+      die_step "Could not add the encrypt hook to $conf (exit $?)."
+  fi
+  if (( LUKS_USE_LVM )); then
+    if ! grep -Eq '^[[:space:]]*HOOKS=\(.*lvm2' "$conf"; then
+      sed -i -E 's/^([[:space:]]*HOOKS=\(.*[[:space:]])filesystems/\1lvm2 filesystems/' "$conf" ||
+        die_step "Could not add the lvm2 hook to $conf (exit $?)."
+    fi
+  fi
+  hooks=$(grep -E '^[[:space:]]*HOOKS=\(' "$conf" | head -n1)
+  [[ $hooks == *encrypt*filesystems* ]] ||
+    die_step "$conf: encrypt hook is not before filesystems ($hooks)."
+  (( LUKS_USE_LVM == 0 )) ||
+    [[ $hooks == *encrypt*lvm2*filesystems* ]] ||
+      die_step "$conf: lvm2 hook is not between encrypt and filesystems ($hooks)."
+  say "  mkinitcpio HOOKS: $hooks"
+}
+
+configure_system() {
+  step "Configuring time zone, locale, keyring and initramfs"
+  local key_file=/usr/share/angelos/keys/angelos-repo.asc key_fpr=""
+  if (( DRY_RUN )); then
+    if (( ENCRYPT == 1 )); then
+      local hooks="encrypt"
+      (( LUKS_USE_LVM )) && hooks="encrypt lvm2"
+      say "  + /etc/crypttab: $LUKS_NAME UUID=<luks-uuid> none luks"
+      say "  + $TARGET/etc/mkinitcpio.conf: add $hooks before filesystems"
+    fi
+    say "  + ln -sf /usr/share/zoneinfo/$TIMEZONE $TARGET/etc/localtime"
+    say "  + arch-chroot $TARGET locale-gen"
+    if [[ -r $key_file ]]; then
+      say "  + arch-chroot $TARGET pacman-key --init/--add/--lsign-key"
+    fi
+    say "  + arch-chroot $TARGET mkinitcpio -P"
+    return 0
+  fi
+  if (( ENCRYPT == 1 )); then
+    write_crypttab
+    update_mkinitcpio_crypto "$TARGET/etc/mkinitcpio.conf"
+  fi
+  run ln -sf "/usr/share/zoneinfo/$TIMEZONE" "$TARGET/etc/localtime" ||
+    die_step "Could not set the time zone (exit $?)."
+  run arch-chroot "$TARGET" hwclock --systohc ||
+    warn "hwclock --systohc failed; the hardware clock was not updated."
+  if [[ -f $TARGET/etc/locale.gen ]]; then
+    run sed -i -E "s/^#[[:space:]]*(${LOCALE}[[:space:]])/\1/" "$TARGET/etc/locale.gen" ||
+      die_step "Could not enable the locale in $TARGET/etc/locale.gen (exit $?)."
+  fi
+  run arch-chroot "$TARGET" locale-gen ||
+    die_step "locale-gen failed (exit $?)."
+  if [[ -r $key_file ]]; then
+    if command -v gpg >/dev/null 2>&1; then
+      key_fpr=$(gpg --with-colons --import-options show-only --import "$key_file" 2>/dev/null |
+        awk -F: '/^fpr:/ { print $10; exit }' || true)
+    fi
+    run arch-chroot "$TARGET" pacman-key --init ||
+      die_step "pacman-key --init failed (exit $?)."
+    run arch-chroot "$TARGET" pacman-key --add "$key_file" ||
+      die_step "pacman-key --add failed (exit $?)."
+    if [[ -n $key_fpr ]]; then
+      run arch-chroot "$TARGET" pacman-key --lsign-key "$key_fpr" ||
+        die_step "pacman-key --lsign-key failed (exit $?)."
+    else
+      warn "Could not read the repository key fingerprint; key not locally signed."
+    fi
+  else
+    warn "Repository key missing; pacman-key was not initialised."
+  fi
+  run arch-chroot "$TARGET" mkinitcpio -P ||
+    die_step "mkinitcpio -P failed (exit $?)."
 }
 
 create_user() {

@@ -167,7 +167,7 @@ class InstallerConfigTests(unittest.TestCase):
              "requires a root password"),
             ({"DISK": "/dev/vdb", "USER_PASS": GOOD_PASSWORD, "ROOT_PASS": GOOD_PASSWORD,
               "ENCRYPT": "1", "UNATTENDED": "1"},
-             "does not support LUKS encryption"),
+             "requires a passphrase source"),
         ]
         for values, message in cases:
             env = {f"{key}": value for key, value in values.items()}

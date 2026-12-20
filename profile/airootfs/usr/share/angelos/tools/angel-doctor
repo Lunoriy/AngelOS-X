@@ -331,6 +331,67 @@ doctor_check_pacman() {
   fi
 }
 
+doctor_root_source() {
+  local root src=""
+  root=$(doctor_root)
+  if doctor_have findmnt; then
+    src=$(findmnt -n -o SOURCE / 2>/dev/null | head -n1 || true)
+  fi
+  if [[ -z $src && -r $root/proc/self/mountinfo ]]; then
+    src=$(awk '$5 == "/" {
+      sep = index($0, " - ")
+      if (sep) {
+        rest = substr($0, sep + 3)
+        split(rest, f, " ")
+        print f[2]
+        exit
+      }
+    }' "$root/proc/self/mountinfo" 2>/dev/null || true)
+  fi
+  printf '%s' "$src"
+}
+
+doctor_is_dmcrypt() {
+  local root=$1 src=$2 type="" base uuid=""
+  src=${src%%\[*}
+  [[ -n $src ]] || return 1
+  if doctor_have lsblk; then
+    type=$(lsblk -ndo TYPE "$src" 2>/dev/null | head -n1 || true)
+    [[ $type == crypt ]] && return 0
+  fi
+  if [[ $src == /dev/mapper/* || $src == /dev/dm-* ]]; then
+    base=$(basename "$src")
+    if [[ -r $root/sys/block/$base/dm/uuid ]]; then
+      uuid=$(cat "$root/sys/block/$base/dm/uuid" 2>/dev/null || true)
+      [[ $uuid == CRYPT-* ]] && return 0
+    fi
+  fi
+  return 1
+}
+
+doctor_check_encryption() {
+  local root src detail
+  root=$(doctor_root)
+  src=$(doctor_root_source)
+  if [[ -z $src ]]; then
+    doctor_add encryption.root "Disk encryption" WARN \
+      "Root encryption state could not be detected (no root device)." \
+      "Check the root mount: findmnt -no SOURCE /"
+    return
+  fi
+  if doctor_is_dmcrypt "$root" "$src"; then
+    detail="Root / is encrypted with dm-crypt/LUKS: $src."
+    if [[ -r $root/etc/crypttab ]] &&
+      grep -Eq '^[[:space:]]*cryptroot[[:space:]]+UUID=' "$root/etc/crypttab"; then
+      detail="$detail /etc/crypttab maps cryptroot."
+    fi
+    doctor_add encryption.root "Disk encryption" OK "$detail"
+  else
+    doctor_add encryption.root "Disk encryption" OK \
+      "Root / is not encrypted (no dm-crypt): $src."
+  fi
+}
+
 doctor_check_boot_video() {
   local root asset
   root=$(doctor_root)
@@ -698,8 +759,8 @@ Checks: kernel and os-release identity, Arch base decoupling, packages from the
 target list, systemd services and the update timer, keyring and pacman
 configuration, boot video asset and service, wrappers in /usr/local/bin,
 Hyprland configuration and skins, wallpaper, GPU drivers for the detected
-card, audio devices, WLAN device, write access to home and config, and readable
-logs.
+card, audio devices, WLAN device, root disk encryption (dm-crypt/LUKS),
+write access to home and config, and readable logs.
 
 Options:
   --json    print a machine-readable JSON report
@@ -732,6 +793,7 @@ angel_doctor_main() {
   doctor_check_packages
   doctor_check_services
   doctor_check_pacman
+  doctor_check_encryption
   doctor_check_boot_video
   doctor_check_wrappers
   doctor_check_desktop

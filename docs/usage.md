@@ -37,7 +37,9 @@ network connection is used or required.
 | `--hostname <name>` | host name (default `angelos`) |
 | `--user <name>` | user account (asked interactively by default) |
 | `--filesystem ext4\|btrfs` | root file system (default `ext4`) |
-| `--encrypt` | encrypt the root partition with LUKS2 |
+| `--encrypt` | encrypt the root partition with LUKS2 (mapper `cryptroot`) |
+| `--passphrase-file <file>` | non-interactive LUKS passphrase: first line of the file |
+| `--passphrase-stdin` | non-interactive LUKS passphrase: first line on standard input |
 | `--timezone <zone>` | time zone (default `Europe/Berlin`) |
 | `--locale <locale>` | locale, must end in `.UTF-8` (default `de_DE.UTF-8`) |
 | `--keymap <map>` | console keymap (default `de`) |
@@ -60,7 +62,19 @@ builds offline. The base system includes `btop`, `fastfetch`, `eza`, `fzf`,
 is optional: when it is missing, `angel-files` falls back to a bash listing.
 
 The installer asks for the user name (unless given), the root and user
-passwords, and the LUKS passphrase when `--encrypt` is set. Passwords follow
+passwords, and the LUKS passphrase when `--encrypt` is set. The LUKS passphrase
+is asked twice without echo. Unattended and other non-interactive runs read it
+from `--passphrase-file <file>`, `--passphrase-stdin`, the config key
+`LUKS_PASSPHRASE_FILE` or `ANGELOS_INSTALL_LUKS_PASSPHRASE_FILE`; it is never
+accepted as a command-line argument and never written to the log. It must have
+at least 8 characters. With `--encrypt` the ESP stays unencrypted, the root
+partition gets LUKS2, is opened as `cryptroot` and holds the filesystem
+directly (no LVM by default). The installer writes `/etc/crypttab` with
+`cryptroot UUID=... none luks`, adds the `encrypt` hook before `filesystems` in
+`/etc/mkinitcpio.conf` (`lvm2` only for an LVM layout), rebuilds the initramfs
+and writes `cryptdevice=UUID=...:cryptroot root=/dev/mapper/cryptroot` into the
+systemd-boot entries. TPM2 auto-unlock is not implemented; unlock with the
+passphrase. Passwords follow
 the policy of `angel-passwd` and `pam_pwquality`: 12 to 128 characters, no
 whitespace, at least three of lowercase, uppercase, digits and symbols, no more
 than three identical characters in a row, no user name and no common or
@@ -78,7 +92,9 @@ step without a disk, and the log is written to `/var/log/angelos-install.log`.
 installer verifies the copied timer, keyring, wrapper, yazi configuration and
 file modes (755/644, sudoers 440) before it finishes.
 
-Offline tests: `python3 tools/test-qemu-install.py`. A real run needs an ISO and
+Offline tests: `python3 tools/test-qemu-install.py` and
+`python3 tools/test-luks-install.py` (LUKS with fake `cryptsetup`, `mkfs` and
+`mount`). A real run needs an ISO and
 QEMU/OVMF: `python3 tools/qemu-install-test.py --dry-run` shows the plan;
 `python3 tools/qemu-install-test.py --iso out/angelos-*.iso` installs
 unattended into a QEMU disk, boots the installed disk and checks it up to the

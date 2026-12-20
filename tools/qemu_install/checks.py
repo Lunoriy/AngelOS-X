@@ -19,6 +19,7 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     locale = expected["locale"]
     keymap = expected["keymap"]
     filesystem = expected["filesystem"]
+    encrypted = expected.get("encrypt") == "yes"
 
     # ---------------- identity and kernel ------------------------------------
     _status, host = guest.run("hostname", 30)
@@ -50,7 +51,15 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     # ---------------- root filesystem and bootloader -------------------------
     _status, cmdline = guest.run("cat /proc/cmdline", 30)
     result.findings["Target kernel cmdline"] = [cmdline.strip()]
-    if re.search(r"root=UUID=[0-9a-fA-F-]+", cmdline) and "angelos.boot=normal" in cmdline:
+    if encrypted:
+        if (re.search(r"cryptdevice=UUID=[0-9a-fA-F-]+:cryptroot", cmdline)
+                and "root=/dev/mapper/cryptroot" in cmdline
+                and "angelos.boot=normal" in cmdline):
+            result.add("PASS", "target/cmdline",
+                       "cryptdevice=UUID=...:cryptroot, root=/dev/mapper/cryptroot and angelos.boot=normal")
+        else:
+            result.fail("target/cmdline", f"unexpected encrypted cmdline: {cmdline[:240]}")
+    elif re.search(r"root=UUID=[0-9a-fA-F-]+", cmdline) and "angelos.boot=normal" in cmdline:
         result.add("PASS", "target/cmdline", "root=UUID=... and angelos.boot=normal")
     else:
         result.fail("target/cmdline", f"unexpected cmdline: {cmdline[:240]}")
@@ -76,6 +85,36 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     else:
         result.fail("target/root-filesystem",
                     f"expected {filesystem}, got {root_fst.group(1) if root_fst else '?'}")
+    if encrypted:
+        _status, dm_out = guest.run(
+            "src=$(findmnt -no SOURCE /); printf 'SRC=%s\\n' \"$src\"; "
+            "printf 'TYPE=%s\\n' \"$(lsblk -ndo TYPE \"$src\" 2>/dev/null | head -n1)\"; "
+            "echo '---CRYPTTAB---'; cat /etc/crypttab 2>&1; "
+            "echo '---HOOKS---'; grep -E '^HOOKS=' /etc/mkinitcpio.conf 2>&1", 60)
+        result.findings["Root encryption"] = dm_out.splitlines()
+        dm_src = re.search(r"^SRC=(\S+)", dm_out, re.M)
+        dm_type = re.search(r"^TYPE=(\S+)", dm_out, re.M)
+        crypttab_text = dm_out.partition("---CRYPTTAB---")[2].partition("---HOOKS---")[0]
+        hooks_text = dm_out.partition("---HOOKS---")[2]
+        if (dm_src and dm_src.group(1) == "/dev/mapper/cryptroot"
+                and dm_type and dm_type.group(1) == "crypt"):
+            result.add("PASS", "target/root-encrypted",
+                       "root is /dev/mapper/cryptroot (dm-crypt)")
+        else:
+            result.fail("target/root-encrypted",
+                        f"root is not a dm-crypt mapping: {dm_out[:240]}")
+        if re.search(r"^cryptroot\s+UUID=\S+\s+none\s+luks\b", crypttab_text, re.M):
+            result.add("PASS", "target/crypttab", "cryptroot UUID=... none luks")
+        else:
+            result.fail("target/crypttab", f"unexpected crypttab: {crypttab_text.strip()[:240]}")
+        hooks_m = re.search(r"HOOKS=\(([^)]*)\)", hooks_text)
+        tokens = hooks_m.group(1).split() if hooks_m else []
+        if ("encrypt" in tokens and "filesystems" in tokens
+                and tokens.index("encrypt") < tokens.index("filesystems")):
+            result.add("PASS", "target/mkinitcpio-hooks",
+                       "encrypt hook before filesystems")
+        else:
+            result.fail("target/mkinitcpio-hooks", f"unexpected HOOKS: {hooks_text.strip()[:240]}")
 
     _status, boot = guest.run(
         "dev=$(findmnt -no SOURCE /boot 2>/dev/null || true); "
@@ -103,17 +142,29 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
     else:
         result.fail("target/boot-fallback", "fallback entry missing or invalid")
 
-    if root_uuid and f"root=UUID={root_uuid.group(1)}" in cmdline and \
+    if encrypted:
+        entry_crypt = re.search(r"cryptdevice=UUID=([0-9a-fA-F-]+):cryptroot", entry)
+        cmd_crypt = re.search(r"cryptdevice=UUID=([0-9a-fA-F-]+):cryptroot", cmdline)
+        if (entry_crypt and cmd_crypt and entry_crypt.group(1) == cmd_crypt.group(1)
+                and "root=/dev/mapper/cryptroot" in entry
+                and "root=/dev/mapper/cryptroot" in cmdline):
+            result.add("PASS", "target/root-uuid",
+                       f"cmdline and boot entry match LUKS UUID {entry_crypt.group(1)}")
+        else:
+            result.fail("target/root-uuid",
+                        "cryptdevice UUID or root=/dev/mapper/cryptroot in cmdline and entry do not match")
+    elif root_uuid and f"root=UUID={root_uuid.group(1)}" in cmdline and \
             f"root=UUID={root_uuid.group(1)}" in entry:
         result.add("PASS", "target/root-uuid",
                    f"cmdline and boot entry match root UUID {root_uuid.group(1)}")
     else:
         result.fail("target/root-uuid",
                     "root=UUID in cmdline, ESP entry and root block device do not match")
-    if re.search(r"(^|\s)root=UUID=", entry):
-        result.add("PASS", "target/esp-booted", "systemd-boot loaded the entry from the target ESP")
+    if re.search(r"(^|\s)root=(UUID=|/dev/mapper/cryptroot)", entry):
+        result.add("PASS", "target/esp-booted",
+                   "systemd-boot loaded the entry from the target ESP")
     else:
-        result.fail("target/esp-booted", "boot entry has no root=UUID= line")
+        result.fail("target/esp-booted", "boot entry has no root= line")
     if "console=ttyS0" in entry:
         result.add("PASS", "target/esp-serial-instrumentation",
                    "test-only serial console option seen in target ESP entry")

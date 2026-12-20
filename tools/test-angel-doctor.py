@@ -73,7 +73,9 @@ def write(path: Path, text: str, mode: int = 0o644) -> None:
     path.chmod(mode)
 
 
-def write_fake_commands(bin_dir: Path, db_path: Path, *, systemctl_mode: str, uname_release: str) -> None:
+def write_fake_commands(bin_dir: Path, db_path: Path, *, systemctl_mode: str,
+                        uname_release: str, root_source: str = "/dev/sda2",
+                        root_type: str = "part") -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
     enabled_rc = 1 if systemctl_mode == "disabled" else 0
     active_state = "inactive" if systemctl_mode in ("inactive", "disabled") else "active"
@@ -101,6 +103,16 @@ case " $* " in
 esac
 exit 0
 """, 0o755)
+    write(bin_dir / "findmnt", f"""#!/bin/sh
+if [ "$1" = "-n" ] || [ "$1" = "-rn" ] || [ "$1" = "-no" ]; then
+  echo "{root_source}"
+else
+  echo "{root_source}"
+fi
+""", 0o755)
+    write(bin_dir / "lsblk", f"""#!/bin/sh
+echo "{root_type}"
+""", 0o755)
     write(bin_dir / "journalctl", """#!/bin/sh
 exit 0
 """, 0o755)
@@ -120,7 +132,8 @@ EOF
 
 def make_fixture(base: Path, *, packages: list[str] | None = None,
                  kernel: str = "7.3.5-fable1", gpu_vendor: str | None = "0x8086",
-                 systemctl_mode: str = "good") -> tuple[Path, Path, Path]:
+                 systemctl_mode: str = "good",
+                 root_source: str = "/dev/sda2", root_type: str = "part") -> tuple[Path, Path, Path]:
     root = base / "root"
     home = base / "home"
     bin_dir = base / "bin"
@@ -169,7 +182,9 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
 
     db_path = base / "pacman-db.txt"
     db_path.write_text("\n".join(package_names() if packages is None else packages) + "\n", encoding="utf-8")
-    write_fake_commands(bin_dir, db_path, systemctl_mode=systemctl_mode, uname_release=kernel)
+    write_fake_commands(bin_dir, db_path, systemctl_mode=systemctl_mode,
+                        uname_release=kernel, root_source=root_source,
+                        root_type=root_type)
     return root, home, bin_dir
 
 
@@ -295,6 +310,35 @@ def main() -> int:
         check("FAIL scenario: hints and summary",
               "Hint:" in res_f.stdout and "Summary:" in res_f.stdout and "check(s) failed." in res_f.stdout)
         check("FAIL scenario: no 'command not found'", "command not found" not in res_f.stdout + res_f.stderr)
+
+        # ------------------------------------------------------ encryption
+        enc_dir = base / "encrypted"
+        root_e, home_e, bin_e = make_fixture(
+            enc_dir / "sys", root_source="/dev/mapper/cryptroot", root_type="crypt")
+        write(root_e / "etc/crypttab",
+              "# <name> <device> <password> <options>\n"
+              "cryptroot UUID=1111-2222-3333-4444 none luks\n")
+        res_e = run_doctor(root_e, home_e, bin_e)
+        check("encrypted root: exit code 0", res_e.returncode == 0,
+              f"rc={res_e.returncode} out={res_e.stdout[:400]}")
+        check("encrypted root: dm-crypt detected as OK",
+              "Disk encryption" in res_e.stdout
+              and "is encrypted with dm-crypt/LUKS: /dev/mapper/cryptroot" in res_e.stdout
+              and "/etc/crypttab maps cryptroot" in res_e.stdout,
+              res_e.stdout[:800])
+        res_ej = run_doctor(root_e, home_e, bin_e, ("--json",))
+        try:
+            data_e = json.loads(res_ej.stdout)
+        except json.JSONDecodeError:
+            data_e = {}
+        by_id_e = {item.get("id"): item for item in data_e.get("checks", [])}
+        check("encrypted root: JSON encryption check is OK",
+              by_id_e.get("encryption.root", {}).get("status") == "OK"
+              and "dm-crypt" in by_id_e.get("encryption.root", {}).get("message", ""),
+              json.dumps(by_id_e.get("encryption.root")))
+        check("unencrypted root: reported as not encrypted, OK",
+              "Root / is not encrypted (no dm-crypt): /dev/sda2" in res.stdout,
+              res.stdout[:800])
 
         # ------------------------------------------------------------ JSON
         res_j = run_doctor(root, home, bin_dir, ("--json",))

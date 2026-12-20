@@ -41,7 +41,8 @@ The ISO is UEFI-only and boots through systemd-boot. The entries in
 `recovery` opens a login shell, every other mode starts Hyprland.
 
 Installed systems get two entries from `angelos-install`: `angelos.conf` and
-`angelos-fallback.conf`, with `root=UUID=...` or `rd.luks.name=...` for LUKS2,
+`angelos-fallback.conf`, with `root=UUID=...` or
+`cryptdevice=UUID=...:cryptroot root=/dev/mapper/cryptroot` for LUKS2,
 and `rw quiet loglevel=6 angelos.boot=normal`.
 
 ### AngelBoot
@@ -241,8 +242,11 @@ The installer flow (`angelos-install`):
   files, the live kernel and the offline repository. The target disk must be a
   whole block device with no mounted partitions and at least 20 GiB.
 - Partitions with GPT: 1 GiB EFI system partition (label `ANGELOS-ESP`) and the
-  rest as root (label `ANGELOS-ROOT`). Root can be LUKS2 encrypted. The file
-  system is ext4 (default) or btrfs.
+  rest as root (label `ANGELOS-ROOT`). Root can be LUKS2 encrypted and is then
+  opened as `cryptroot` with the filesystem directly on top (no LVM by default;
+  ESP unencrypted). `/etc/crypttab` gets `cryptroot UUID=... none luks` and
+  `/etc/mkinitcpio.conf` gets the `encrypt` hook before `filesystems` (`lvm2`
+  only for LVM). The file system is ext4 (default) or btrfs.
 - Mounts root at `/mnt` and the ESP at `/mnt/boot`, installs the base package
   list plus selected extras from the local repository (selecting
   `nvidia-open-dkms` also adds `linux-angel-headers`), and writes `/etc/fstab`

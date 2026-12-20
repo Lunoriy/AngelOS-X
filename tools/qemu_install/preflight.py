@@ -16,7 +16,9 @@ DEFAULT_SETTINGS = {
     "keymap": "de",
     "filesystem": "ext4",
     "bootloader": "systemd-boot",
+    "encrypt": "no",
 }
+LUKS_KEY_PATH = "/tmp/angelos-luks.key"
 HOST_TOOLS = ("qemu-system-x86_64", "qemu-img", "xorriso",
               "mkfs.vfat", "mmd", "mcopy")
 HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$")
@@ -27,7 +29,7 @@ DISK_SIZE_RE = re.compile(r"^(\d+)([MG])$")
 MIN_DISK_GIB = 20
 INSTALLER_STEPS = (
     "preflight checks (UEFI, tools, live files, target disk)",
-    "partition the target disk (GPT: 1 GiB ESP + root)",
+    "partition the target disk (GPT: 1 GiB ESP + root; optional LUKS2 cryptroot)",
     "make filesystems (FAT32 ESP, ext4/btrfs root) and read UUIDs",
     "mount the target at /mnt",
     "pacstrap the base system from the offline repository",
@@ -132,6 +134,8 @@ def validate_settings(settings: dict[str, str]) -> list[str]:
         errors.append(f"unsupported filesystem {settings.get('filesystem')!r}: use ext4 or btrfs")
     if settings.get("bootloader") != "systemd-boot":
         errors.append(f"unsupported bootloader {settings.get('bootloader')!r}: only systemd-boot")
+    if settings.get("encrypt", "no") not in ("yes", "no"):
+        errors.append(f"unsupported encrypt value {settings.get('encrypt')!r}: use yes or no")
     return errors
 
 
@@ -184,14 +188,19 @@ def preflight_problems(*, settings: dict[str, str], disk_size: str, out: Path,
 
 
 def _installer_config(settings: dict[str, str], disk: str, user_pass: str,
-                      root_pass: str) -> str:
-    return "\n".join([
+                      root_pass: str, luks_key_path: str = LUKS_KEY_PATH) -> str:
+    encrypted = settings.get("encrypt") == "yes"
+    lines = [
         "# AngelOS! X unattended install test configuration",
         f"DISK={disk}",
         f"HOSTNAME={settings['hostname']}",
         f"USER={settings['user']}",
         f"FILESYSTEM={settings['filesystem']}",
-        "ENCRYPT=0",
+        f"ENCRYPT={'1' if encrypted else '0'}",
+    ]
+    if encrypted:
+        lines.append(f"LUKS_PASSPHRASE_FILE={luks_key_path}")
+    lines += [
         f"TIMEZONE={settings['timezone']}",
         f"LOCALE={settings['locale']}",
         f"KEYMAP={settings['keymap']}",
@@ -199,4 +208,5 @@ def _installer_config(settings: dict[str, str], disk: str, user_pass: str,
         "NO_EXTRAS=1",
         f"PASSWORD={user_pass}",
         f"ROOT_PASSWORD={root_pass}",
-    ]) + "\n"
+    ]
+    return "\n".join(lines) + "\n"
