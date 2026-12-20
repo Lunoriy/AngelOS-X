@@ -375,6 +375,10 @@ def run_desktop_scenes(guest, vm, capture, report: ShotReport) -> None:
         report.add("WARN" if "STATUS=AngelOS Glass: on" not in setup_out else "PASS",
                    "firefox/theme setup",
                    " | ".join(line.strip() for line in setup_out.splitlines()[-12:] if line.strip())[:600])
+        # Make sure the wallpaper is visible behind the glass chrome even when
+        # the earlier desktop autostart timed out.
+        session.exec_cmd("angelbg start")
+        time.sleep(5.0)
         session.exec_cmd(
             "env MOZ_ENABLE_WAYLAND=1 LIBGL_ALWAYS_SOFTWARE=1 firefox about:blank")
         address = session.wait_for_client("class: firefox", "firefox", timeout=240)
