@@ -29,10 +29,12 @@ angel firefox glass on|off|status [--user <name>]
 Aliases: angel-firefox-theme [on|off|status|install|remove] [--user <name>],
          angel firefox-theme ...
 
-The theme uses ~/.mozilla/firefox/angelos-glass and is registered as the
-default profile in ~/.mozilla/firefox/profiles.ini. Existing custom files are
-not overwritten; other profiles are kept. Restart Firefox completely after
-on or off. Exit codes: 0 ok, 1 error, 2 usage.
+The profile root follows Firefox 147+: ~/.config/mozilla/firefox for a fresh
+profile, or ~/.mozilla/firefox when that legacy directory already exists. The
+theme uses the angelos-glass profile there and registers it as the default in
+profiles.ini, including the Install section for the Firefox install path.
+Existing custom files are not overwritten; other profiles are kept. Restart
+Firefox completely after on or off. Exit codes: 0 ok, 1 error, 2 usage.
 EOF
 }
 
@@ -67,20 +69,199 @@ fix_owner() {
   [[ -n $user ]] || return 0
   local path
   for path in \
-    "$home_dir/.mozilla" "$ff_dir" "$profile_dir" "$chrome_dir" \
+    "$home_dir/.mozilla" "$ff_dir" "$(dirname "$ff_dir")" \
+    "$profile_dir" "$chrome_dir" \
     "$user_js" "$chrome_css" "$ini" "$state_file"; do
     [[ -e $path ]] && chown "$user:" "$path" 2>/dev/null || true
   done
 }
 
-manage_profiles() { # on|off
-  python3 - "$ini" "$PROFILE_NAME" "$state_file" "$1" <<'PY'
+firefox_install_dir() {
+  if [[ -n ${ANGEL_FIREFOX_INSTALL_DIR:-} ]]; then
+    printf '%s' "$ANGEL_FIREFOX_INSTALL_DIR"
+    return 0
+  fi
+  local resolved
+  if command -v firefox >/dev/null 2>&1; then
+    resolved=$(readlink -f "$(command -v firefox)" 2>/dev/null || true)
+    if [[ -n $resolved ]]; then
+      dirname "$resolved"
+      return 0
+    fi
+  fi
+  local candidate
+  for candidate in \
+    /usr/lib/firefox/firefox \
+    /usr/lib/firefox-esr/firefox \
+    /usr/lib64/firefox/firefox \
+    /opt/firefox/firefox; do
+    if [[ -x $candidate ]]; then
+      resolved=$(readlink -f "$candidate" 2>/dev/null || printf '%s' "$candidate")
+      dirname "$resolved"
+      return 0
+    fi
+  done
+  printf '%s' "/usr/lib/firefox"
+}
+
+firefox_install_hash() {
+  python3 - "$1" <<'PY'
+import sys
+
+install_dir = sys.argv[1].rstrip("/") or "/"
+data = install_dir.encode("utf-16-le")
+MASK = (1 << 64) - 1
+K0 = 0xC3A5C85C97CB3127
+K1 = 0xB492B66FBE98F273
+K2 = 0x9AE16A3B2F90404F
+K3 = 0xC949D7C7509E6557
+KMUL = 0x9DDFEA08EB382D69
+
+
+def fetch64(offset):
+    return int.from_bytes(data[offset:offset + 8], "little")
+
+
+def fetch32(offset):
+    return int.from_bytes(data[offset:offset + 4], "little")
+
+
+def rotate(value, shift):
+    if shift == 0:
+        return value & MASK
+    return ((value >> shift) | (value << (64 - shift))) & MASK
+
+
+def shift_mix(value):
+    return (value ^ (value >> 47)) & MASK
+
+
+def hash_len16(u, v):
+    a = ((u ^ v) * KMUL) & MASK
+    a ^= a >> 47
+    b = ((v ^ a) * KMUL) & MASK
+    b ^= b >> 47
+    return (b * KMUL) & MASK
+
+
+def hash_len0to16(length):
+    if length > 8:
+        a = fetch64(0)
+        b = fetch64(length - 8)
+        return (hash_len16(a, rotate((b + length) & MASK, length)) ^ b) & MASK
+    if length >= 4:
+        a = fetch32(0)
+        return hash_len16((length + (a << 3)) & MASK, fetch32(length - 4))
+    if length > 0:
+        a = data[0]
+        b = data[length >> 1]
+        c = data[length - 1]
+        y = a + (b << 8)
+        z = length + (c << 2)
+        return (shift_mix(((y * K2) & MASK) ^ ((z * K3) & MASK)) * K2) & MASK
+    return K2
+
+
+def hash_len17to32(length):
+    a = (fetch64(0) * K1) & MASK
+    b = fetch64(8)
+    c = (fetch64(length - 8) * K2) & MASK
+    d = (fetch64(length - 16) * K0) & MASK
+    return hash_len16(
+        (rotate((a - b) & MASK, 43) + rotate(c, 30) + d) & MASK,
+        (a + rotate(b ^ K3, 20) - c + length) & MASK,
+    )
+
+
+def weak_hash(w, x, y, z, a, b):
+    a = (a + w) & MASK
+    b = rotate((b + a + z) & MASK, 21)
+    c = a
+    a = (a + x + y) & MASK
+    b = (b + rotate(a, 44)) & MASK
+    return ((a + z) & MASK, (b + c) & MASK)
+
+
+def weak_hash_at(offset, a, b):
+    return weak_hash(fetch64(offset), fetch64(offset + 8),
+                     fetch64(offset + 16), fetch64(offset + 24), a, b)
+
+
+def hash_len33to64(length):
+    z = fetch64(24)
+    a = (fetch64(0) + (length + fetch64(length - 16)) * K0) & MASK
+    b = rotate((a + z) & MASK, 52)
+    c = rotate(a, 37)
+    a = (a + fetch64(8)) & MASK
+    c = (c + rotate(a, 7)) & MASK
+    a = (a + fetch64(16)) & MASK
+    vf = (a + z) & MASK
+    vs = (b + rotate(a, 31) + c) & MASK
+    a = (fetch64(16) + fetch64(length - 32)) & MASK
+    z = fetch64(length - 8)
+    b = rotate((a + z) & MASK, 52)
+    c = rotate(a, 37)
+    a = (a + fetch64(length - 24)) & MASK
+    c = (c + rotate(a, 7)) & MASK
+    a = (a + fetch64(length - 16)) & MASK
+    wf = (a + z) & MASK
+    ws = (b + rotate(a, 31) + c) & MASK
+    r = shift_mix(((vf + ws) * K2 + (wf + vs) * K0) & MASK)
+    return (shift_mix((r * K0 + vs) & MASK) * K2) & MASK
+
+
+def cityhash64_v1():
+    length = len(data)
+    if length <= 32:
+        if length <= 16:
+            return hash_len0to16(length)
+        return hash_len17to32(length)
+    if length <= 64:
+        return hash_len33to64(length)
+
+    x = fetch64(0)
+    y = fetch64(length - 16) ^ K1
+    z = fetch64(length - 56) ^ K0
+    v = weak_hash_at(length - 64, length & MASK, y)
+    w = weak_hash_at(length - 32, (length * K1) & MASK, K0)
+    z = (z + shift_mix(v[1]) * K1) & MASK
+    x = (rotate((z + x) & MASK, 39) * K1) & MASK
+    y = (rotate(y, 33) * K1) & MASK
+
+    chunk_count = (length - 1) & ~63
+    offset = 0
+    while True:
+        x = (rotate((x + y + v[0] + fetch64(offset + 16)) & MASK, 37) * K1) & MASK
+        y = (rotate((y + v[1] + fetch64(offset + 48)) & MASK, 42) * K1) & MASK
+        x ^= w[1]
+        y ^= v[0]
+        z = rotate((z ^ w[0]) & MASK, 33)
+        v = weak_hash_at(offset, (v[1] * K1) & MASK, (x + w[0]) & MASK)
+        w = weak_hash_at(offset + 32, (z + w[1]) & MASK, y)
+        z, x = x, z
+        offset += 64
+        chunk_count -= 64
+        if chunk_count == 0:
+            break
+    return hash_len16(
+        (hash_len16(v[0], w[0]) + shift_mix(y) * K1 + z) & MASK,
+        (hash_len16(v[1], w[1]) + x) & MASK,
+    )
+
+
+print(f"{cityhash64_v1():016X}")
+PY
+}
+
+manage_profiles() { # on|off|status
+  python3 - "$ini" "$PROFILE_NAME" "$state_file" "$1" "$install_hash" <<'PY'
 import json
 import os
 import re
 import sys
 
-ini_path, ours_name, state_path, action = sys.argv[1:5]
+ini_path, ours_name, state_path, action, install_hash = sys.argv[1:6]
+install_header = f"Install{install_hash}"
 HEADER = re.compile(r"^\[([^\]]+)\]\s*$")
 PROFILE = re.compile(r"^Profile\d+$")
 INSTALL = re.compile(r"^Install")
@@ -182,6 +363,51 @@ def remove_state():
         pass
 
 
+def normalize_install_history(raw):
+    history = {}
+    if not isinstance(raw, dict):
+        return history
+    for header, value in raw.items():
+        if isinstance(value, dict):
+            entry = {
+                "default": value.get("default"),
+                "locked": value.get("locked"),
+                "created": bool(value.get("created", False)),
+            }
+        else:
+            entry = {"default": value, "locked": None, "created": False}
+        history[header] = entry
+    return history
+
+
+def ini_registers_glass():
+    try:
+        with open(ini_path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return False
+    _preamble, blocks = parse(text) if text else ([], [])
+    profile_ok = False
+    for block in blocks:
+        if PROFILE.match(block[0]) and profile_path(block[1]) == ours_name:
+            profile_ok = True
+            break
+    if not profile_ok:
+        return False
+    install = find(blocks, install_header)
+    if install is None:
+        return False
+    if key_index(install[1], "Default")[1] != ours_name:
+        return False
+    if key_index(install[1], "Locked")[1] != "1":
+        return False
+    return True
+
+
+if action == "status":
+    print("on" if ini_registers_glass() else "off")
+    sys.exit(0)
+
 try:
     existed = os.path.exists(ini_path)
     text = ""
@@ -205,13 +431,21 @@ try:
                     previous_default = profile_path(block[1])
                     break
 
-        previous_install = dict(state.get("previous_install", {}))
-        for block in blocks:
-            if not INSTALL.match(block[0]):
-                continue
-            index, value = key_index(block[1], "Default")
-            if index is not None and value != ours_name:
-                previous_install.setdefault(block[0], value)
+        previous_install = normalize_install_history(state.get("previous_install"))
+        target = find(blocks, install_header)
+        if install_header not in previous_install:
+            if target is not None:
+                previous_install[install_header] = {
+                    "default": key_index(target[1], "Default")[1],
+                    "locked": key_index(target[1], "Locked")[1],
+                    "created": False,
+                }
+            else:
+                previous_install[install_header] = {
+                    "default": None,
+                    "locked": None,
+                    "created": True,
+                }
 
         ensure_general(blocks)
         if ours is None:
@@ -234,9 +468,11 @@ try:
             if PROFILE.match(block[0]) and block is not ours:
                 del_key(block[1], "Default")
 
-        for block in blocks:
-            if INSTALL.match(block[0]) and key_index(block[1], "Default")[0] is not None:
-                set_key(block[1], "Default", ours_name)
+        if target is None:
+            target = [install_header, []]
+            blocks.append(target)
+        set_key(target[1], "Default", ours_name)
+        set_key(target[1], "Locked", "1")
 
         write_atomic(ini_path, render(preamble, blocks))
         new_state = {
@@ -258,7 +494,6 @@ try:
 
         profiles = [b for b in blocks if PROFILE.match(b[0])]
         kept = [b for b in profiles if profile_path(b[1]) != ours_name]
-        removed = len(kept) != len(profiles)
         blocks = [b for b in blocks if not (PROFILE.match(b[0]) and profile_path(b[1]) == ours_name)]
 
         if kept:
@@ -279,13 +514,35 @@ try:
                 sys.exit(0)
             ensure_general(blocks)
 
-        for header, previous in state.get("previous_install", {}).items():
-            block = find(blocks, header)
-            if block is not None and key_index(block[1], "Default")[0] is not None:
-                if previous:
-                    set_key(block[1], "Default", str(previous))
+        history = normalize_install_history(state.get("previous_install"))
+        target = find(blocks, install_header)
+        if target is not None:
+            entry = history.get(install_header)
+            if entry is None:
+                if key_index(target[1], "Default")[1] == ours_name:
+                    blocks.remove(target)
+            elif entry.get("created"):
+                blocks.remove(target)
+            else:
+                if entry.get("default"):
+                    set_key(target[1], "Default", str(entry["default"]))
                 else:
-                    del_key(block[1], "Default")
+                    del_key(target[1], "Default")
+                if entry.get("locked") is not None:
+                    set_key(target[1], "Locked", str(entry["locked"]))
+                else:
+                    del_key(target[1], "Locked")
+
+        for header, entry in history.items():
+            if header == install_header:
+                continue
+            block = find(blocks, header)
+            if block is not None and entry.get("default"):
+                if key_index(block[1], "Default")[0] is not None:
+                    set_key(block[1], "Default", str(entry["default"]))
+            if block is not None and entry.get("locked") is not None:
+                if key_index(block[1], "Locked")[0] is not None:
+                    set_key(block[1], "Locked", str(entry["locked"]))
 
         write_atomic(ini_path, render(preamble, blocks))
         remove_state()
@@ -352,7 +609,14 @@ if [[ -z $home_dir || ! -d $home_dir ]]; then
   exit 1
 fi
 
-ff_dir="$home_dir/.mozilla/firefox"
+legacy_dir="$home_dir/.mozilla/firefox"
+config_home="${XDG_CONFIG_HOME:-$home_dir/.config}"
+xdg_dir="$config_home/mozilla/firefox"
+if [[ -d $legacy_dir ]]; then
+  ff_dir=$legacy_dir
+else
+  ff_dir=$xdg_dir
+fi
 profile_dir="$ff_dir/$PROFILE_NAME"
 user_js="$profile_dir/user.js"
 chrome_dir="$profile_dir/chrome"
@@ -360,10 +624,15 @@ chrome_css="$chrome_dir/userChrome.css"
 legacy_mono="$chrome_dir/userChrome-mono.css"
 ini="$ff_dir/profiles.ini"
 state_file="$ff_dir/$STATE_NAME"
+install_hash=$(firefox_install_hash "$(firefox_install_dir)")
+if [[ -z $install_hash ]]; then
+  printf 'angel-firefox-theme: could not compute the Firefox install hash\n' >&2
+  exit 1
+fi
 
 case $action in
   status)
-    if [[ -r $user_js && -r $chrome_css ]]; then
+    if [[ -r $user_js && -r $chrome_css ]] && manage_profiles status | grep -qx on; then
       printf 'AngelOS Glass: on (profile: %s)\n' "$profile_dir"
     else
       printf 'AngelOS Glass: off (profile: %s)\n' "$profile_dir"
