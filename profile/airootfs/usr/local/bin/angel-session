@@ -133,7 +133,16 @@ if [[ $MODE == debug ]]; then
   printf 'AngelOS! debug mode: starting the terminal session; boot log: %s\n' "$LOG_FILE"
 fi
 
-if ! command -v Hyprland >/dev/null 2>&1; then
+HYPRLAND_BIN=${ANGELOS_HYPRLAND_BIN:-$(command -v Hyprland 2>/dev/null || true)}
+if [[ -z ${HYPRLAND_BIN:-} || ! -x $HYPRLAND_BIN ]]; then
+  for candidate in /usr/bin/Hyprland /usr/local/bin/Hyprland; do
+    if [[ -x $candidate ]]; then
+      HYPRLAND_BIN=$candidate
+      break
+    fi
+  done
+fi
+if [[ -z ${HYPRLAND_BIN:-} || ! -x $HYPRLAND_BIN ]]; then
   printf 'Hyprland is not installed – starting a shell.\n' >&2
   exec zsh -l
 fi
@@ -159,7 +168,7 @@ angelboot sound >/dev/null 2>&1 &
   printf '\n===== AngelOS! session start: %s =====\n' "$(date -Is)"
 } >> "$LOG_FILE"
 
-Hyprland >> "$LOG_FILE" 2>&1
+"$HYPRLAND_BIN" >> "$LOG_FILE" 2>&1
 status=$?
 
 clear

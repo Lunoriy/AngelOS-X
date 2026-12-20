@@ -36,6 +36,8 @@ compgen -G "$PROFILE/repo/linux-angel-*.pkg.tar.zst" >/dev/null ||
 compgen -G "$PROFILE/airootfs/usr/share/angelos/splash/dark-angel/logo.rgba" >/dev/null ||
   fail "Splash assets missing - run 'make assets'."
 
+[[ -s $PROFILE/airootfs/usr/share/angelos/backgrounds/angelos-auriel.jpg ]] ||
+  fail "Static wallpaper missing: profile/airootfs/usr/share/angelos/backgrounds/angelos-auriel.jpg."
 [[ -s $PROFILE/airootfs/usr/share/angelos/backgrounds/angelos-auriel.mp4 ]] ||
   fail "MP4 background missing - run 'make media'."
 [[ -s $PROFILE/airootfs/usr/share/angelos/sounds/start.oga ]] ||
