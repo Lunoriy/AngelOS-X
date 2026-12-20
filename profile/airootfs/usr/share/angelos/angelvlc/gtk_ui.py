@@ -17,6 +17,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
+from . import monitors as monitor_util  # noqa: E402
 from .core import (  # noqa: E402
     SEEK_STEP,
     VOLUME_STEP,
@@ -62,8 +63,12 @@ class AngelVlcWindow(Gtk.ApplicationWindow):
         self._timer_id: int | None = None
 
         self.set_wmclass("angel-vlc", "AngelVLC")
-        self.set_default_size(1024, 640)
-        self.set_size_request(660, 420)
+        monitor_mod = monitor_util.load()
+        self.monitor = (monitor_mod.focused_monitor(monitor_mod.query_hyprctl_monitors())
+                        or monitor_mod.Monitor(name="", scale=1.0))
+        self.scale = self.monitor.scale
+        self.set_default_size(round(1024 * self.scale), round(640 * self.scale))
+        self.set_size_request(max(640, round(660 * self.scale)), max(400, round(420 * self.scale)))
         self.set_app_paintable(True)
         screen = self.get_screen()
         visual = screen.get_rgba_visual()
@@ -84,6 +89,11 @@ class AngelVlcWindow(Gtk.ApplicationWindow):
         self.connect("destroy", self._on_destroy)
         self._timer_id = GLib.timeout_add(TICK_MS, self._on_tick)
         self._refresh(self.client.snapshot())
+
+    def place_on_monitor(self) -> bool:
+        """Centre the window on the monitor that currently has the focus."""
+        return monitor_util.load().move_window_to_monitor(
+            self, Gdk, self.monitor, self.get_size())
 
     # -- construction -----------------------------------------------------
     def _build_ui(self) -> None:
@@ -546,6 +556,7 @@ class AngelVlcApplication(Gtk.Application):
             window = AngelVlcWindow(self, self.client, self.palette)
         window.show_all()
         window.present()
+        window.place_on_monitor()
 
 
 def create_application(client: VlcRcClient, palette: Palette) -> AngelVlcApplication:
