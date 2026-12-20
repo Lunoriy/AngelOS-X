@@ -521,7 +521,8 @@ AngelOS! – System CLI
   angel glass [FILE...]     Angel Player: transparent glass libVLC player
   angel vd <URL>            AngelVD TUI: video/audio via libVLC in the terminal
   angel vencord             Set up Vencord for Discord
-  angel firefox-theme [status|install|remove]  AngelOS Glass for Firefox
+  angel firefox glass [on|off|status]  AngelOS Glass for Firefox
+  angel firefox-theme [on|off|status]  Alias for angel firefox glass
   angel media               Media player (VLC-based, mpv)
   angel vlc [file|URL]      VLC with the AngelOS glass interface
   angel files [folder]      Start file manager (Yazi via angel-files)

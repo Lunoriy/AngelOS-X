@@ -72,6 +72,10 @@ fd
 ripgrep
 wl-clipboard
 
+# Browser (stock Arch firefox with the removable AngelOS Glass profile
+# theme; `angel firefox glass off` returns to the standard opaque UI)
+firefox
+
 # Desktop capture and clipboard history (Hyprland/Wayland); libnotify
 # provides notify-send, the bar owns the org.freedesktop.Notifications daemon
 grim

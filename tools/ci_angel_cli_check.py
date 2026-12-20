@@ -25,11 +25,13 @@ def check_angel_cli(repo: Repo, report: Report) -> None:
         return
 
     dispatch: dict[str, str] = {}
+    dispatch_groups: list[set[str]] = []
     for match in re.finditer(r"^  ([A-Za-z0-9_| -]+)\)(.*)$", entry, re.M):
         labels = [part.strip() for part in match.group(1).split("|") if part.strip()]
         if not labels or labels[0] == "*":
             continue
         dispatch[labels[0]] = match.group(2).strip()
+        dispatch_groups.append(set(labels))
 
     help_match = re.search(r"^cmd_help\(\) \{\n  cat <<'EOF'\n(.*?)\nEOF\n\}", core, re.M | re.S)
     if not help_match:
@@ -37,9 +39,13 @@ def check_angel_cli(repo: Repo, report: Report) -> None:
         return
     help_commands = set(re.findall(r"^  angel ([a-z][a-z0-9-]*)", help_match.group(1), re.M))
 
-    for name in sorted(set(dispatch) - help_commands):
-        report.error(f"{core_path}: subcommand '{name}' is missing from the help text")
-    for name in sorted(help_commands - set(dispatch)):
+    known = set().union(*dispatch_groups) if dispatch_groups else set()
+    for group in dispatch_groups:
+        if not (group & help_commands):
+            report.error(
+                f"{core_path}: subcommand '{sorted(group)[0]}' is missing from the help text"
+            )
+    for name in sorted(help_commands - known):
         report.error(f"{core_path}: help lists 'angel {name}' but no dispatcher arm exists")
 
     functions = set(re.findall(r"^(cmd_[a-z0-9_]+)\(\)\s*\{", core, re.M))

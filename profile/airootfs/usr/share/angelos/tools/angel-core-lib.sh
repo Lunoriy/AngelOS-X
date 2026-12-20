@@ -438,22 +438,11 @@ write_fastfetch_config() {
   cp -a "$src/${kind}${suffix}.jsonc" "$dest"
 }
 
-write_firefox_theme() {
-  local chrome="$ANGEL_SHARE/firefox/theme/chrome" target mode css
-  target="$(angel_home)/.mozilla/firefox/angelos-glass/chrome/userChrome.css"
-  [[ -e $target ]] || return 0
-  mode=$(resolve_color_mode)
-  css="userChrome.css"
-  [[ $mode == mono ]] && css="userChrome-mono.css"
-  [[ -r $chrome/$css ]] && cp -f "$chrome/$css" "$target"
-}
-
 sync_color_outputs() {
   write_kitty_theme
   write_hyprlock_theme
   write_btop_theme
   write_fastfetch_config
-  write_firefox_theme
 }
 
 reload_session() {

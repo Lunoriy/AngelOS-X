@@ -366,8 +366,8 @@ create_user() {
       arch-chroot "$TARGET" /usr/local/bin/angel-passwd --user root --password-stdin ||
       die_step "Could not set the root password (exit $?)."
     if [[ -x $TARGET/usr/local/bin/angel-firefox-theme ]]; then
-      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme install --user "$USERNAME" ||
-        warn "angel-firefox-theme install failed; apply it later with 'angel firefox-theme install'."
+      run arch-chroot "$TARGET" /usr/local/bin/angel-firefox-theme on --user "$USERNAME" ||
+        warn "angel-firefox-theme on failed; apply it later with 'angel firefox glass on'."
     fi
   fi
   unset USER_PASS ROOT_PASS

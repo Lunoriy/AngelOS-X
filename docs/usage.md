@@ -108,7 +108,7 @@ login prompt.
 | `angel vd <URL>` | AngelVD TUI: terminal libVLC player |
 | `angel vlc [file\|URL]` | VLC with the AngelOS glass interface (`angel-vlc`) |
 | `angel files [dir]` | start the file manager (`angel-files`, Yazi; aliases `files`, `y`) |
-| `angel firefox-theme [status\|install\|remove]` | Firefox theme integration |
+| `angel firefox glass [on\|off\|status]` | Firefox glass profile theme: transparent tabs, toolbar and sidebar; `off` returns to the standard opaque UI |
 | `angel vencord` | set up Vencord for Discord |
 | `angel media`, `bt`, `net`, `audio`, `settings`, `center` | terminal apps |
 | `angel version` | version and kernel identity |
