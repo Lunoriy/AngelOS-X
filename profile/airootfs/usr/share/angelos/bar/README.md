@@ -15,8 +15,13 @@ GTK CSS supplies the milky translucent fill, rounded corners and sharp text.
 | `/usr/share/angelos/bar/bar_netbt.py` | nmcli/bluetoothctl backend + parsers for the Wi-Fi and Bluetooth panels |
 | `/usr/share/angelos/bar/bar_theme.py` | Palette (Dawn/Mono + themes) and GTK CSS |
 | `/usr/share/angelos/bar/bar_system.py` | Status probes and command execution |
+| `/usr/share/angelos/bar/bar_update.py` | Update state file reader, background check and background install |
+| `/usr/share/angelos/bar/bar_update_ui.py` | Control center update panel mixin |
+| `/usr/share/angelos/bar/bar_calendar_ui.py` | Calendar window and overlay control mixin |
+| `/usr/share/angelos/bar/bar_notifications_ui.py` | Notification list mixin |
 | `/usr/share/angelos/bar/bar_notifications.py` | `org.freedesktop.Notifications` D-Bus service (Gio) |
 | `/usr/share/angelos/bar/tests/test_bar.py` | Unit and self tests with stubs |
+| `/usr/share/angelos/bar/tests/test_update.py` | Update indicator tests with fake package data and a fake installer |
 
 ## Surfaces and Hyprland
 
@@ -42,6 +47,16 @@ top edge, so tiled windows never overlap it.
   volume and brightness sliders (brightness only when a backlight exists),
   notifications (from the built-in notification service), Dawn/Mono switch and
   power actions (Lock, Log out, Restart, Power off).
+- Updates: the bar shows the update state (up to date, N updates available,
+  updating, error). It reads the state file written by
+  `angelos-update-check.timer` (`/var/lib/angelos/update-state.json`) and runs
+  `angel update check` off the GTK thread at most every three hours when that
+  file is missing or stale. The control center lists available packages with
+  sizes when known, the channel and the last check. "Install update" asks for
+  confirmation, then runs `pkexec angel update apply` in the background (no
+  `--noconfirm`, signatures stay required). Progress appears as Wingline lines
+  in the panel; the result and the log path stay visible, and a kernel update
+  shows a restart hint.
 - Click outside a panel or press Esc to close it.
 
 ## Color modes and themes
