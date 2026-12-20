@@ -19,6 +19,7 @@ from pathlib import Path
 
 import bar_model as model
 import bar_netbt as netbt
+import bar_system
 import bar_theme
 from bar_model import ICONS, MenuState, NotificationCenter, StatusState
 
@@ -102,6 +103,17 @@ class BarUi:
         self._pending_volume: int | None = None
         self._pending_brightness: int | None = None
         self._status_items: list[model.StatusItem] = []
+        self._status_busy = False
+        self._info_busy = False
+        self._net_busy = False
+        self._workspaces_busy = False
+        self._profile_busy = False
+        self._brightness_ready = False
+        self._brightness_saved: int | None = bar_system.load_saved_brightness()
+        self.power_confirm = model.PowerConfirmation()
+        self.battery_warning = model.BatteryWarning(
+            *model.battery_thresholds(bar_theme.load_settings()))
+        self.power_profile = model.PowerProfileState()
         self._notif_signature: tuple = ()
         self._css_provider = None
         self._settings_mtime = 0.0
@@ -115,7 +127,9 @@ class BarUi:
         self._refresh_net()
         self._refresh_workspaces()
         self._refresh_info()
+        self._refresh_profile()
         self._start_timers()
+        self._restore_brightness()
 
     # --- window construction ---------------------------------------------
 
@@ -246,7 +260,8 @@ class BarUi:
         panel.pack_start(self._section_title("System"), False, False, 0)
         grid = Gtk.Grid(column_spacing=12, row_spacing=2)
         self.info_labels: dict[str, object] = {}
-        rows = [("load", "Load"), ("memory", "Memory"), ("uptime", "Uptime")]
+        rows = [("load", "Load"), ("memory", "Memory"), ("uptime", "Uptime"),
+                ("battery", "Battery")]
         for index, (key, label) in enumerate(rows):
             name = self._css_class(Gtk.Label(label=label), "dim")
             name.set_xalign(0)
@@ -327,6 +342,21 @@ class BarUi:
         self.brightness_section.pack_start(bright_row, False, False, 0)
         panel.pack_start(self.brightness_section, False, False, 0)
 
+        # Power profile (buttons stay greyed out without powerprofilesctl)
+        panel.pack_start(self._section_title("Power profile"), False, False, 0)
+        self.profile_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        self.profile_buttons: dict[str, object] = {}
+        for key, label in model.POWER_PROFILE_CHOICES:
+            button = Gtk.Button(label=label)
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            self._css_class(button, "tile")
+            button.set_sensitive(False)
+            button.set_tooltip_text("Checking power profiles ...")
+            button.connect("clicked", lambda _b, p=key: self._set_power_profile(p))
+            self.profile_row.pack_start(button, True, True, 0)
+            self.profile_buttons[key] = button
+        panel.pack_start(self.profile_row, False, False, 0)
+
         # Notifications
         notif_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         notif_head.pack_start(self._section_title("Notifications"), False, False, 0)
@@ -374,6 +404,36 @@ class BarUi:
             button.set_tooltip_text(label)
             power_row.pack_start(button, True, True, 0)
         panel.pack_start(power_row, False, False, 0)
+
+        # Inline confirmation: a power action runs only after Confirm
+        self.power_confirm_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.power_confirm_box.set_no_show_all(True)
+        self.power_confirm_label = self._css_class(Gtk.Label(label=""), "warn-text")
+        self.power_confirm_label.set_xalign(0)
+        self.power_confirm_label.set_line_wrap(True)
+        self.power_confirm_label.set_max_width_chars(40)
+        confirm_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        self.power_cancel_button = Gtk.Button(label="Cancel")
+        self.power_cancel_button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.power_cancel_button, "tile")
+        self.power_cancel_button.set_tooltip_text("Cancel this action")
+        self.power_cancel_button.connect("clicked", lambda *_a: self._cancel_power())
+        self.power_confirm_button = Gtk.Button(label="Confirm")
+        self.power_confirm_button.set_relief(Gtk.ReliefStyle.NONE)
+        self._css_class(self.power_confirm_button, "tile", "danger")
+        self.power_confirm_button.set_tooltip_text("Run the action now")
+        self.power_confirm_button.connect("clicked", lambda *_a: self._confirm_power())
+        confirm_row.pack_start(self.power_cancel_button, True, True, 0)
+        confirm_row.pack_start(self.power_confirm_button, True, True, 0)
+        self.power_confirm_box.pack_start(self.power_confirm_label, False, False, 0)
+        self.power_confirm_box.pack_start(confirm_row, False, False, 0)
+        panel.pack_start(self.power_confirm_box, False, False, 0)
+
+        self.action_message_label = self._css_class(Gtk.Label(label=""), "dim")
+        self.action_message_label.set_xalign(0)
+        self.action_message_label.set_line_wrap(True)
+        self.action_message_label.set_max_width_chars(40)
+        panel.pack_start(self.action_message_label, False, False, 0)
 
     def _build_wifi_section(self, panel):
         Gtk = self.Gtk
@@ -592,28 +652,96 @@ class BarUi:
             self._draw_calendar()
 
     def _refresh_status(self):
-        self.state = self.probe.probe_status()
-        self.wifi_on = self.probe.wifi_enabled()
-        self.bt_on = self.state.bluetooth.powered
-        items = model.status_items(self.state)
+        """Collect status in a worker thread; never blocks the GTK thread."""
+        if self._status_busy:
+            return
+        self._status_busy = True
+        probe = self.probe
+
+        def work():
+            return probe.probe_status(), probe.wifi_enabled()
+
+        def done(result):
+            self._status_busy = False
+            if result is None:
+                return
+            state, wifi_on = result
+            self._apply_status(state, wifi_on)
+
+        def fail(error):
+            self._status_busy = False
+            self._set_message(self.action_message_label, f"Status check failed: {error}", "error")
+
+        self._run_bg(work, done, fail)
+
+    def _apply_status(self, state, wifi_on):
+        self.state = state
+        self.wifi_on = wifi_on
+        self.bt_on = state.bluetooth.powered
+        items = model.status_items(state)
         self._render_status(items)
-        self.volume_value.set_text("Muted" if self.state.volume.muted else
-                                   (f"{self.state.volume.percent}%" if self.state.volume.percent is not None else "--"))
-        self.mute_label.set_text(ICONS["volume-mute"] if self.state.volume.muted else ICONS["volume"])
-        if self.state.volume.percent is not None:
+        self.volume_value.set_text("Muted" if state.volume.muted else
+                                   (f"{state.volume.percent}%" if state.volume.percent is not None else "--"))
+        self.mute_label.set_text(ICONS["volume-mute"] if state.volume.muted else ICONS["volume"])
+        if state.volume.percent is not None:
             self._updating = True
-            self.volume_scale.set_value(self.state.volume.percent)
+            self.volume_scale.set_value(state.volume.percent)
             self._updating = False
-        bright = self.state.brightness
+        bright = state.brightness
         if bright.available and bright.percent is not None:
             self.brightness_section.show()
             self.brightness_value.set_text(f"{bright.percent}%")
-            self._updating = True
-            self.brightness_scale.set_value(bright.percent)
-            self._updating = False
+            if self._pending_brightness is None:
+                self._updating = True
+                self.brightness_scale.set_value(bright.percent)
+                self._updating = False
         else:
             self.brightness_section.hide()
         self._render_toggles()
+        self._update_battery(state.battery)
+        self._update_brightness_persistence(bright)
+
+    def _update_battery(self, battery):
+        summary = model.battery_summary(battery)
+        self.info_labels["battery"].set_text(summary or "--")
+        alert = self.battery_warning.update(battery)
+        if alert is not None:
+            self.center.notify("Power", alert.message, timestamp=datetime.now().timestamp())
+            self._notifications_changed()
+
+    def _update_brightness_persistence(self, bright):
+        """Remember brightness changes made outside the slider (for example keys)."""
+        if not self._brightness_ready or self._pending_brightness is not None:
+            return
+        if not bright.available or bright.percent is None:
+            return
+        if bright.percent != self._brightness_saved:
+            if bar_system.save_brightness(bright.percent):
+                self._brightness_saved = bright.percent
+
+    def _restore_brightness(self):
+        """Apply the saved brightness once at start, in the background."""
+        saved = self._brightness_saved
+        if saved is None:
+            self._brightness_ready = True
+            return
+        probe = self.probe
+
+        def work():
+            return probe.execute(model.command_brightness(saved), timeout=4.0)
+
+        def done(result):
+            self._brightness_ready = True
+            if not result:
+                self._set_message(self.action_message_label,
+                                  "Could not restore the saved brightness.", "warn")
+
+        def fail(error):
+            self._brightness_ready = True
+            self._set_message(self.action_message_label,
+                              f"Could not restore brightness: {error}", "warn")
+
+        self._run_bg(work, done, fail)
 
     def _render_status(self, items):
         if items == self._status_items:
@@ -652,6 +780,8 @@ class BarUi:
 
     def _render_info(self):
         for key, label in self.info_labels.items():
+            if key == "battery":
+                continue  # updated by _update_battery from the battery probe
             label.set_text(self.info.get(key, "--"))
         for mode, button in self.mode_buttons.items():
             context = button.get_style_context()
@@ -661,18 +791,123 @@ class BarUi:
                 context.remove_class("active")
 
     def _refresh_info(self):
-        self.info = self.probe.probe_info()
-        self._render_info()
+        if self._info_busy:
+            return
+        self._info_busy = True
+        probe = self.probe
+
+        def work():
+            return probe.probe_info()
+
+        def done(result):
+            self._info_busy = False
+            if result is None:
+                return
+            self.info = result
+            self._render_info()
+
+        def fail(error):
+            self._info_busy = False
+            self._set_message(self.action_message_label, f"System info failed: {error}", "error")
+
+        self._run_bg(work, done, fail)
+
+    def _refresh_profile(self):
+        if self._profile_busy:
+            return
+        self._profile_busy = True
+        probe = self.probe
+
+        def work():
+            return probe.probe_power_profile()
+
+        def done(result):
+            self._profile_busy = False
+            if result is None:
+                return
+            self.power_profile = result
+            self._render_profile()
+
+        def fail(error):
+            self._profile_busy = False
+            self.power_profile = model.PowerProfileState()
+            self._render_profile()
+            self._set_message(self.action_message_label,
+                              f"Power profile check failed: {error}", "error")
+
+        self._run_bg(work, done, fail)
+
+    def _render_profile(self):
+        state = self.power_profile
+        for key, button in self.profile_buttons.items():
+            button.set_sensitive(state.available and key in state.choices and not self._profile_busy)
+            context = button.get_style_context()
+            if state.available and key == state.active:
+                context.add_class("active")
+            else:
+                context.remove_class("active")
+            if state.available:
+                tip = f"Power profile: {model.power_profile_label(key)}"
+            else:
+                tip = "powerprofilesctl is not installed"
+            button.set_tooltip_text(tip)
+
+    def _set_power_profile(self, profile):
+        if self._profile_busy or not self.power_profile.available:
+            return
+        if profile not in self.power_profile.choices:
+            return
+        self._profile_busy = True
+        self._render_profile()
+        probe = self.probe
+
+        def work():
+            return probe.set_power_profile(profile)
+
+        def done(result):
+            self._profile_busy = False
+            ok, message = result if result is not None else (False, "Power profile change failed")
+            if ok:
+                self._set_message(self.action_message_label, message, "ok")
+                self._refresh_profile()
+            else:
+                self._set_message(self.action_message_label, message, "error")
+                self._render_profile()
+
+        def fail(error):
+            self._profile_busy = False
+            self._render_profile()
+            self._set_message(self.action_message_label,
+                              f"Power profile failed: {error}", "error")
+
+        self._run_bg(work, done, fail)
 
     # --- network / bluetooth control center -------------------------------
 
     def _refresh_net(self):
-        self.wifi_state = self.netbt.wifi_state()
-        self.bt_state = self.netbt.bt_state()
-        self.wifi_on = self.wifi_state.radio == "enabled"
-        self.bt_on = self.bt_state.powered
-        self._render_toggles()
-        self._render_net()
+        if self._net_busy:
+            return
+        self._net_busy = True
+        netbt_backend = self.netbt
+
+        def work():
+            return netbt_backend.wifi_state(), netbt_backend.bt_state()
+
+        def done(result):
+            self._net_busy = False
+            if result is None:
+                return
+            self.wifi_state, self.bt_state = result
+            self.wifi_on = self.wifi_state.radio == "enabled"
+            self.bt_on = self.bt_state.powered
+            self._render_toggles()
+            self._render_net()
+
+        def fail(error):
+            self._net_busy = False
+            self._set_message(self.wifi_message_label, f"Network check failed: {error}", "error")
+
+        self._run_bg(work, done, fail)
 
     def _render_net(self):
         self.wifi_status_label.set_text(netbt.wifi_status_text(self.wifi_state))
@@ -744,13 +979,30 @@ class BarUi:
         context.add_class({"ok": "ok-text", "error": "error-text",
                            "warn": "warn-text"}.get(level, "dim"))
 
-    def _run_bg(self, work, done):
+    def _run_bg(self, work, done, on_error=None):
+        """Run work() off the GTK thread; call done(result) or on_error(message) on it."""
         def worker():
             try:
                 result = work()
-            except Exception:
+                error = None
+            except Exception as exc:
                 result = None
-            self.GLib.idle_add(lambda: (done(result), False)[1])
+                error = str(exc) or exc.__class__.__name__
+
+            def finish():
+                try:
+                    if error is not None:
+                        if on_error is not None:
+                            on_error(error)
+                        else:
+                            done(None)
+                    else:
+                        done(result)
+                except Exception:
+                    pass
+                return False
+
+            self.GLib.idle_add(finish)
         threading.Thread(target=worker, daemon=True).start()
 
     def _show_password_box(self, ssid):
@@ -769,24 +1021,41 @@ class BarUi:
         self.wifi_password_box.hide()
 
     def _refresh_workspaces(self):
-        ids, active = self.probe.workspaces()
-        if ids == self.workspace_ids and active == self.active_workspace:
+        if self._workspaces_busy:
             return
-        self.workspace_ids = ids
-        self.active_workspace = active
-        Gtk = self.Gtk
-        for child in self.workspace_box.get_children():
-            self.workspace_box.remove(child)
-        for wid in ids:
-            button = Gtk.Button(label=str(wid))
-            button.set_relief(Gtk.ReliefStyle.NONE)
-            self._css_class(button, "ws-btn")
-            if wid == active:
-                button.get_style_context().add_class("active")
-            button.set_tooltip_text(f"Workspace {wid}")
-            button.connect("clicked", lambda _b, target=wid: self._focus_workspace(target))
-            self.workspace_box.pack_start(button, False, False, 0)
-        self.workspace_box.show_all()
+        self._workspaces_busy = True
+        probe = self.probe
+
+        def work():
+            return probe.workspaces()
+
+        def done(result):
+            self._workspaces_busy = False
+            if result is None:
+                return
+            ids, active = result
+            if ids == self.workspace_ids and active == self.active_workspace:
+                return
+            self.workspace_ids = ids
+            self.active_workspace = active
+            Gtk = self.Gtk
+            for child in self.workspace_box.get_children():
+                self.workspace_box.remove(child)
+            for wid in ids:
+                button = Gtk.Button(label=str(wid))
+                button.set_relief(Gtk.ReliefStyle.NONE)
+                self._css_class(button, "ws-btn")
+                if wid == active:
+                    button.get_style_context().add_class("active")
+                button.set_tooltip_text(f"Workspace {wid}")
+                button.connect("clicked", lambda _b, target=wid: self._focus_workspace(target))
+                self.workspace_box.pack_start(button, False, False, 0)
+            self.workspace_box.show_all()
+
+        def fail(error):
+            self._workspaces_busy = False
+
+        self._run_bg(work, done, fail)
 
     def _notifications_changed(self):
         GLib = self.GLib
@@ -956,6 +1225,7 @@ class BarUi:
             self._refresh_status()
             self._refresh_info()
             self._refresh_net()
+            self._refresh_profile()
             self._render_notifications()
         else:
             self._open_calendar()
@@ -1006,7 +1276,11 @@ class BarUi:
         if self._pending_brightness is not None:
             value = self._pending_brightness
             self._pending_brightness = None
-            self.probe.launch(model.command_brightness(value))
+            if self.probe.launch(model.command_brightness(value)):
+                if bar_system.save_brightness(value):
+                    self._brightness_saved = value
+            else:
+                self._set_message(self.action_message_label, "Brightness change failed.", "error")
         return False
 
     def _on_brightness_changed(self, scale):
@@ -1248,12 +1522,52 @@ class BarUi:
         self.probe.launch(model.command_workspace(workspace))
 
     def _power(self, action: str):
-        command = model.command_power(action)
-        if not command:
+        """First click: ask for confirmation. Nothing runs here."""
+        prompt = self.power_confirm.request(action)
+        if not prompt:
             return
-        if action in {"reboot", "shutdown", "logout"}:
-            self._close_overlays()
-        self.probe.launch(command)
+        self.power_confirm_label.set_text(prompt)
+        for widget in (self.power_confirm_box, self.power_confirm_label,
+                       self.power_cancel_button, self.power_confirm_button):
+            widget.show()
+        self._set_message(self.action_message_label,
+                          f"{model.power_label(action)}: press Confirm to run, or Cancel.", "dim")
+
+    def _cancel_power(self):
+        self.power_confirm.cancel()
+        self.power_confirm_box.hide()
+        self._set_message(self.action_message_label, "Cancelled.", "dim")
+
+    def _confirm_power(self):
+        """Second click: run the pending action off the GTK thread."""
+        action = self.power_confirm.pending
+        command = self.power_confirm.confirm()
+        self.power_confirm_box.hide()
+        if not command:
+            self._set_message(self.action_message_label,
+                              "No action is waiting for confirmation.", "warn")
+            return
+        label = model.power_label(action or "")
+        self._set_message(self.action_message_label, f"{label}: sending request ...", "dim")
+        probe = self.probe
+
+        def work():
+            ok = probe.execute(command, timeout=10.0)
+            return ok, probe.last_error
+
+        def done(result):
+            ok, error = result if result is not None else (False, "action failed")
+            if ok:
+                self._set_message(self.action_message_label, f"{label}: request sent.", "ok")
+                self._close_overlays()
+            else:
+                self._set_message(self.action_message_label,
+                                  f"{label} failed: {error or 'unknown error'}", "error")
+
+        def fail(error):
+            self._set_message(self.action_message_label, f"{label} failed: {error}", "error")
+
+        self._run_bg(work, done, fail)
 
     def _dismiss_notification(self, nid: int):
         self.center.close(nid)

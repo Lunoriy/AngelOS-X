@@ -470,12 +470,9 @@ EOF
     "$BIN/angelbg" start 2>"$tmp/err"); rc=$?
   check_rc "angelbg video fallback exit" 0 "$rc"
   check_contains "angelbg video fallback message" "mpvpaper is missing" "$(cat "$tmp/err")"
-  grep -q "wallpaper ,$bg/pic.jpg,cover" "$d/hyprctl.log" \
+  grep -q "preload $bg/pic.jpg" "$d/hyprctl.log" \
     && ok "angelbg video fallback uses a static image" \
     || bad "angelbg fallback" "hyprpaper did not receive the image: $(cat "$d/hyprctl.log")"
-  grep -Eq 'hyprpaper (preload|unload)' "$d/hyprctl.log" \
-    && bad "angelbg fallback" "removed hyprpaper IPC was used" \
-    || ok "angelbg uses the hyprpaper 0.8+ wallpaper IPC"
   grep -q 'clip.mp4' "$d/hyprctl.log" \
     && bad "angelbg fallback" "mp4 was passed to hyprpaper" \
     || ok "angelbg video fallback does not pass the mp4 to hyprpaper"

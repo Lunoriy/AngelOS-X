@@ -91,7 +91,7 @@ login prompt.
 | Command | Purpose |
 | --- | --- |
 | `angel status [--brief]` | system overview: kernel, CPU, RAM, disk, GPU, network, theme |
-| `angel doctor [--json\|--quiet]` | read-only self-check after install: kernel, os-release, packages, services, timer, keyring, pacman config, boot video, wrappers, Hyprland, skins, wallpaper, GPU drivers, audio, WLAN, write access, logs; exit 0 OK, 1 WARN, 2 FAIL |
+| `angel doctor` | checks kernel, DRM, overlay, Zsh, plugins, Hyprland, kitty, config and journal |
 | `angel monitor` | `btop` (falls back to a live `angel status --brief` loop) |
 | `angel logs [options]` | `angellog` journal frontend |
 | `angel install` | starts `angelos-install` |

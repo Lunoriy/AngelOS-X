@@ -9,7 +9,6 @@ Usage (normally started by Hyprland autostart, also available as `angel bar`):
 
 from __future__ import annotations
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -57,29 +56,6 @@ def selftest() -> int:
     return proc.returncode
 
 
-_BAR_LOCK_FD = None
-
-
-def _acquire_instance_lock() -> bool:
-    """Hold a runtime lock so a second angel-bar never starts a duplicate bar."""
-    global _BAR_LOCK_FD
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-    path = os.path.join(runtime, f"angelos-bar-{os.getuid()}.lock")
-    try:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    except OSError:
-        return True
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
-        return False
-    os.ftruncate(fd, 0)
-    os.write(fd, str(os.getpid()).encode("ascii"))
-    _BAR_LOCK_FD = fd
-    return True
-
-
 def main(argv: list[str] | None = None) -> int:
     _ensure_path()
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -99,9 +75,6 @@ def main(argv: list[str] | None = None) -> int:
         return print_theme()
     if not bar_theme.bar_enabled():
         print("angel-bar: disabled by BAR=off in settings.conf (or ANGELOS_BAR=off).")
-        return 0
-    if not _acquire_instance_lock():
-        print("angel-bar: already running.")
         return 0
     try:
         from bar_ui import run_bar

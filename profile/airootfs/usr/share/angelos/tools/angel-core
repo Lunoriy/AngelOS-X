@@ -6,13 +6,7 @@
 # ============================================================================
 set -uo pipefail
 
-_angel_core_source=${BASH_SOURCE[0]}
-if [[ $_angel_core_source == */* ]]; then
-  _angel_core_dir=${_angel_core_source%/*}
-else
-  _angel_core_dir=.
-fi
-_angel_core_dir=$(cd -- "$_angel_core_dir" && pwd)
+_angel_core_dir=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 # shellcheck source=angel-core-lib.sh
 source "$_angel_core_dir/angel-core-lib.sh"
 
@@ -402,25 +396,73 @@ cmd_history() {
     sed 's/^[0-9-]* [0-9:]*  //'
 }
 
-# --- Doctor (read-only self-check) -----------------------------------------
-# The checks live in /usr/share/angelos/tools/angel-doctor (next to this file
-# in the repository layout). `angel doctor` only dispatches to it.
 cmd_doctor() {
-  local tool="${ANGELOS_DOCTOR_TOOL:-$ANGEL_SHARE/tools/angel-doctor}"
-  if [[ ! -r $tool ]]; then
-    local self_dir=${BASH_SOURCE[0]%/*}
-    [[ $self_dir == "${BASH_SOURCE[0]}" ]] && self_dir=.
-    if [[ -r $self_dir/angel-doctor ]]; then
-      tool=$self_dir/angel-doctor
+  local failures=0
+  check() {
+    local label=$1 status=$2 detail=${3:-}
+    if [[ $status == ok ]]; then
+      printf '  %s✓%s %-28s %s\n' "$C_OK" "$C_RESET" "$label" "$detail"
+    elif [[ $status == warn ]]; then
+      printf '  %s!%s %-28s %s\n' "$C_WARN" "$C_RESET" "$label" "$detail"
+    else
+      printf '  %s✗%s %-28s %s\n' "$C_ERR" "$C_RESET" "$label" "$detail"
+      failures=$(( failures + 1 ))
     fi
+  }
+
+  printf '\n%sAngelOS! Doctor%s\n\n' "$C_BOLD" "$C_RESET"
+
+  check "AngelOS! Kernel" ok "$(uname -r)"
+
+  if [[ -d /dev/dri ]]; then
+    check "DRM devices" ok "$(ls /dev/dri/card* 2>/dev/null | paste -sd' ' -)"
+  else
+    check "DRM devices" fail "/dev/dri missing"
   fi
-  if [[ ! -r $tool ]]; then
-    printf 'angel doctor: helper missing: %s\n' "$tool" >&2
-    return 2
+
+  if command -v angelbootd >/dev/null 2>&1; then
+    if angelbootd --check --quiet; then
+      check "AngelBoot Overlay" ok "overlay layer available"
+    else
+      check "AngelBoot Overlay" warn "no overlay layer (splash is skipped)"
+    fi
+  else
+    check "AngelBoot Overlay" warn "angelbootd not installed"
   fi
-  # shellcheck source=/dev/null
-  source "$tool" "$@"
-  return $?
+
+  [[ -x /usr/bin/zsh ]] && check "Zsh" ok "$(zsh --version)" || check "Zsh" fail "missing"
+  [[ -r /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]] &&
+    check "Autosuggestions" ok "loaded" || check "Autosuggestions" fail "missing"
+  [[ -r /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] &&
+    check "Syntax Highlighting" ok "loaded" || check "Syntax Highlighting" fail "missing"
+
+  command -v Hyprland >/dev/null 2>&1 &&
+    check "Hyprland" ok "$(Hyprland --version 2>/dev/null | head -1)" ||
+    check "Hyprland" fail "missing"
+  command -v kitty >/dev/null 2>&1 &&
+    check "kitty" ok "$(kitty --version 2>/dev/null)" || check "kitty" fail "missing"
+
+  if [[ -r $(angel_user_conf) ]] || [[ -r $ANGEL_ETC/terminal.conf ]]; then
+    check "Configuration" ok "$(angel_user_conf)"
+  else
+    check "Configuration" warn "no configuration file"
+  fi
+
+  if ! command -v journalctl >/dev/null 2>&1; then
+    check "Journal" warn "journalctl not installed"
+  elif journalctl -n 0 >/dev/null 2>&1; then
+    check "Journal" ok "$(journalctl --disk-usage 2>/dev/null | sed 's/^.*take up //')"
+  else
+    check "Journal" warn "not readable"
+  fi
+
+  printf '\n'
+  if (( failures == 0 )); then
+    printf '%sAll checks passed.%s\n\n' "$C_OK" "$C_RESET"
+    return 0
+  fi
+  printf '%s%d check(s) failed.%s\n\n' "$C_ERR" "$failures" "$C_RESET"
+  return 1
 }
 
 cmd_preset() {

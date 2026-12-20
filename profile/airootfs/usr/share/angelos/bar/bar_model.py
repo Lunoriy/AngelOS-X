@@ -35,6 +35,7 @@ ICONS = {
     "battery-empty": "\uf244",
     "bolt": "\uf0e7",
     "power": "\uf011",
+    "suspend": "\uf186",
     "lock": "\uf023",
     "logout": "\uf08b",
     "restart": "\uf021",
@@ -180,6 +181,69 @@ def parse_battery(capacity_text: str, status_text: str = "") -> "BatteryState":
     return BatteryState(percent=percent, charging=charging)
 
 
+def _positive_float(text: str) -> float | None:
+    try:
+        value = float((text or "").strip())
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def battery_time_minutes(status_text: str, energy_now_text: str = "",
+                         energy_full_text: str = "", power_now_text: str = "",
+                         charge_now_text: str = "", charge_full_text: str = "",
+                         current_now_text: str = "") -> int | None:
+    """Return minutes until empty or full from sysfs energy/charge values."""
+    status = (status_text or "").strip().lower()
+    if status == "full":
+        return 0
+    charging = status == "charging"
+    discharging = status == "discharging"
+    if not (charging or discharging):
+        return None
+    now = _positive_float(energy_now_text)
+    full = _positive_float(energy_full_text)
+    rate = _positive_float(power_now_text)
+    if now is None or rate is None or (charging and (full is None or full <= now)):
+        now = _positive_float(charge_now_text)
+        full = _positive_float(charge_full_text)
+        rate = _positive_float(current_now_text)
+    if now is None or full is None or rate is None:
+        return None
+    if discharging:
+        if now > full:
+            now = full
+        minutes = now / rate * 60.0
+    else:
+        minutes = max(0.0, full - now) / rate * 60.0
+    return max(0, int(round(minutes)))
+
+
+def format_battery_time(minutes: int | None) -> str:
+    if minutes is None:
+        return ""
+    total = max(0, int(minutes))
+    hours, mins = divmod(total, 60)
+    if hours:
+        return f"{hours}h {mins:02d}m"
+    return f"{mins}m"
+
+
+def battery_summary(battery: "BatteryState") -> str:
+    """Short text for tooltips and the control center, e.g. '78%, discharging, 2h 10m left'."""
+    if not battery.present or battery.percent is None:
+        return ""
+    if battery.charging:
+        state = "full" if battery.time_remaining_min == 0 else "charging"
+    else:
+        state = "discharging"
+    parts = [f"{battery.percent}%", state]
+    if battery.time_remaining_min is not None and battery.time_remaining_min > 0:
+        rest = format_battery_time(battery.time_remaining_min)
+        parts.append(f"{rest} to full" if battery.charging else f"{rest} left")
+    return ", ".join(parts)
+
+
 def parse_brightnessctl(text: str) -> int | None:
     """Parse `brightnessctl -m` -> 'device,class,current,max,42%'."""
     for line in reversed(text.strip().splitlines()):
@@ -288,10 +352,99 @@ class VolumeState:
 class BatteryState:
     percent: int | None = None
     charging: bool = False
+    time_remaining_min: int | None = None
 
     @property
     def present(self) -> bool:
         return self.percent is not None
+
+
+@dataclass(frozen=True)
+class BatteryAlert:
+    key: str
+    percent: int
+    message: str
+
+
+class BatteryWarning:
+    """Emit one low-battery alert per threshold until the battery charges or recovers."""
+
+    def __init__(self, low: int = 20, critical: int = 10):
+        self.low = max(1, min(99, int(low)))
+        self.critical = max(1, min(self.low, int(critical)))
+        self._fired: set[str] = set()
+
+    def update(self, battery: BatteryState) -> BatteryAlert | None:
+        if not battery.present or battery.percent is None:
+            self._fired.clear()
+            return None
+        if battery.charging or battery.percent > self.low:
+            self._fired.clear()
+            return None
+        if battery.percent <= self.critical and "critical" not in self._fired:
+            self._fired.update({"low", "critical"})
+            return BatteryAlert(
+                "critical", battery.percent,
+                f"Battery critical: {battery.percent}%. Connect the charger now.")
+        if "low" not in self._fired:
+            self._fired.add("low")
+            return BatteryAlert(
+                "low", battery.percent,
+                f"Battery low: {battery.percent}%. Connect the charger.")
+        return None
+
+
+def battery_thresholds(settings: dict[str, str]) -> tuple[int, int]:
+    """Return (warn, critical) thresholds from settings.conf."""
+    def _int(key: str, default: int) -> int:
+        try:
+            return int(str(settings.get(key, default)).strip())
+        except (TypeError, ValueError):
+            return default
+
+    low = max(1, min(99, _int("BATTERY_WARN_THRESHOLD", 20)))
+    critical = max(1, min(low, _int("BATTERY_CRITICAL_THRESHOLD", 10)))
+    return low, critical
+
+
+@dataclass(frozen=True)
+class PowerProfileState:
+    available: bool = False
+    active: str = ""
+    choices: tuple[str, ...] = ()
+
+
+POWER_PROFILE_CHOICES = [
+    ("power-saver", "Saver"),
+    ("balanced", "Balanced"),
+    ("performance", "Performance"),
+]
+
+
+def parse_powerprofiles_list(text: str) -> tuple[tuple[str, ...], str]:
+    """Parse `powerprofilesctl list` -> (choices in fixed order, active profile)."""
+    known = [key for key, _ in POWER_PROFILE_CHOICES]
+    found: list[str] = []
+    active = ""
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if not stripped.endswith(":"):
+            continue
+        is_active = stripped.startswith("*")
+        name = stripped.lstrip("*").strip().rstrip(":").strip()
+        if name in known:
+            if name not in found:
+                found.append(name)
+            if is_active:
+                active = name
+    return tuple(key for key in known if key in found), active
+
+
+def power_profile_label(profile: str) -> str:
+    for key, label in POWER_PROFILE_CHOICES:
+        if key == profile:
+            return label
+    return profile
 
 
 @dataclass(frozen=True)
@@ -382,7 +535,7 @@ def status_items(state: StatusState) -> list[StatusItem]:
         elif bat.percent <= 20 and not bat.charging:
             level = "alert"
         text = f"{bat.percent}%"
-        tip = f"Battery: {bat.percent}%" + (" (charging)" if bat.charging else "")
+        tip = f"Battery: {battery_summary(bat)}"
         items.append(StatusItem("battery", _battery_icon(bat.percent, bat.charging),
                                 text, tip, True, level))
 
@@ -491,9 +644,57 @@ class MenuState:
 POWER_ACTIONS = [
     ("lock", "Lock", "lock"),
     ("logout", "Log out", "logout"),
+    ("suspend", "Suspend", "suspend"),
     ("reboot", "Restart", "restart"),
     ("shutdown", "Power off", "power"),
 ]
+
+POWER_PROMPTS = {
+    "lock": "Lock the screen?",
+    "logout": "Log out of this session?",
+    "suspend": "Suspend the computer?",
+    "reboot": "Restart the computer?",
+    "shutdown": "Power off the computer?",
+}
+
+
+def power_prompt(action: str) -> str:
+    return POWER_PROMPTS.get(action, "Continue?")
+
+
+def power_label(action: str) -> str:
+    for key, label, _icon in POWER_ACTIONS:
+        if key == action:
+            return label
+    return action
+
+
+class PowerConfirmation:
+    """Two-step guard for session/power actions. A command only leaves after confirm()."""
+
+    def __init__(self) -> None:
+        self.pending: str | None = None
+
+    def request(self, action: str) -> str:
+        """Remember the action and return its prompt; run nothing."""
+        if not command_power(action):
+            self.pending = None
+            return ""
+        self.pending = action
+        return power_prompt(action)
+
+    def cancel(self) -> None:
+        self.pending = None
+
+    def confirm(self, action: str | None = None) -> list[str]:
+        """Return the command for the pending action, or [] when nothing matches."""
+        if self.pending is None:
+            return []
+        if action is not None and action != self.pending:
+            return []
+        command = command_power(self.pending)
+        self.pending = None
+        return command
 
 TUI_ACTIONS = [
     ("settings", "Settings", "settings", "settings"),
@@ -527,10 +728,17 @@ def command_brightness(percent: int) -> list[str]:
     return ["brightnessctl", "set", f"{value}%"]
 
 
+def command_power_profile(profile: str) -> list[str]:
+    if profile not in {key for key, _label in POWER_PROFILE_CHOICES}:
+        return []
+    return ["powerprofilesctl", "set", profile]
+
+
 def command_power(action: str) -> list[str]:
     return {
-        "lock": ["hyprlock"],
+        "lock": ["loginctl", "lock-session"],
         "logout": ["hyprctl", "dispatch", "exit"],
+        "suspend": ["systemctl", "suspend"],
         "reboot": ["systemctl", "reboot"],
         "shutdown": ["systemctl", "poweroff"],
     }.get(action, [])

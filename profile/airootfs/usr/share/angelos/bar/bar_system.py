@@ -14,7 +14,8 @@ from pathlib import Path
 
 import bar_model as model
 from bar_model import (
-    BatteryState, BluetoothState, BrightnessState, NetworkState, StatusState, VolumeState,
+    BatteryState, BluetoothState, BrightnessState, NetworkState, PowerProfileState,
+    StatusState, VolumeState,
 )
 
 BASE_ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
@@ -131,8 +132,19 @@ class SystemProbe:
             capacity = self._read(os.path.join(base, "capacity"))
             status = self._read(os.path.join(base, "status"))
             state = model.parse_battery(capacity, status)
-            if state.present:
-                return state
+            if not state.present:
+                continue
+            minutes = model.battery_time_minutes(
+                status,
+                self._read(os.path.join(base, "energy_now")),
+                self._read(os.path.join(base, "energy_full")),
+                self._read(os.path.join(base, "power_now")),
+                self._read(os.path.join(base, "charge_now")),
+                self._read(os.path.join(base, "charge_full")),
+                self._read(os.path.join(base, "current_now")),
+            )
+            return BatteryState(percent=state.percent, charging=state.charging,
+                                time_remaining_min=minutes)
         return BatteryState()
 
     def probe_brightness(self) -> BrightnessState:
@@ -142,6 +154,33 @@ class SystemProbe:
         if rc != 0:
             return BrightnessState()
         return BrightnessState(percent=model.parse_brightnessctl(out))
+
+    def probe_power_profile(self) -> PowerProfileState:
+        if not self._have("powerprofilesctl"):
+            return PowerProfileState()
+        rc, out, _ = self._run(["powerprofilesctl", "list"])
+        if rc != 0:
+            return PowerProfileState()
+        choices, active = model.parse_powerprofiles_list(out)
+        if not choices:
+            return PowerProfileState()
+        rc2, active_out, _ = self._run(["powerprofilesctl", "get"])
+        if rc2 == 0:
+            current = active_out.strip()
+            if current in choices:
+                active = current
+        return PowerProfileState(available=True, active=active, choices=choices)
+
+    def set_power_profile(self, profile: str) -> tuple[bool, str]:
+        command = model.command_power_profile(profile)
+        if not command:
+            return False, f"Unknown power profile: {profile}"
+        if not self._have("powerprofilesctl"):
+            return False, "powerprofilesctl is not installed"
+        ok = self.execute(command, timeout=6.0)
+        if ok:
+            return True, f"Power profile set to {model.power_profile_label(profile)}"
+        return False, self.last_error or "powerprofilesctl failed"
 
     def probe_status(self) -> StatusState:
         return StatusState(
@@ -178,6 +217,39 @@ def read_theme(env: dict[str, str] | None = None, themes_dir: str | Path = "/usr
 
     settings = bar_theme.load_settings(env)
     return bar_theme.resolve_theme(settings=settings, themes_dir=themes_dir, env=env)
+
+
+def brightness_file(env: dict[str, str] | None = None) -> Path:
+    import bar_theme
+
+    return bar_theme.config_home(env) / "angelos" / "brightness"
+
+
+def load_saved_brightness(env: dict[str, str] | None = None) -> int | None:
+    """Read the last brightness percentage saved by the bar."""
+    try:
+        text = brightness_file(env).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    try:
+        value = int(text)
+    except ValueError:
+        return None
+    if 1 <= value <= 100:
+        return value
+    return None
+
+
+def save_brightness(percent: int, env: dict[str, str] | None = None) -> bool:
+    """Persist the brightness percentage so the next start can restore it."""
+    value = max(1, min(100, int(percent)))
+    path = brightness_file(env)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{value}\n", encoding="utf-8")
+        return True
+    except OSError:
+        return False
 
 
 def set_color_mode(mode: str, env: dict[str, str] | None = None) -> bool:

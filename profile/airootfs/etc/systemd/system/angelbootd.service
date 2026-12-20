@@ -4,7 +4,7 @@ Documentation=man:angelbootd(8)
 DefaultDependencies=no
 After=systemd-udev-trigger.service angelos-bootmode.service
 Before=sysinit.target
-# Mutually exclusive with angelos-boot-video.service through ExecCondition.
+Conflicts=angelos-boot-video.service
 ConditionPathExists=/dev/dri
 ConditionPathExists=/etc/angelos/boot.conf
 
