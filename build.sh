@@ -84,6 +84,8 @@ sed "s|@ANGELOS_REPO@|$PROFILE/repo|g" \
 
 mkdir -p "$ROOT/out"
 WORKDIR="$ROOT/work/$(date +%Y%m%d-%H%M%S)"
+# mkarchiso resolves the work directory with realpath and requires it to exist.
+mkdir -p "$WORKDIR"
 
 printf '>>> Building AngelOS!\n'
 printf '    Profile:  %s\n' "$PROFILE"
