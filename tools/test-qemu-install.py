@@ -168,7 +168,7 @@ class InstallerConfigTests(unittest.TestCase):
              "requires a root password"),
             ({"DISK": "/dev/vdb", "USER_PASS": GOOD_PASSWORD, "ROOT_PASS": GOOD_PASSWORD,
               "ENCRYPT": "1", "UNATTENDED": "1"},
-             "does not support LUKS encryption"),
+             "requires a passphrase source"),
         ]
         for values, message in cases:
             env = {f"{key}": value for key, value in values.items()}
@@ -180,6 +180,14 @@ class InstallerConfigTests(unittest.TestCase):
         res = _bash(
             f"DISK=/dev/vdb; USER_PASS='{GOOD_PASSWORD}'; ROOT_PASS='{GOOD_PASSWORD}'; "
             "ENCRYPT=0; UNATTENDED=1; validate_unattended && echo VALID"
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("VALID", res.stdout)
+
+        res = _bash(
+            f"DISK=/dev/vdb; USER_PASS='{GOOD_PASSWORD}'; ROOT_PASS='{GOOD_PASSWORD}'; "
+            "ENCRYPT=1; LUKS_PASSPHRASE_FILE=/tmp/luks.key; UNATTENDED=1; "
+            "validate_unattended && echo VALID"
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("VALID", res.stdout)
