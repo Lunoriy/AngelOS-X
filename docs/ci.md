@@ -19,13 +19,14 @@ bot calls it. Steps:
      removed legacy script names.
    - Accidental secrets and private keys in tracked text files.
    - German UI text in changed files under `profile/airootfs/` (warning only).
-3. Run the project tests that work without Arch or a display:
-   `profile/airootfs/usr/share/angelos/shell/tests/test_shell.py`,
-   `tools/test-*.py`, `tests/*.sh`, `tests/test_*.py`,
-   `profile/airootfs/usr/share/angelos/*/tests/test_*.py`,
-   `profile/airootfs/usr/share/angelos/*/test_*.py` and
-   `angelvd.py --selftest`. The step prints the number of test files that ran
-   and fails with `NO TESTS RAN` when the count is zero.
+3. Run the project tests that work without Arch or a display with
+   `python3 tools/run-tests.py` (also available as `make test`). The runner
+   starts every test in its own process with a timeout, prints a result table
+   and a summary, and exits 1 when a test fails or times out. Known tests
+   missing in a partial checkout, missing tools and Linux-only tests on other
+   systems are reported as SKIP, not FAIL. Options: `--list`, `--only PATTERN`,
+   `--quiet`, `--json` and `--timeout SECONDS`. See
+   [tools/README-tests.md](../tools/README-tests.md).
 
 The summary is written to the job summary. Warnings do not fail the job.
 

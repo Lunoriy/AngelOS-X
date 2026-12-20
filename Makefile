@@ -11,11 +11,12 @@ CFLAGS     ?= -O2 -std=c11 -Wall -Wextra -Wno-unused-parameter
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-patches assets media splash angelbootd kernel kernel-source keys repo keyring iso iso-repo clean
+.PHONY: help test check-patches assets media splash angelbootd kernel kernel-source keys repo keyring iso iso-repo clean
 
 help:
 	@echo "AngelOS! 1.0 (Auriel) - build targets"
 	@echo ""
+	@echo "  make test         run all project tests through tools/run-tests.py"
 	@echo "  make check-patches  check kernel patches offline against Linux 7.3.5"
 	@echo "  make assets       import banner, cut out emblem/wordmark"
 	@echo "  make media        create MP4 background and startup sound"
@@ -29,6 +30,9 @@ help:
 	@echo "  make iso         build offline installer ISO with AngelOS! kernel"
 	@echo "  make iso-repo    load kernel + base/extra packages into the ISO"
 	@echo "  make clean       remove build artifacts"
+
+test:
+	python3 tools/run-tests.py
 
 check-patches:
 	./tools/check-patches.sh
