@@ -56,7 +56,7 @@ def _prepare_hyprland(guest, report: ShotReport) -> None:
     status, out = guest.run(patch_cmd, 30)
     if status != 0:
         report.add("WARN", "hyprland/config patch", out[:300] or "patch failed")
-    status, out = guest.run(f"{HYPR_PRELUDE}; hyprctl reload 2>&1", 30)
+    status, out = guest.run(f"{HYPR_PRELUDE}; hyprctl reload 2>&1", 90)
     if status != 0:
         report.add("WARN", "hyprland/reload", out[:300] or "reload failed")
     # Restart the bar and wallpaper after the clean reload and verify layers.
@@ -65,18 +65,26 @@ def _prepare_hyprland(guest, report: ShotReport) -> None:
         "wd=$(find \"$XDG_RUNTIME_DIR\" -maxdepth 1 -name 'wayland-*' 2>/dev/null | head -n1); "
         "[ -n \"$wd\" ] && export WAYLAND_DISPLAY=$(basename \"$wd\"); "
         "export XDG_SESSION_TYPE=wayland; "
+        "i=0; while ! hyprctl version >/dev/null 2>&1; do "
+        "sleep 1; i=$((i + 1)); [ \"$i\" -ge 30 ] && break; done; "
+        "if [ -z \"${DBUS_SESSION_BUS_ADDRESS:-}\" ] && command -v dbus-daemon >/dev/null 2>&1; then "
+        "addr=$(dbus-daemon --session --fork --print-address=1 --print-pid=1 | head -n1); "
+        "[ -n \"$addr\" ] && printf '%s\\n' \"$addr\" > /tmp/angel-dbus-address; fi; "
+        "[ -s /tmp/angel-dbus-address ] && export DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/angel-dbus-address); "
         "pkill -f '/usr/local/bin/angel-bar' 2>/dev/null || true; "
         "pkill -x hyprpaper 2>/dev/null || true; sleep 1; "
         "rm -f \"$XDG_RUNTIME_DIR\"/angelos-bar-*.lock; "
         "nohup angelbg >/tmp/angelbg.log 2>&1 & "
         "nohup angel-bar >/tmp/angel-bar.log 2>&1 & "
-        "i=0; while [ \"$i\" -lt 20 ]; do "
+        "sleep 5; "
+        "hyprctl hyprpaper wallpaper ',/usr/share/angelos/backgrounds/angelos-auriel.jpg,cover' 2>&1; "
+        "i=0; while [ \"$i\" -lt 25 ]; do "
         "hyprctl layers 2>/dev/null | grep -q angelos-bar && break; "
         "sleep 1; i=$((i + 1)); done; "
         "pgrep -af 'angel-bar|bar\\.py|angelbg|hyprpaper' || true; "
-        "echo ===LAYERS; hyprctl layers 2>&1 | head -n 40; "
-        "echo ===ANGEL-BAR-LOG; tail -n 20 /tmp/angel-bar.log 2>/dev/null; "
-        "echo ===ANGELBG-LOG; tail -n 20 /tmp/angelbg.log 2>/dev/null", 60)
+        "printf 'LAYERS\\n'; hyprctl layers 2>&1 | head -n 40; "
+        "printf 'ANGEL-BAR-LOG\\n'; tail -n 20 /tmp/angel-bar.log 2>/dev/null; "
+        "printf 'ANGELBG-LOG\\n'; tail -n 20 /tmp/angelbg.log 2>/dev/null", 90)
     if status != 0:
         report.add("WARN", "hyprland/autostart", out[:300] or "autostart check failed")
 
