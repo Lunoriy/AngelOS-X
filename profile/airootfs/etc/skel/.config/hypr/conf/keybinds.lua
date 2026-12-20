@@ -122,9 +122,9 @@ hl.bind(mod .. " + SHIFT + R", hl.dsp.exec_cmd("angel-record toggle")) -- @Syste
 
 hl.bind(mod .. " + ALT + M", hl.dsp.exec_cmd(term .. " --title 'AngelPlayer' -e angel media")) -- @Media: Open AngelPlayer
 hl.bind(mod .. " + ALT + A", hl.dsp.exec_cmd(term .. " --title 'AngelOS! Audio' -e angel audio")) -- @Media: Open audio mixer
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("angel-bar --volume up"), { locked = true, repeating = true }) -- @Media: Volume up
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("angel-bar --volume down"), { locked = true, repeating = true }) -- @Media: Volume down
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("angel-bar --volume mute"), { locked = true, repeating = true }) -- @Media: Mute audio output
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("angel-bar --osd volume up"), { locked = true, repeating = true }) -- @Media: Volume up
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("angel-bar --osd volume down"), { locked = true, repeating = true }) -- @Media: Volume down
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("angel-bar --osd volume mute"), { locked = true, repeating = true }) -- @Media: Mute audio output
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("angel-bar --volume mic-mute"), { locked = true, repeating = true }) -- @Media: Mute microphone
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl -q set 5%+"), { locked = true, repeating = true }) -- @Media: Brightness up
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -q set 5%-"), { locked = true, repeating = true }) -- @Media: Brightness down
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("angel-bar --osd brightness up"), { locked = true, repeating = true }) -- @Media: Brightness up
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("angel-bar --osd brightness down"), { locked = true, repeating = true }) -- @Media: Brightness down

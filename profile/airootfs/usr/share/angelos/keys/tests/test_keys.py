@@ -111,7 +111,7 @@ class ParserTests(unittest.TestCase):
     def test_volume_keys_keep_options(self) -> None:
         binding = next(
             b for b in self.flat
-            if b["target"] == "angel-bar" and "--volume up" in b["command"]
+            if b["target"] == "angel-bar" and "--osd volume up" in b["command"]
         )
         self.assertEqual(binding["options"], {"locked": True, "repeating": True})
         self.assertEqual(binding["display_keys"], "Volume +")
@@ -211,9 +211,9 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(len(firefox["groups"][0]["bindings"]), 1)
         self.assertEqual(firefox["groups"][0]["bindings"][0]["display_keys"], "SUPER + ALT + F")
 
-        by_command = core.filter_model(self.model, "angel-bar --volume")
+        by_command = core.filter_model(self.model, "angel-bar --osd")
         self.assertEqual([g["title"] for g in by_command["groups"]], ["Media"])
-        self.assertEqual(len(by_command["groups"][0]["bindings"]), 4)
+        self.assertEqual(len(by_command["groups"][0]["bindings"]), 5)
 
         by_key = core.filter_model(self.model, "SUPER + /")
         self.assertEqual([b["command"] for b in core.all_bindings(by_key)], ["angel-keys"])

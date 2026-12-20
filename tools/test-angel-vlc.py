@@ -25,6 +25,7 @@ AIROOT = ROOT / "profile/airootfs"
 SHARE = AIROOT / "usr/share/angelos"
 WRAPPER = AIROOT / "usr/local/bin/angel-vlc"
 HYPR_RULES = AIROOT / "etc/skel/.config/hypr/conf/rules.lua"
+LUA_GLASS = HYPR_RULES.parent / "glass.lua"
 
 sys.path.insert(0, str(SHARE))
 
@@ -641,11 +642,13 @@ def test_no_gtk_error_path() -> None:
 
 def test_glass_rules_unchanged() -> None:
     rules = HYPR_RULES.read_text(encoding="utf-8")
-    check("hyprland: VLC video glass rule still has blur/rounding/opacity",
-          'name  = "angelos-vlc-glass"' in rules and "blur     = true" in rules and "rounding = 12" in rules and 'opacity  = "0.88 override 0.84 override 1.0 override"' in rules,
+    glass = LUA_GLASS.read_text(encoding="utf-8")
+    check("hyprland: VLC video glass rule still has blur, scale rounding and scale opacity",
+          'name  = "angelos-vlc-glass"' in rules and "blur     = true" in rules and "rounding = glass.window_radius" in rules and "opacity  = glass.opacity_shell" in rules
+          and "window_radius = 12" in glass and 'opacity_shell = "0.86 override 0.82 override 1.0 override"' in glass,
           "angelos-vlc-glass rule changed")
     check("hyprland: AngelOS VLC controller glass rule still floats, centers and blurs",
-          'name  = "angelos-angel-vlc-glass"' in rules and "float    = true" in rules and "center   = true" in rules and "blur     = true" in rules and 'opacity  = "0.96 override 0.94 override 1.0 override"' in rules,
+          'name  = "angelos-angel-vlc-glass"' in rules and "float    = true" in rules and "center   = true" in rules and "blur     = true" in rules and "opacity  = glass.opacity_shell" in rules,
           "angelos-angel-vlc-glass rule changed")
 
 

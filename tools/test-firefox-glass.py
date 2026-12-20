@@ -191,9 +191,11 @@ def test_hyprland() -> None:
           rules.count('"angelos-firefox-fullscreen"') == 1 and bool(fullscreen))
     check("Firefox glass rule matches Firefox classes",
           all(cls in glass for cls in ["firefox", "firefox-esr", "firefox-developer-edition", "org\\\\.mozilla\\\\.firefox"]), glass)
-    check("Firefox glass rule enables blur and rounding",
+    glass_lua = (RULES.parent / "glass.lua").read_text(encoding="utf-8")
+    check("Firefox glass rule enables blur and the scale window radius",
           re.search(r"\bblur\s*=\s*true", glass) is not None and
-          re.search(r"\brounding\s*=\s*12\b", glass) is not None, glass)
+          re.search(r"\brounding\s*=\s*glass\.window_radius\b", glass) is not None and
+          re.search(r"window_radius\s*=\s*12\b", glass_lua) is not None, glass)
     check("Firefox glass rule has three fully opaque opacity slots",
           re.search(rf'opacity\s*=\s*"{re.escape(EXPECTED_OPACITY)}"', glass) is not None, glass)
     check("Firefox fullscreen rule matches fullscreen",

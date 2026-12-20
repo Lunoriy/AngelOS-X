@@ -211,12 +211,12 @@ class MetricsTests(unittest.TestCase):
         palette = bar_theme.resolve_theme(mode="color", theme_name="preset",
                                           themes_dir="/nonexistent")
         css1 = bar_theme.gtk_css(palette)
-        self.assertIn("border-radius: 15px;", css1)
+        self.assertIn("border-radius: 22px;", css1)
         self.assertIn("font-size: 13px;", css1)
         self.assertIn("rgba(16,19,26,0.600)", css1)
         css2 = bar_theme.gtk_css(palette, scale=2.0)
         self.assertIn("font-size: 26px;", css2)
-        self.assertIn("border-radius: 30px;", css2)
+        self.assertIn("border-radius: 44px;", css2)
         self.assertNotIn("font-size: 13px;", css2)
 
     def test_launcher_theme_css_uses_scale(self):
@@ -227,7 +227,7 @@ class MetricsTests(unittest.TestCase):
         css1 = launcher_theme.gtk_css(palette)
         self.assertIn("border-radius: 22px;", css1)
         self.assertIn("font-size: 13px;", css1)
-        self.assertIn("rgba(16,19,26,0.620)", css1)
+        self.assertIn("rgba(16,19,26,0.600)", css1)
         css15 = launcher_theme.gtk_css(palette, scale=1.5)
         self.assertIn("font-size: 20px;", css15)
         self.assertIn("border-radius: 33px;", css15)
