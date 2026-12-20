@@ -50,6 +50,11 @@ vulkan-nouveau
 libva-intel-driver
 intel-media-driver
 vpl-gpu-rt
+# Gaming diagnostics (small). Steam, Wine and mangohud are installed on
+# request with `angel game setup` so the ISO stays small.
+vulkan-tools
+mesa-utils
+gamemode
 
 # AngelShell
 zsh
