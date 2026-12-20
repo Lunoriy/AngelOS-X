@@ -116,6 +116,10 @@ class HyprSession:
         while time.time() < deadline:
             address = self.find_client(*tokens)
             if address:
+                if any(key in token.lower()
+                       for token in tokens
+                       for key in ("angelvd-tui", "angel-files", "angelos-settings")):
+                    time.sleep(6.0)
                 return address
             time.sleep(0.7)
         if any("mpv" in token.lower() for token in tokens):
