@@ -1,0 +1,747 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# ============================================================================
+#  angel-doctor - read-only self-check of an installed AngelOS! system.
+#  Called by `angel doctor` in angel-core. It reads files and runs read-only
+#  helpers only; it never changes the system.
+# ============================================================================
+set -uo pipefail
+
+if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-dumb} != dumb ]]; then
+  C_OK=$'\e[32m' C_WARN=$'\e[33m' C_ERR=$'\e[1;31m'
+  C_DIM=$'\e[2m' C_BOLD=$'\e[1m' C_RESET=$'\e[0m'
+else
+  C_OK="" C_WARN="" C_ERR="" C_DIM="" C_BOLD="" C_RESET=""
+fi
+
+angel_home() {
+  if [[ ${EUID:-$(id -u)} -eq 0 && -n ${SUDO_USER:-} ]]; then
+    getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6
+  else
+    printf '%s' "${HOME:-/root}"
+  fi
+}
+
+# `angel doctor` inspects an installed AngelOS! system and changes nothing.
+# It only reads files and runs read-only helpers (uname, pacman -Qq,
+# systemctl is-enabled/is-active, journalctl, wpctl, iw). Missing commands are
+# reported as WARN/FAIL and never abort the run.
+# Test hooks (same style as the other ANGELOS_* overrides):
+#   ANGEL_DOCTOR_ROOT    prefix for all absolute system paths (default: empty)
+#   ANGEL_DOCTOR_HOME    home directory to check (default: angel_home)
+#   ANGEL_DOCTOR_KERNEL  expected kernel release (default: 7.3.5-fable1)
+#   ANGEL_DOCTOR_PKG_LIST package list to check
+# Exit codes: 0 all OK, 1 at least one WARN, 2 at least one FAIL.
+
+readonly DOCTOR_EXPECT_KERNEL="${ANGEL_DOCTOR_KERNEL:-7.3.5-fable1}"
+
+declare -a DOC_ID=() DOC_GROUP=() DOC_STATUS=() DOC_MSG=() DOC_HINT=()
+declare -a DOCTOR_PKGS=()
+DOCTOR_PACMAN_OK=0
+
+doctor_root() { printf '%s' "${ANGEL_DOCTOR_ROOT:-}"; }
+
+doctor_home_dir() {
+  if [[ -n ${ANGEL_DOCTOR_HOME:-} ]]; then
+    printf '%s' "$ANGEL_DOCTOR_HOME"
+  else
+    angel_home
+  fi
+}
+
+doctor_have() { command -v "$1" >/dev/null 2>&1; }
+
+doctor_results_reset() {
+  DOC_ID=() DOC_GROUP=() DOC_STATUS=() DOC_MSG=() DOC_HINT=()
+}
+
+doctor_add() {
+  DOC_ID+=("$1")
+  DOC_GROUP+=("$2")
+  DOC_STATUS+=("$3")
+  DOC_MSG+=("$4")
+  DOC_HINT+=("${5:-}")
+}
+
+doctor_trim() {
+  local s=$1
+  s=${s#"${s%%[![:space:]]*}"}
+  s=${s%"${s##*[![:space:]]}"}
+  printf '%s' "$s"
+}
+
+doctor_json_escape() {
+  local s=${1:-}
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\t'/ }
+  s=${s//$'\r'/ }
+  s=${s//$'\n'/ }
+  printf '%s' "$s"
+}
+
+doctor_load_packages() {
+  DOCTOR_PKGS=()
+  DOCTOR_PACMAN_OK=0
+  doctor_have pacman || return 0
+  local out line
+  out=$(pacman -Qq 2>/dev/null || true)
+  [[ -n $out ]] || return 0
+  DOCTOR_PACMAN_OK=1
+  while IFS= read -r line; do
+    [[ -n $line ]] && DOCTOR_PKGS+=("$line")
+  done <<<"$out"
+  return 0
+}
+
+doctor_pkg_installed() {
+  local want=$1 p
+  for p in "${DOCTOR_PKGS[@]}"; do
+    [[ $p == "$want" ]] && return 0
+  done
+  return 1
+}
+
+doctor_unit_file() {
+  local unit=$1 root
+  root=$(doctor_root)
+  [[ -e "$root/etc/systemd/system/$unit" || -e "$root/usr/lib/systemd/system/$unit" ]]
+}
+
+doctor_unit_enabled() {
+  local unit=$1 root d
+  root=$(doctor_root)
+  for d in multi-user.target.wants timers.target.wants sysinit.target.wants; do
+    [[ -e "$root/etc/systemd/system/$d/$unit" ]] && return 0
+  done
+  if doctor_have systemctl && systemctl is-enabled --quiet "$unit" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+doctor_check_service() {
+  local id=$1 group=$2 unit=$3 root state
+  root=$(doctor_root)
+  if ! doctor_unit_file "$unit"; then
+    doctor_add "$id" "$group" FAIL "Systemd unit $unit is missing." \
+      "Reinstall the AngelOS! packages or restore $unit from the ISO."
+    return
+  fi
+  if ! doctor_unit_enabled "$unit"; then
+    doctor_add "$id" "$group" WARN "$unit is not enabled." \
+      "Enable it: sudo systemctl enable --now $unit"
+    return
+  fi
+  if [[ -d $root/run/systemd/system ]] && doctor_have systemctl; then
+    state=$(systemctl is-active "$unit" 2>/dev/null || true)
+    if [[ $state != active ]]; then
+      doctor_add "$id" "$group" WARN "$unit is enabled but not running (state: ${state:-unknown})." \
+        "Start it: sudo systemctl start $unit"
+      return
+    fi
+    doctor_add "$id" "$group" OK "$unit is enabled and running."
+  else
+    doctor_add "$id" "$group" OK "$unit is enabled."
+  fi
+}
+
+doctor_user_unit_file() {
+  local unit=$1 root
+  root=$(doctor_root)
+  [[ -e "$root/etc/systemd/user/$unit" || -e "$root/usr/lib/systemd/user/$unit" ]]
+}
+
+doctor_check_user_unit() {
+  local id=$1 group=$2 unit=$3 root enabled=0
+  root=$(doctor_root)
+  if ! doctor_user_unit_file "$unit"; then
+    doctor_add "$id" "$group" FAIL "User unit $unit is missing." \
+      "Install the package that provides it (pipewire or wireplumber)."
+    return
+  fi
+  if compgen -G "$root/etc/systemd/user/*.wants/$unit" >/dev/null 2>&1; then
+    enabled=1
+  elif doctor_have systemctl && systemctl --global is-enabled --quiet "$unit" >/dev/null 2>&1; then
+    enabled=1
+  fi
+  if (( enabled )); then
+    doctor_add "$id" "$group" OK "$unit is enabled for user sessions."
+  else
+    doctor_add "$id" "$group" WARN "$unit is not enabled for user sessions." \
+      "Enable it: sudo systemctl --global enable $unit"
+  fi
+}
+
+doctor_check_identity() {
+  local root rel osr id name conf bad=""
+  root=$(doctor_root)
+
+  rel=""
+  if doctor_have uname; then rel=$(uname -r 2>/dev/null || true); fi
+  if [[ -z $rel ]]; then
+    doctor_add identity.kernel Kernel FAIL "Kernel release could not be read." \
+      "Check that uname works and boot the systemd-boot entry 'AngelOS! Kernel 1.0 (Fable)'."
+  elif [[ $rel == "$DOCTOR_EXPECT_KERNEL" ]]; then
+    doctor_add identity.kernel Kernel OK "$rel is the AngelOS! Fable kernel."
+  elif [[ $rel == *-fable* ]]; then
+    doctor_add identity.kernel Kernel WARN "$rel is a Fable kernel, but $DOCTOR_EXPECT_KERNEL is expected." \
+      "Update the kernel: sudo pacman -Syu linux-angel"
+  else
+    doctor_add identity.kernel Kernel FAIL "Running $rel instead of $DOCTOR_EXPECT_KERNEL." \
+      "Boot the 'AngelOS! Kernel 1.0 (Fable)' entry in systemd-boot."
+  fi
+
+  osr="$root/etc/os-release"
+  if [[ ! -r $osr ]]; then
+    doctor_add identity.os-release os-release FAIL "/etc/os-release is missing." \
+      "Restore /etc/os-release from the ISO (package base)."
+  else
+    id="" name=""
+    while IFS='=' read -r key value || [[ -n ${key:-} ]]; do
+      value=${value%$'\r'}
+      value=${value#\"}
+      value=${value%\"}
+      case $key in
+        ID) id=$value ;;
+        NAME) name=$value ;;
+      esac
+    done <"$osr"
+    if [[ $id == angelos ]]; then
+      doctor_add identity.os-release os-release OK "Reports ${name:-AngelOS!} (ID=angelos)."
+    elif [[ $id == arch ]]; then
+      doctor_add identity.os-release os-release FAIL "Reports ID=arch; the Arch base is not decoupled." \
+        "Restore the AngelOS! /etc/os-release from the ISO."
+    else
+      doctor_add identity.os-release os-release WARN "Reports ID=${id:-unset} instead of angelos." \
+        "Check /etc/os-release and restore the AngelOS! release file."
+    fi
+  fi
+
+  conf="$root/etc/pacman.conf"
+  if [[ -r $conf ]] && grep -Eq '^[[:space:]]*\[(core|extra|multilib)(-testing)?\]' "$conf"; then
+    bad="pacman.conf enables upstream Arch repositories"
+  fi
+  if [[ -r $osr ]] && grep -Eq '^ID="?arch"?[[:space:]]*$' "$osr"; then
+    bad=${bad:+$bad and }"os-release reports ID=arch"
+  fi
+  if [[ -n $bad ]]; then
+    doctor_add identity.arch-decoupled "Arch decoupling" FAIL "Arch base is still linked: $bad." \
+      "Use the AngelOS! pacman.conf (/usr/share/angelos/install/pacman.conf) and os-release."
+  else
+    doctor_add identity.arch-decoupled "Arch decoupling" OK "No upstream Arch repositories or Arch identity active."
+  fi
+}
+
+doctor_check_packages() {
+  local root list line pkg total=0
+  local -a missing=()
+  root=$(doctor_root)
+  list=${ANGEL_DOCTOR_PKG_LIST:-$root/usr/share/angelos/install/packages}
+  if [[ ! -r $list ]]; then
+    doctor_add packages Packages FAIL "Target package list is missing: $list." \
+      "Restore /usr/share/angelos/install/packages from the ISO."
+    return
+  fi
+  if ! doctor_have pacman; then
+    doctor_add packages Packages FAIL "pacman is not available; installed packages cannot be checked." \
+      "Reinstall the base system with pacman."
+    return
+  fi
+  if (( DOCTOR_PACMAN_OK == 0 )); then
+    doctor_add packages Packages FAIL "pacman -Qq returned no packages." \
+      "Check the package database: sudo pacman -Qkk"
+    return
+  fi
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%%#*}
+    line=$(doctor_trim "$line")
+    [[ -z $line ]] && continue
+    pkg=${line%%[[:space:]]*}
+    [[ -z $pkg ]] && continue
+    total=$(( total + 1 ))
+    doctor_pkg_installed "$pkg" || missing+=("$pkg")
+  done <"$list"
+  if (( ${#missing[@]} == 0 )); then
+    doctor_add packages Packages OK "All $total packages from the target list are installed."
+  else
+    local preview suffix=""
+    preview="${missing[*]:0:6}"
+    if (( ${#missing[@]} > 6 )); then
+      suffix=" (+$(( ${#missing[@]} - 6 )) more)"
+    fi
+    doctor_add packages Packages FAIL \
+      "$(( ${#missing[@]} )) of $total target packages are missing: ${preview}${suffix}." \
+      "Install them: sudo pacman -S --needed ${preview}"
+  fi
+}
+
+doctor_check_services() {
+  doctor_check_service services.networkmanager NetworkManager NetworkManager.service
+  doctor_check_service services.bluetooth Bluetooth bluetooth.service
+  doctor_check_user_unit services.pipewire PipeWire pipewire.service
+  doctor_check_user_unit services.pipewire-pulse "PipeWire Pulse" pipewire-pulse.service
+  doctor_check_user_unit services.wireplumber WirePlumber wireplumber.service
+  doctor_check_service services.update-timer "Update timer" angelos-update-check.timer
+}
+
+doctor_check_pacman() {
+  local root conf repo key missing=()
+  root=$(doctor_root)
+
+  conf="$root/etc/pacman.conf"
+  if [[ ! -r $conf ]]; then
+    doctor_add pacman.config "pacman config" FAIL "/etc/pacman.conf is missing." \
+      "Restore it from /usr/share/angelos/install/pacman.conf."
+  else
+    grep -Eq '^[[:space:]]*\[angelos\]' "$conf" || missing+=("[angelos] repository")
+    grep -Eq '^[[:space:]]*Include[[:space:]]*=[[:space:]]*/etc/pacman.d/angelos-repo\.conf' "$conf" ||
+      missing+=("Include = /etc/pacman.d/angelos-repo.conf")
+    if (( ${#missing[@]} > 0 )); then
+      doctor_add pacman.config "pacman config" FAIL "pacman.conf is incomplete: missing ${missing[*]}." \
+        "Rewrite it: sudo angel channel set stable"
+    else
+      doctor_add pacman.config "pacman config" OK "/etc/pacman.conf configures the [angelos] repository."
+    fi
+  fi
+
+  repo="$root/etc/pacman.d/angelos-repo.conf"
+  if [[ ! -r $repo ]]; then
+    doctor_add pacman.repo "pacman repo" FAIL "Repository file /etc/pacman.d/angelos-repo.conf is missing." \
+      "Set a channel: sudo angel channel set stable"
+  elif ! grep -Eq '^[[:space:]]*Server[[:space:]]*=' "$repo"; then
+    doctor_add pacman.repo "pacman repo" FAIL "The repository file has no Server line." \
+      "Regenerate it: sudo angel channel set stable"
+  elif ! grep -Eq '^[[:space:]]*SigLevel[[:space:]]*=.*Required' "$repo"; then
+    doctor_add pacman.repo "pacman repo" WARN "The repository file does not require package signatures." \
+      "Regenerate it: sudo angel channel set stable"
+  else
+    doctor_add pacman.repo "pacman repo" OK "Repository file defines a Server and requires signatures."
+  fi
+
+  key="$root/usr/share/angelos/keys/angelos-repo.asc"
+  if [[ ! -r $key ]]; then
+    doctor_add keyring Keyring FAIL "Repository key is missing: /usr/share/angelos/keys/angelos-repo.asc." \
+      "Restore the key from the ISO or reinstall the keyring package."
+  elif ! grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$key"; then
+    doctor_add keyring Keyring FAIL "The repository key file is not a PGP public key." \
+      "Restore /usr/share/angelos/keys/angelos-repo.asc from the ISO."
+  else
+    doctor_add keyring Keyring OK "The AngelOS! repository key is present."
+  fi
+}
+
+doctor_check_boot_video() {
+  local root asset
+  root=$(doctor_root)
+  asset="$root/usr/share/angelos/boot/angelos-orbital-loop.mp4"
+  if [[ -r $asset && -s $asset ]]; then
+    doctor_add bootvideo.asset "Boot video" OK "Asset present: /usr/share/angelos/boot/angelos-orbital-loop.mp4."
+  elif [[ -e $asset ]]; then
+    doctor_add bootvideo.asset "Boot video" FAIL "Boot video asset is empty: /usr/share/angelos/boot/angelos-orbital-loop.mp4." \
+      "Restore it from the ISO or reinstall the AngelOS! assets."
+  else
+    doctor_add bootvideo.asset "Boot video" FAIL "Boot video asset is missing: /usr/share/angelos/boot/angelos-orbital-loop.mp4." \
+      "Restore it from the ISO or reinstall the AngelOS! assets."
+  fi
+  doctor_check_service bootvideo.service "Boot video service" angelos-boot-video.service
+}
+
+doctor_check_wrappers() {
+  local root name path count=0
+  local -a names=(angel angelbg angel-session angelboot angellog angel-boot-video
+    angel-passwd angelos-install angelos-extra-packages angel-vencord angel-firefox-theme
+    angelVD angelvd angel-vlc angel-media angel-bt angel-net angel-audio angel-settings
+    angel-center angel-shot angel-record angel-clip angel-ls angel-tree angel-wingline
+    angel-bar angel-launcher angel-files mai)
+  local -a missing=() notexec=()
+  root=$(doctor_root)
+  for name in "${names[@]}"; do
+    path="$root/usr/local/bin/$name"
+    count=$(( count + 1 ))
+    if [[ ! -f $path ]]; then
+      missing+=("$name")
+    elif [[ ! -x $path ]]; then
+      notexec+=("$name")
+    fi
+  done
+  if (( ${#missing[@]} == 0 && ${#notexec[@]} == 0 )); then
+    doctor_add wrappers Wrappers OK "All $count wrappers in /usr/local/bin are present and executable."
+    return
+  fi
+  local detail="" hint=""
+  if (( ${#missing[@]} > 0 )); then
+    detail="missing: ${missing[*]:0:5}"
+    hint="Reinstall the AngelOS! wrappers from the ISO."
+  fi
+  if (( ${#notexec[@]} > 0 )); then
+    detail=${detail:+$detail, }"not executable: ${notexec[*]:0:5}"
+    hint=${hint:+$hint }"Make them executable: sudo chmod 755 /usr/local/bin/<name>"
+  fi
+  doctor_add wrappers Wrappers FAIL "Wrappers in /usr/local/bin need attention ($detail)." "$hint"
+}
+
+doctor_check_desktop() {
+  local root home hypr skel themes skins=0 d wallpaper wp="" f
+  root=$(doctor_root)
+  home=$(doctor_home_dir)
+
+  hypr="$home/.config/hypr/hyprland.lua"
+  skel="$root/etc/skel/.config/hypr/hyprland.lua"
+  if [[ -r $hypr && -r $skel ]]; then
+    doctor_add hypr "Hyprland config" OK "Hyprland configuration present: $hypr."
+  elif [[ -r $hypr ]]; then
+    doctor_add hypr "Hyprland config" WARN "User configuration exists, but the /etc/skel default is missing." \
+      "Restore /etc/skel/.config/hypr from the ISO."
+  elif [[ -r $skel ]]; then
+    doctor_add hypr "Hyprland config" WARN "User configuration $hypr is missing; /etc/skel has the default." \
+      "Copy it: cp -a /etc/skel/.config/hypr ~/.config/"
+  else
+    doctor_add hypr "Hyprland config" FAIL "Hyprland configuration is missing (user and /etc/skel)." \
+      "Reinstall the AngelOS! configuration or copy hyprland.lua from the ISO."
+  fi
+
+  themes="$root/usr/share/angelos/themes"
+  if [[ -d $themes ]]; then
+    for d in "$themes"/*/; do
+      [[ -r "${d}theme.conf" ]] && skins=$(( skins + 1 ))
+    done
+  fi
+  if (( skins > 0 )); then
+    doctor_add skins Skins OK "$skins skins with theme.conf are installed under /usr/share/angelos/themes."
+  else
+    doctor_add skins Skins FAIL "No skins found under /usr/share/angelos/themes." \
+      "Restore /usr/share/angelos/themes from the ISO."
+  fi
+
+  wallpaper="$root/usr/share/angelos/backgrounds"
+  if [[ -d $wallpaper ]]; then
+    for f in "$wallpaper"/*.jpg "$wallpaper"/*.jpeg "$wallpaper"/*.png "$wallpaper"/*.webp; do
+      [[ -r $f && -s $f ]] || continue
+      wp=$(basename "$f")
+      break
+    done
+  fi
+  if [[ -n $wp ]]; then
+    doctor_add wallpaper Wallpaper OK "Wallpaper asset present: $wp."
+  else
+    doctor_add wallpaper Wallpaper FAIL "No still wallpaper under /usr/share/angelos/backgrounds." \
+      "Restore /usr/share/angelos/backgrounds from the ISO."
+  fi
+}
+
+doctor_check_gpu() {
+  local root vf v vlist nvidia_ok=1
+  local -a vendors=()
+  local -A seen=()
+  local -a missing=() optional=()
+  root=$(doctor_root)
+
+  for vf in "$root"/sys/class/drm/card*/device/vendor; do
+    [[ -r $vf ]] || continue
+    v=$(cat "$vf" 2>/dev/null || true)
+    v=${v,,}
+    case $v in
+      *10de*) [[ -z ${seen[nvidia]:-} ]] && { seen[nvidia]=1; vendors+=(nvidia); } ;;
+      *1002*) [[ -z ${seen[amd]:-} ]] && { seen[amd]=1; vendors+=(amd); } ;;
+      *8086*) [[ -z ${seen[intel]:-} ]] && { seen[intel]=1; vendors+=(intel); } ;;
+    esac
+  done
+
+  if (( ${#vendors[@]} == 0 )); then
+    doctor_add gpu.drivers "GPU drivers" WARN "No GPU found under /sys/class/drm." \
+      "Driver match skipped; on a virtual machine this is expected."
+    return
+  fi
+  if (( DOCTOR_PACMAN_OK == 0 )); then
+    doctor_add gpu.drivers "GPU drivers" FAIL "Installed packages cannot be read for the GPU check (${vendors[*]})." \
+      "Check installed drivers with: pacman -Qq"
+    return
+  fi
+
+  doctor_pkg_installed mesa || missing+=(mesa)
+  if [[ " ${vendors[*]} " == *" intel "* ]]; then
+    doctor_pkg_installed vulkan-intel || missing+=(vulkan-intel)
+    if ! doctor_pkg_installed libva-intel-driver && ! doctor_pkg_installed intel-media-driver; then
+      missing+=(intel-media-driver)
+    fi
+  fi
+  if [[ " ${vendors[*]} " == *" amd "* ]]; then
+    doctor_pkg_installed vulkan-radeon || missing+=(vulkan-radeon)
+  fi
+  if [[ " ${vendors[*]} " == *" nvidia "* ]]; then
+    if doctor_pkg_installed nvidia-open-dkms; then
+      if [[ -r $root/proc/modules ]] && ! grep -q '^nvidia ' "$root/proc/modules" 2>/dev/null; then
+        nvidia_ok=0
+        optional+=("nvidia kernel module is not loaded")
+      fi
+    else
+      nvidia_ok=0
+      optional+=("nvidia-open-dkms")
+    fi
+  fi
+
+  vlist="${vendors[*]}"
+  if (( ${#missing[@]} > 0 )); then
+    doctor_add gpu.drivers "GPU drivers" FAIL "Missing drivers for $vlist: ${missing[*]}." \
+      "Install them: sudo pacman -S --needed ${missing[*]}"
+  elif (( ! nvidia_ok )); then
+    if [[ ${optional[0]} == nvidia-open-dkms ]]; then
+      doctor_add gpu.drivers "GPU drivers" WARN "NVIDIA card found ($vlist), but nvidia-open-dkms is not installed." \
+        "Install it: sudo pacman -S --needed nvidia-open-dkms linux-angel-headers, then reboot."
+    else
+      doctor_add gpu.drivers "GPU drivers" WARN "NVIDIA drivers are installed for $vlist, but the nvidia kernel module is not loaded." \
+        "Rebuild and reboot: sudo dkms autoinstall && sudo reboot"
+    fi
+  else
+    doctor_add gpu.drivers "GPU drivers" OK "Drivers match the detected GPU ($vlist): mesa and Vulkan/VA-API are installed."
+  fi
+}
+
+doctor_check_audio() {
+  local root out detail="" have_sink=0 has_hw=0
+  root=$(doctor_root)
+  if doctor_have wpctl; then
+    out=$(wpctl status 2>/dev/null || true)
+    if [[ -n $out ]] && awk '
+      /Sinks:/ { in_s = 1; next }
+      /^[[:space:]]*(Sources|Streams|Clients|Devices|Video|Settings):/ { in_s = 0 }
+      in_s && /[0-9]+\./ { found = 1 }
+      END { exit(found ? 0 : 1) }
+    ' <<<"$out"; then
+      have_sink=1
+      detail=$(awk '
+        /Sinks:/ { in_s = 1; next }
+        /^[[:space:]]*(Sources|Streams|Clients|Devices|Video|Settings):/ { in_s = 0 }
+        in_s && /[0-9]+\./ {
+          gsub(/^[[:space:]*|│├└─-]+/, "")
+          sub(/^[0-9]+\.[[:space:]]*/, "")
+          sub(/[[:space:]]*\[[^]]*\][[:space:]]*$/, "")
+          print
+          exit
+        }
+      ' <<<"$out")
+    fi
+  fi
+  if [[ -r $root/proc/asound/cards ]] && grep -Eq '^[[:space:]]*[0-9]+[[:space:]]+\[' "$root/proc/asound/cards"; then
+    has_hw=1
+  fi
+  if (( ! has_hw )) && compgen -G "$root/dev/snd/controlC*" >/dev/null 2>&1; then
+    has_hw=1
+  fi
+  if (( have_sink )); then
+    doctor_add audio "Audio devices" OK "PipeWire sink available: ${detail:-default}."
+  elif (( has_hw )); then
+    doctor_add audio "Audio devices" WARN "Audio hardware is present, but PipeWire reports no sink." \
+      "Start the user services: systemctl --user start pipewire pipewire-pulse wireplumber"
+  elif doctor_have wpctl; then
+    doctor_add audio "Audio devices" WARN "No audio device found." \
+      "Check firmware (sof-firmware, alsa-ucm-conf) and run: wpctl status"
+  else
+    doctor_add audio "Audio devices" WARN "No audio device found (wpctl is missing)." \
+      "Install pipewire and wireplumber, then check: wpctl status"
+  fi
+}
+
+doctor_check_wlan() {
+  local root d n
+  local -a devices=()
+  root=$(doctor_root)
+  for d in "$root"/sys/class/net/*; do
+    [[ -d $d/wireless ]] || continue
+    n=$(basename "$d")
+    devices+=("$n")
+  done
+  if (( ${#devices[@]} == 0 )) && [[ -d $root/sys/class/ieee80211 ]]; then
+    for d in "$root"/sys/class/ieee80211/*; do
+      [[ -d $d ]] || continue
+      devices+=("$(basename "$d")")
+    done
+  fi
+  if (( ${#devices[@]} == 0 )) && doctor_have iw; then
+    n=$(iw dev 2>/dev/null | awk '$1 == "Interface" && NF >= 2 { print $2; exit }' || true)
+    [[ -n $n ]] && devices+=("$n")
+  fi
+  if (( ${#devices[@]} > 0 )); then
+    doctor_add wlan "WLAN device" OK "WLAN device present: ${devices[*]:0:3}."
+  else
+    doctor_add wlan "WLAN device" WARN "No WLAN device found." \
+      "Check firmware (linux-firmware) or use a wired connection."
+  fi
+}
+
+doctor_check_write() {
+  local home cfg
+  home=$(doctor_home_dir)
+  if [[ -z $home || ! -d $home ]]; then
+    doctor_add home.write "Home write access" FAIL "Home directory is missing: ${home:-unset}." \
+      "Log in as a regular user with a home directory."
+  elif [[ ! -w $home ]]; then
+    doctor_add home.write "Home write access" FAIL "Home directory $home is not writable." \
+      "Fix ownership: sudo chown -R \$USER: $home"
+  else
+    doctor_add home.write "Home write access" OK "Home directory is writable: $home."
+  fi
+  cfg="$home/.config"
+  if [[ -d $cfg ]]; then
+    if [[ -w $cfg ]]; then
+      doctor_add config.write "Config write access" OK "Config directory is writable: $cfg."
+    else
+      doctor_add config.write "Config write access" FAIL "Config directory $cfg is not writable." \
+        "Fix ownership: sudo chown -R \$USER: $cfg"
+    fi
+  elif [[ -d $home && -w $home ]]; then
+    doctor_add config.write "Config write access" WARN "Config directory $cfg does not exist yet." \
+      "Run: angel preset install"
+  else
+    doctor_add config.write "Config write access" FAIL "Config directory $cfg cannot be created because home is not writable." \
+      "Fix the home directory ownership first."
+  fi
+}
+
+doctor_check_logs() {
+  local root
+  root=$(doctor_root)
+  if doctor_have journalctl && journalctl -n 0 >/dev/null 2>&1; then
+    doctor_add logs Logs OK "Journal is readable with journalctl."
+  elif doctor_have journalctl; then
+    doctor_add logs Logs WARN "The journal is not readable for this user." \
+      "Add the user to the journal group: sudo usermod -aG systemd-journal \$USER, then log in again."
+  elif [[ -r $root/var/log ]]; then
+    doctor_add logs Logs WARN "journalctl is missing; only /var/log is readable." \
+      "Install systemd or read the files under /var/log."
+  else
+    doctor_add logs Logs FAIL "/var/log is not readable and journalctl is missing." \
+      "Fix permissions on /var/log or install systemd."
+  fi
+}
+
+doctor_render() {
+  local json=$1 quiet=$2 total=${#DOC_ID[@]} i n_ok=0 n_warn=0 n_fail=0 code=0 overall label color st
+  for (( i = 0; i < total; i++ )); do
+    case ${DOC_STATUS[i]} in
+      OK) n_ok=$(( n_ok + 1 )) ;;
+      WARN) n_warn=$(( n_warn + 1 )) ;;
+      *) n_fail=$(( n_fail + 1 )) ;;
+    esac
+  done
+  if (( n_fail > 0 )); then
+    code=2 overall=FAIL
+  elif (( n_warn > 0 )); then
+    code=1 overall=WARN
+  else
+    code=0 overall=OK
+  fi
+
+  if (( json )); then
+    local first=1
+    printf '{\n'
+    printf '  "tool": "angel doctor",\n'
+    printf '  "schema": 1,\n'
+    printf '  "status": "%s",\n' "$overall"
+    printf '  "exit_code": %d,\n' "$code"
+    printf '  "summary": {"ok": %d, "warn": %d, "fail": %d},\n' "$n_ok" "$n_warn" "$n_fail"
+    printf '  "checks": ['
+    for (( i = 0; i < total; i++ )); do
+      if (( quiet )) && [[ ${DOC_STATUS[i]} != FAIL ]]; then continue; fi
+      if (( first )); then first=0; else printf ','; fi
+      printf '\n    {"id": "%s", "group": "%s", "status": "%s", "message": "%s", "hint": "%s"}' \
+        "$(doctor_json_escape "${DOC_ID[i]}")" \
+        "$(doctor_json_escape "${DOC_GROUP[i]}")" \
+        "$(doctor_json_escape "${DOC_STATUS[i]}")" \
+        "$(doctor_json_escape "${DOC_MSG[i]}")" \
+        "$(doctor_json_escape "${DOC_HINT[i]}")"
+    done
+    printf '\n  ]\n}\n'
+    return "$code"
+  fi
+
+  if (( ! quiet )); then
+    printf '\n%sAngelOS! Doctor%s\n\n' "$C_BOLD" "$C_RESET"
+  fi
+  for (( i = 0; i < total; i++ )); do
+    st=${DOC_STATUS[i]}
+    if (( quiet )); then
+      [[ $st == FAIL ]] || continue
+    fi
+    case $st in
+      OK) label='[ OK ]'; color=$C_OK ;;
+      WARN) label='[WARN]'; color=$C_WARN ;;
+      *) label='[FAIL]'; color=$C_ERR ;;
+    esac
+    printf '  %s%s%s %-22s %s\n' "$color" "$label" "$C_RESET" "${DOC_GROUP[i]}" "${DOC_MSG[i]}"
+    if [[ -n ${DOC_HINT[i]} ]]; then
+      printf '         %sHint:%s %s\n' "$C_DIM" "$C_RESET" "${DOC_HINT[i]}"
+    fi
+  done
+  printf '\n'
+  if (( quiet )); then
+    (( n_fail > 0 )) && printf '%d check(s) failed.\n' "$n_fail"
+  else
+    printf 'Summary: %d OK, %d WARN, %d FAIL\n' "$n_ok" "$n_warn" "$n_fail"
+    case $code in
+      0) printf '%sAll checks passed.%s\n\n' "$C_OK" "$C_RESET" ;;
+      1) printf '%s%s check(s) warned.%s\n\n' "$C_WARN" "$n_warn" "$C_RESET" ;;
+      *) printf '%s%d check(s) failed.%s\n\n' "$C_ERR" "$n_fail" "$C_RESET" ;;
+    esac
+  fi
+  return "$code"
+}
+
+cmd_doctor_usage() {
+  cat <<'EOF'
+Usage: angel doctor [--json] [--quiet]
+
+Read-only self-check of the installed AngelOS! system. It changes nothing.
+
+Checks: kernel and os-release identity, Arch base decoupling, packages from the
+target list, systemd services and the update timer, keyring and pacman
+configuration, boot video asset and service, wrappers in /usr/local/bin,
+Hyprland configuration and skins, wallpaper, GPU drivers for the detected
+card, audio devices, WLAN device, write access to home and config, and readable
+logs.
+
+Options:
+  --json    print a machine-readable JSON report
+  --quiet   print only FAIL lines (text output; JSON only lists FAIL checks)
+  --help    show this help
+
+Each check prints OK, WARN or FAIL with a short sentence and a hint.
+Exit codes: 0 all checks OK, 1 at least one WARN, 2 at least one FAIL.
+EOF
+}
+
+angel_doctor_main() {
+  local json=0 quiet=0
+  while (( $# > 0 )); do
+    case $1 in
+      --json) json=1 ;;
+      --quiet | -q) quiet=1 ;;
+      -h | --help) cmd_doctor_usage; return 0 ;;
+      *)
+        printf 'angel doctor: unknown option: %s\n\n' "$1" >&2
+        cmd_doctor_usage >&2
+        return 2
+        ;;
+    esac
+    shift
+  done
+  doctor_results_reset
+  doctor_load_packages
+  doctor_check_identity
+  doctor_check_packages
+  doctor_check_services
+  doctor_check_pacman
+  doctor_check_boot_video
+  doctor_check_wrappers
+  doctor_check_desktop
+  doctor_check_gpu
+  doctor_check_audio
+  doctor_check_wlan
+  doctor_check_write
+  doctor_check_logs
+  doctor_render "$json" "$quiet"
+  return $?
+}
+
+angel_doctor_main "$@"

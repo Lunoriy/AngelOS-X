@@ -22,7 +22,22 @@ RETRY_FILE="${STATE_DIR}/retries"
 MAX_AUTO_RETRIES="${ANGEL_SESSION_MAX_RETRIES:-1}"
 START_TIMEOUT="${ANGEL_SESSION_START_TIMEOUT:-30}"
 RETRY_DELAY="${ANGEL_SESSION_RETRY_DELAY:-1}"
-HYPRLAND_BIN="${ANGEL_SESSION_HYPRLAND:-Hyprland}"
+if [[ -n ${ANGEL_SESSION_HYPRLAND:-} ]]; then
+  HYPRLAND_BIN=$ANGEL_SESSION_HYPRLAND
+elif [[ -n ${ANGELOS_HYPRLAND_BIN:-} ]]; then
+  HYPRLAND_BIN=$ANGELOS_HYPRLAND_BIN
+else
+  HYPRLAND_BIN=$(command -v Hyprland 2>/dev/null || true)
+  if [[ -z ${HYPRLAND_BIN:-} ]]; then
+    for candidate in /usr/bin/Hyprland /usr/local/bin/Hyprland; do
+      if [[ -x $candidate ]]; then
+        HYPRLAND_BIN=$candidate
+        break
+      fi
+    done
+  fi
+  HYPRLAND_BIN=${HYPRLAND_BIN:-Hyprland}
+fi
 SHELL_BIN="${ANGEL_SESSION_SHELL:-zsh}"
 MODE="normal"
 [[ -r $MODE_FILE ]] && MODE=$(<"$MODE_FILE")
