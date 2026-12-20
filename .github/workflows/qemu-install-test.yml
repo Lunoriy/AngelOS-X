@@ -61,9 +61,19 @@ concurrency:
 
 jobs:
   qemu-install-test:
-    name: Install ISO in QEMU and boot target
+    name: Install ISO in QEMU and boot target (${{ matrix.case }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: no-luks
+            encrypt: "no"
+            artifact: qemu-install-test-no-luks
+          - case: luks2
+            encrypt: "yes"
+            artifact: qemu-install-test-luks2
     steps:
       - name: Check out workflow scripts
         uses: actions/checkout@v4
@@ -120,12 +130,14 @@ jobs:
             qemu-system-x86 qemu-utils ovmf mtools dosfstools xorriso \
             netpbm imagemagick python3 jq
 
-      - name: Run QEMU unattended install test
+      - name: Run QEMU unattended install test (${{ matrix.case }})
         if: steps.resolve.outputs.skip != 'true'
         env:
           BOOT_TIMEOUT: ${{ github.event.inputs.boot_timeout || '1500' }}
           INSTALL_TIMEOUT: ${{ github.event.inputs.install_timeout || '3600' }}
           TARGET_TIMEOUT: ${{ github.event.inputs.target_timeout || '1200' }}
+          ENCRYPT: ${{ matrix.encrypt }}
+          CASE_NAME: ${{ matrix.case }}
         run: |
           set +e
           mkdir -p qemu-install-out
@@ -133,17 +145,24 @@ jobs:
           ISO=$(find qemu-install-out/iso -maxdepth 2 -type f \( -name '*.iso' -o -name '*.img' \) | head -n1)
           if [ -z "$ISO" ]; then
             {
-              echo "## AngelOS! X install test - FAIL"
+              echo "## AngelOS! X install test ($CASE_NAME) - FAIL"
               echo ""
               echo "**Result:** FAIL - the downloaded artifact does not contain an .iso file."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "FAIL iso file: no .iso/.img found in artifact" > qemu-install-out/serial.log
             exit 1
           fi
+          echo "### QEMU install test: $CASE_NAME (encrypt=$ENCRYPT)" >> "$GITHUB_STEP_SUMMARY"
+          EXTRA_ARGS=()
+          if [ "$ENCRYPT" = "yes" ]; then
+            EXTRA_ARGS+=(--encrypt)
+          fi
           python3 tools/qemu-install-test.py --iso "$ISO" --out qemu-install-out \
+            --mem 4096 --cpus 2 \
             --boot-timeout "${BOOT_TIMEOUT:-1500}" \
             --install-timeout "${INSTALL_TIMEOUT:-3600}" \
-            --target-timeout "${TARGET_TIMEOUT:-1200}"
+            --target-timeout "${TARGET_TIMEOUT:-1200}" \
+            "${EXTRA_ARGS[@]}"
           rc=$?
           if [ -f qemu-install-out/summary.md ]; then
             cat qemu-install-out/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -160,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qemu-install-test
+          name: ${{ matrix.artifact }}
           path: |
             qemu-install-out/summary.md
             qemu-install-out/skip-summary.md
