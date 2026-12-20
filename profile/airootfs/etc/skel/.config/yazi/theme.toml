@@ -1,7 +1,7 @@
 # AngelOS! - Yazi theme: black, white and gray only (AngelOS! signature).
+# Colors follow the Mono roles in angel_colors.py; tools/test-glass-scale.py
+# checks that every value stays inside that role set.
 # No opaque backgrounds: the terminal background (kitty glass) stays visible.
-# Rounded corners come from the rounded indicator and tab separators; the
-# window itself is rounded and blurred by Hyprland (class angel-files).
 
 [flavor]
 dark = ""
@@ -11,20 +11,20 @@ light = ""
 overall = {}
 
 [mgr]
-cwd = { fg = "#ffffff", bold = true }
-find_keyword = { fg = "#000000", bg = "#ffffff", bold = true }
-find_position = { fg = "#9e9e9e", bold = true }
-symlink_target = { fg = "#9e9e9e", italic = true }
-marker_copied = { fg = "#ffffff", bg = "#ffffff" }
-marker_cut = { fg = "#9e9e9e", bg = "#9e9e9e" }
-marker_marked = { fg = "#d0d0d0", bg = "#d0d0d0" }
-marker_selected = { fg = "#ffffff", bg = "#ffffff" }
+cwd = { fg = "#FFFFFF", bold = true }
+find_keyword = { fg = "#000000", bg = "#FFFFFF", bold = true }
+find_position = { fg = "#8C8C8C", bold = true }
+symlink_target = { fg = "#8C8C8C", italic = true }
+marker_copied = { fg = "#FFFFFF", bg = "#FFFFFF" }
+marker_cut = { fg = "#8C8C8C", bg = "#8C8C8C" }
+marker_marked = { fg = "#D8D8D8", bg = "#D8D8D8" }
+marker_selected = { fg = "#FFFFFF", bg = "#FFFFFF" }
 marker_symbol = "│"
-count_copied = { fg = "#000000", bg = "#ffffff", bold = true }
-count_cut = { fg = "#000000", bg = "#9e9e9e", bold = true }
-count_selected = { fg = "#000000", bg = "#d0d0d0", bold = true }
+count_copied = { fg = "#000000", bg = "#FFFFFF", bold = true }
+count_cut = { fg = "#000000", bg = "#8C8C8C", bold = true }
+count_selected = { fg = "#000000", bg = "#D8D8D8", bold = true }
 border_symbol = "│"
-border_style = { fg = "#5a5a5a" }
+border_style = { fg = "#333333" }
 syntect_theme = ""
 
 [indicator]
@@ -35,45 +35,45 @@ preview = { underline = true }
 padding = { open = "", close = "" }
 
 [tabs]
-active = { fg = "#000000", bg = "#ffffff", bold = true }
-inactive = { fg = "#bdbdbd", bg = "reset" }
+active = { fg = "#000000", bg = "#FFFFFF", bold = true }
+inactive = { fg = "#8C8C8C", bg = "reset" }
 sep_inner = { open = "", close = "" }
 sep_outer = { open = "", close = "" }
 
 [mode]
-normal_main = { fg = "#000000", bg = "#ffffff", bold = true }
-normal_alt = { fg = "#ffffff", bg = "#2a2a2a" }
-select_main = { fg = "#000000", bg = "#d0d0d0", bold = true }
-select_alt = { fg = "#d0d0d0", bg = "#2a2a2a" }
-unset_main = { fg = "#000000", bg = "#9e9e9e", bold = true }
-unset_alt = { fg = "#9e9e9e", bg = "#2a2a2a" }
+normal_main = { fg = "#000000", bg = "#FFFFFF", bold = true }
+normal_alt = { fg = "#FFFFFF", bg = "#333333" }
+select_main = { fg = "#000000", bg = "#D8D8D8", bold = true }
+select_alt = { fg = "#D8D8D8", bg = "#333333" }
+unset_main = { fg = "#000000", bg = "#8C8C8C", bold = true }
+unset_alt = { fg = "#8C8C8C", bg = "#333333" }
 
 [status]
 overall = {}
 sep_left = { open = "", close = "" }
 sep_right = { open = "", close = "" }
-perm_sep = { fg = "#5a5a5a" }
-perm_type = { fg = "#ffffff", bold = true }
-perm_read = { fg = "#d0d0d0" }
-perm_write = { fg = "#ffffff", bold = true }
-perm_exec = { fg = "#9e9e9e" }
+perm_sep = { fg = "#333333" }
+perm_type = { fg = "#FFFFFF", bold = true }
+perm_read = { fg = "#D8D8D8" }
+perm_write = { fg = "#FFFFFF", bold = true }
+perm_exec = { fg = "#8C8C8C" }
 progress_label = { bold = true }
-progress_normal = { fg = "#ffffff", bg = "#2a2a2a" }
-progress_error = { fg = "#000000", bg = "#ffffff", bold = true }
+progress_normal = { fg = "#FFFFFF", bg = "#333333" }
+progress_error = { fg = "#000000", bg = "#FFFFFF", bold = true }
 
 [which]
-border = { fg = "#9e9e9e" }
+border = { fg = "#8C8C8C" }
 cols = 3
 mask = {}
-cand = { fg = "#ffffff", bold = true }
-rest = { fg = "#9e9e9e" }
-desc = { fg = "#d0d0d0" }
+cand = { fg = "#FFFFFF", bold = true }
+rest = { fg = "#8C8C8C" }
+desc = { fg = "#D8D8D8" }
 separator = "  "
-separator_style = { fg = "#5a5a5a" }
+separator_style = { fg = "#333333" }
 
 [confirm]
-border = { fg = "#9e9e9e" }
-title = { fg = "#ffffff", bold = true }
+border = { fg = "#8C8C8C" }
+title = { fg = "#FFFFFF", bold = true }
 body = {}
 list = {}
 btn_yes = { reversed = true }
@@ -81,54 +81,54 @@ btn_no = {}
 btn_labels = [ "  [Y]es  ", "  (N)o  " ]
 
 [spot]
-border = { fg = "#9e9e9e" }
-title = { fg = "#ffffff", bold = true }
-tbl_col = { fg = "#ffffff" }
-tbl_cell = { fg = "#000000", bg = "#ffffff" }
+border = { fg = "#8C8C8C" }
+title = { fg = "#FFFFFF", bold = true }
+tbl_col = { fg = "#FFFFFF" }
+tbl_cell = { fg = "#000000", bg = "#FFFFFF" }
 
 [notify]
-title_info = { fg = "#ffffff", bold = true }
-title_warn = { fg = "#d0d0d0", bold = true }
-title_error = { fg = "#000000", bg = "#ffffff", bold = true }
+title_info = { fg = "#FFFFFF", bold = true }
+title_warn = { fg = "#D8D8D8", bold = true }
+title_error = { fg = "#000000", bg = "#FFFFFF", bold = true }
 icon_info = ""
 icon_warn = ""
 icon_error = ""
 
 [pick]
-border = { fg = "#9e9e9e" }
-active = { fg = "#ffffff", bold = true }
+border = { fg = "#8C8C8C" }
+active = { fg = "#FFFFFF", bold = true }
 inactive = {}
 
 [input]
-border = { fg = "#9e9e9e" }
-title = { fg = "#ffffff", bold = true }
+border = { fg = "#8C8C8C" }
+title = { fg = "#FFFFFF", bold = true }
 value = {}
 selected = { reversed = true }
 
 [cmp]
-border = { fg = "#9e9e9e" }
+border = { fg = "#8C8C8C" }
 active = { reversed = true }
 inactive = {}
 
 [tasks]
-border = { fg = "#9e9e9e" }
-title = { fg = "#ffffff", bold = true }
-hovered = { fg = "#ffffff", bold = true }
+border = { fg = "#8C8C8C" }
+title = { fg = "#FFFFFF", bold = true }
+hovered = { fg = "#FFFFFF", bold = true }
 
 [help]
-border = { fg = "#9e9e9e" }
-chord = { fg = "#ffffff", bold = true }
+border = { fg = "#8C8C8C" }
+chord = { fg = "#FFFFFF", bold = true }
 action = {}
 hovered = { reversed = true, bold = true }
 
 [filetype]
 rules = [
-	{ mime = "**/image/*", fg = "#d0d0d0" },
-	{ mime = "**/{audio,video}/*", fg = "#bdbdbd", bold = true },
-	{ mime = "**/application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", fg = "#9e9e9e", bold = true },
-	{ mime = "**/application/{pdf,doc,rtf}", fg = "#d0d0d0", underline = true },
-	{ url = "*", is = "orphan", fg = "#000000", bg = "#ffffff" },
-	{ url = "*", is = "exec", fg = "#ffffff", bold = true },
-	{ url = "*/", is = "dummy", fg = "#000000", bg = "#ffffff" },
-	{ url = "*/", fg = "#ffffff", bold = true },
+	{ mime = "**/image/*", fg = "#D8D8D8" },
+	{ mime = "**/{audio,video}/*", fg = "#8C8C8C", bold = true },
+	{ mime = "**/application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", fg = "#8C8C8C", bold = true },
+	{ mime = "**/application/{pdf,doc,rtf}", fg = "#D8D8D8", underline = true },
+	{ url = "*", is = "orphan", fg = "#000000", bg = "#FFFFFF" },
+	{ url = "*", is = "exec", fg = "#FFFFFF", bold = true },
+	{ url = "*/", is = "dummy", fg = "#000000", bg = "#FFFFFF" },
+	{ url = "*/", fg = "#FFFFFF", bold = true },
 ]
