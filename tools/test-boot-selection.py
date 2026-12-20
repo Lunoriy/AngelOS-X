@@ -154,6 +154,15 @@ def main() -> int:
             check(f"angelos.boot={mode} -> play no-op", out.returncode == 0 and not fx.mpv_log.exists())
         fx.cmdline.write_text("root=UUID=test angelos.boot=normal\n", encoding="utf-8")
 
+        # Safe graphics kernel parameters keep the splash and never call mpv.
+        for param in ("nomodeset", "angelos.safe=1", "angelos.gpu=off", "angelos.gpu=none"):
+            fx.cmdline.write_text(f"root=UUID=test {param}\n", encoding="utf-8")
+            check(f"{param} -> splash", fx.run("--mode").stdout.strip() == "splash")
+            fx.mpv_log.unlink(missing_ok=True)
+            out = fx.run("play")
+            check(f"{param} -> play no-op", out.returncode == 0 and not fx.mpv_log.exists())
+        fx.cmdline.write_text("root=UUID=test angelos.boot=normal\n", encoding="utf-8")
+
         # Legacy layout: keys in boot.conf when boot-video.conf is absent.
         missing_video_conf = base / "no-video.conf"
         env_conf = {
