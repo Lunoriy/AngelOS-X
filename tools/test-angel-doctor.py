@@ -202,6 +202,19 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
         "archive": str(backup_archive),
     }) + "\n")
 
+    write(root / "etc/passwd",
+          "root:x:0:0:root:/root:/bin/bash\n"
+          "angel:x:1000:1000:AngelOS User:/home/angel:/bin/zsh\n")
+    write(root / "etc/group",
+          "root:x:0:\n"
+          "wheel:x:10:angel\n"
+          "video:x:986:angel\n"
+          "audio:x:985:angel\n"
+          "angel:x:1000:\n")
+    write(root / "etc/shadow",
+          "root:!*:19000:0:99999:7:::\n"
+          "angel:$6$fakehash$fake:19000:0:99999:7:::\n")
+
     write(root / "proc/asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n")
     write(root / "proc/modules", "")
     (root / "sys/class/net/wlan0/wireless").mkdir(parents=True, exist_ok=True)
@@ -228,6 +241,7 @@ def run_doctor(root: Path, home: Path, bin_dir: Path, args: tuple[str, ...] = ()
         "HOME": str(home),
         "ANGEL_DOCTOR_ROOT": str(root),
         "ANGEL_DOCTOR_HOME": str(home),
+        "ANGEL_DOCTOR_USER": "angel",
         "NO_COLOR": "1",
         "TERM": "dumb",
         "LC_ALL": "C",
@@ -381,6 +395,35 @@ def main() -> int:
         check("WARN scenario: summary shows warnings",
               "Summary:" in res_w.stdout and "warned." in res_w.stdout)
 
+        # ------------------------------------------- users checks (WARN/FAIL)
+        nopw_dir = base / "nopw"
+        root_pw, home_pw, bin_pw = make_fixture(nopw_dir / "sys")
+        shadow = root_pw / "etc/shadow"
+        shadow.write_text(shadow.read_text(encoding="utf-8").replace(
+            "angel:$6$fakehash$fake:19000", "angel::19000"), encoding="utf-8")
+        shadow.chmod(0o600)
+        res_pw = run_doctor(root_pw, home_pw, bin_pw)
+        check("users password missing: exit code 1", res_pw.returncode == 1, f"rc={res_pw.returncode}")
+        check("users password missing: WARN without FAIL",
+              "User angel has no password set" in res_pw.stdout and "[FAIL]" not in res_pw.stdout,
+              res_pw.stdout[:900])
+
+        nowheel_dir = base / "nowheel"
+        root_nw, home_nw, bin_nw = make_fixture(nowheel_dir / "sys")
+        groups_file = root_nw / "etc/group"
+        groups_file.write_text(groups_file.read_text(encoding="utf-8").replace(
+            "wheel:x:10:angel\n", "wheel:x:10:\n"), encoding="utf-8")
+        res_nw = run_doctor(root_nw, home_nw, bin_nw)
+        check("users accounts without wheel user: exit code 2", res_nw.returncode == 2,
+              f"rc={res_nw.returncode}")
+        check("users accounts without wheel user: FAIL",
+              "No regular user is in the wheel group" in res_nw.stdout, res_nw.stdout[:900])
+
+        res_nohome = run_doctor(root_nw, base / "missing-home", bin_nw)
+        check("users home missing: FAIL with message",
+              "[FAIL]" in res_nohome.stdout and "Home directory is missing" in res_nohome.stdout,
+              res_nohome.stdout[:900])
+
         # -------------------------------------------------- FAIL (exit 2)
         fail_dir = base / "fail"
         reduced = [p for p in package_names() if p not in ("hyprland", "libva-intel-driver", "intel-media-driver")]
@@ -468,7 +511,8 @@ def main() -> int:
                             "printing.default",
                             "gpu.drivers", "gaming.vulkan", "gaming.steam",
                             "gaming.multilib", "audio", "wlan", "system.settings",
-                            "home.write", "config.write", "backup", "logs"}
+                            "home.write", "config.write", "backup", "users.accounts",
+                            "users.home", "users.password", "logs"}
             check("JSON OK: expected check ids", expected_ids <= ids, str(sorted(expected_ids - ids)))
             check("JSON OK: each check has a message",
                   all(item.get("message") for item in data.get("checks", [])))

@@ -7,6 +7,8 @@ writing anything. Errors become one English line in a dialog.
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from settings_core import (
     ROLES,
     SettingsError,
     SystemState,
+    username_error,
 )
 
 DATE_LABELS = {
@@ -32,10 +35,11 @@ MODE_VALUES = ["color", "mono"]
 
 
 class SettingsController:
-    def __init__(self, state: SystemState, ui, privileged_runner=None):
+    def __init__(self, state: SystemState, ui, privileged_runner=None, user_runner=None):
         self.state = state
         self.ui = ui
         self._privileged_runner = privileged_runner
+        self._user_runner = user_runner
 
     # -- helpers ------------------------------------------------------------
     def _guard(self, func, *args) -> bool:
@@ -322,4 +326,166 @@ class SettingsController:
             return False
         text = self.state.apply_glass_alpha(number)
         self.ui.message("Glass strength", f"Glass strength set to {text}.", "ok", wait=False)
+        return True
+
+    # -- users ---------------------------------------------------------------
+    def _user_tool(self) -> Path:
+        override = os.environ.get("ANGELOS_USER_TOOL", "").strip()
+        if override:
+            return Path(override)
+        return Path(__file__).resolve().parent.parent / "tools" / "angel-user.py"
+
+    def _user_apply(self, action: list[str], input_text: str | None = None) -> str:
+        """Run an account change; production writes always use pkexec."""
+        tool = self._user_tool()
+        command = ["pkexec", str(tool), *action]
+        if self._user_runner is not None:
+            rc, out, err = self._user_runner(command, input_text)
+        elif self.state.root is not None:
+            env = dict(self.state.env)
+            env.update({
+                "ANGEL_USER_ROOT": str(self.state.root),
+                "ANGEL_USER_ALLOW_NONROOT": "1",
+                "LC_ALL": "C",
+            })
+            try:
+                proc = subprocess.run(
+                    [sys.executable, str(tool), *action], input=input_text,
+                    capture_output=True, text=True, timeout=60.0, env=env,
+                )
+            except FileNotFoundError:
+                raise SettingsError("The angel user tool is missing.")
+            except subprocess.TimeoutExpired:
+                raise SettingsError("The account action timed out.")
+            rc, out, err = proc.returncode, proc.stdout, proc.stderr
+        else:
+            rc, out, err = self.state.run_cmd(command, timeout=120.0, input_text=input_text)
+        if rc != 0:
+            line = ""
+            for candidate in (err or "").splitlines():
+                if candidate.strip():
+                    line = candidate.strip()
+                    break
+            if not line and out.strip():
+                line = out.strip().splitlines()[-1].strip()
+            raise SettingsError(line or f"Could not run account action: {action[0]}.")
+        return " ".join(action)
+
+    def _prompt_new_password(self, name: str) -> str | None:
+        first = self.ui.prompt(
+            f"New password for {name}", secret=True,
+            hint="The password is never shown or logged.",
+        )
+        if first is None:
+            return None
+        if not first:
+            raise SettingsError("Password must not be empty.")
+        second = self.ui.prompt("Repeat password", secret=True)
+        if second is None:
+            return None
+        if first != second:
+            raise SettingsError("Passwords do not match.")
+        return first
+
+    def _account(self, name: str):
+        account = self.state.users_section().account(name)
+        if account is None:
+            raise SettingsError(f"User not found: {name}")
+        return account
+
+    def manage_user(self, name: str) -> bool:
+        return self._guard(self._manage_user, name)
+
+    def _manage_user(self, name: str) -> bool:
+        section = self.state.users_section()
+        actions = section.actions_for(name)
+        index = self.ui.choose(
+            f"User {name}", [action.label for action in actions], 0,
+            descriptions=[action.description for action in actions],
+        )
+        if index is None or not 0 <= index < len(actions):
+            return False
+        key = actions[index].key
+        if key.startswith("user-passwd:"):
+            return self._edit_user_password(name)
+        if key.startswith(("user-lock:", "user-unlock:")):
+            return self._toggle_user_lock(name)
+        if key.startswith("user-groups:"):
+            return self._show_user_groups(name)
+        return False
+
+    def add_user(self) -> bool:
+        return self._guard(self._add_user)
+
+    def _add_user(self) -> bool:
+        name = self.ui.prompt("New user name", hint="lowercase letters, digits, _ or -")
+        if name is None:
+            return False
+        name = name.strip()
+        error = username_error(name)
+        if error:
+            raise SettingsError(error)
+        if self.state.users_section().account(name) is not None:
+            raise SettingsError(f"User already exists: {name}")
+        password = self._prompt_new_password(name)
+        if password is None:
+            return False
+        if not self._confirm(f"Create user {name} with a home directory and password?"):
+            return False
+        self._user_apply(["add", name], input_text=password + "\n")
+        self.ui.message("Create user", f"Created user {name}.", "ok", wait=False)
+        return True
+
+    def edit_user_password(self, name: str) -> bool:
+        return self._guard(self._edit_user_password, name)
+
+    def _edit_user_password(self, name: str) -> bool:
+        error = username_error(name)
+        if error:
+            raise SettingsError(error)
+        account = self._account(name)
+        if account.is_uid0:
+            raise SettingsError(f"Refusing to change the password of UID 0 account: {name}")
+        password = self._prompt_new_password(name)
+        if password is None:
+            return False
+        if not self._confirm(f"Set a new password for {name}?"):
+            return False
+        self._user_apply(["passwd", name], input_text=password + "\n")
+        self.ui.message("Change password", f"Password updated for {name}.", "ok", wait=False)
+        return True
+
+    def toggle_user_lock(self, name: str) -> bool:
+        return self._guard(self._toggle_user_lock, name)
+
+    def _toggle_user_lock(self, name: str) -> bool:
+        error = username_error(name)
+        if error:
+            raise SettingsError(error)
+        account = self._account(name)
+        if account.is_uid0:
+            raise SettingsError(f"Refusing to change UID 0 account: {name}")
+        locking = not account.locked
+        action = "lock" if locking else "unlock"
+        word = "Lock" if locking else "Unlock"
+        if not self._confirm(f"{word} the password of {name}?"):
+            return False
+        self._user_apply([action, name])
+        self.ui.message(
+            f"{word} account",
+            f"{'Locked' if locking else 'Unlocked'} user {name}.",
+            "ok", wait=False,
+        )
+        return True
+
+    def show_user_groups(self, name: str) -> bool:
+        return self._guard(self._show_user_groups, name)
+
+    def _show_user_groups(self, name: str) -> bool:
+        error = username_error(name)
+        if error:
+            raise SettingsError(error)
+        account = self._account(name)
+        groups = " ".join(account.groups) if account.groups else "-"
+        self.ui.message("Groups", f"{name}: {groups}", "info", wait=False)
         return True

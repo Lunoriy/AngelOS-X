@@ -50,6 +50,7 @@ class SettingsApp:
             ("network", "Network"),
             ("apps", "Default Apps"),
             ("look", "Appearance"),
+            ("users", "Users"),
         ]
         self.selected = 0
         self.offset = 0
@@ -103,6 +104,11 @@ class SettingsApp:
                     f"Default {labels[role].lower()} from installed .desktop entries.")
                 for role in ROLES
             ]
+        if self.section == "users":
+            return [
+                Row(row.key, row.label, row.value, row.description)
+                for row in state.users_section().rows()
+            ]
         return [
             Row("color_mode", "Light / dark (Dawn / Mono)", state.color_mode(),
                 "Dawn is the colored theme, Mono is black, gray and white."),
@@ -130,7 +136,7 @@ class SettingsApp:
             list_height = max(5, body_height - 5)
             self.draw_rows(body_y, 0, list_height, screen.w, rows)
             self.draw_description(body_y + list_height, 0, 5, screen.w, rows)
-        screen.footer("1-5 Sections · ↑↓ Select · Enter change · r Refresh · q Quit")
+        screen.footer("1-6 Sections · ↑↓ Select · Enter change · r Refresh · q Quit")
         screen.end()
 
     def draw_rows(self, y: int, x: int, height: int, width: int, rows: list[Row]):
@@ -188,9 +194,12 @@ class SettingsApp:
             "hostname": self.controller.edit_hostname,
             "color_mode": self.controller.edit_color_mode,
             "glass": self.controller.edit_glass,
+            "user-add": self.controller.add_user,
         }
         if key in actions:
             actions[key]()
+        elif key.startswith("user:"):
+            self.controller.manage_user(key.split(":", 1)[1])
         elif key in ROLES:
             self.controller.edit_default_app(key)
         self.refresh()

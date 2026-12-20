@@ -15,18 +15,21 @@ or `angelos-settings` (the launcher uses `angel settings` too).
 | Default Apps | Browser, file manager, terminal, player | `xdg-settings` and `xdg-mime` with installed `.desktop` entries |
 | Appearance | Dawn / Mono | `angel color set color\|mono` |
 | Appearance | Glass strength | `~/.config/angelos/settings.conf` (`GLASS_ALPHA`) written by `angel_glass.py` |
+| Users | Create, password, lock/unlock, groups | `angel-user.py` through `pkexec` |
 
 Every change asks for confirmation first. System files are written by
 `settings_core.py apply ...` through `pkexec`; user-level changes use the
-existing `angel` CLI, `angel_glass.py` or user config. Errors are one English line. Nothing is
-cached: each row shows the current system state.
+existing `angel` CLI, `angel_glass.py` or user config. Account changes run
+`/usr/share/angelos/tools/angel-user.py` through `pkexec`; passwords go to the
+child over stdin only. Errors are one English line. Nothing is cached: each row
+shows the current system state.
 
 ## Files
 
 | Path | Purpose |
 | --- | --- |
 | `/usr/local/bin/angelos-settings`, `/usr/local/bin/angel-settings` | starters |
-| `/usr/share/angelos/settings/settings_core.py` | validation, readers, atomic writers, `apply` CLI |
+| `/usr/share/angelos/settings/settings_core.py` | validation, readers, Users data model, atomic writers, `apply` CLI |
 | `/usr/share/angelos/settings/settings_controller.py` | dialog flow and confirmation before every write |
 | `/usr/share/angelos/settings/settings_ui.py` | terminal interface |
 | `/usr/share/angelos/settings/tests/test_settings.py` | offline tests with a temporary root |

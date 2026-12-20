@@ -22,6 +22,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 VALUE_KINDS = ("locale", "keymap", "timezone", "hostname", "ntp")
@@ -74,6 +76,9 @@ KEYMAP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 LAYOUT_RE = re.compile(r"^[A-Za-z0-9_-]+(?:,[A-Za-z0-9_-]+)*$")
 TZ_RE = re.compile(r"^[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*$")
 HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+RESERVED_NAMES = ("root", "nobody")
+STANDARD_GROUPS = ("wheel", "video", "audio", "networkmanager")
 DESKTOP_ID_RE = re.compile(r"^[A-Za-z0-9._+-]+\.desktop$")
 DESKTOP_LAYOUT_RE = re.compile(r'(kb_layout\s*=\s*")[^"]*(")')
 
@@ -165,12 +170,14 @@ class SystemState:
     def user_settings(self) -> Path:
         return self.home / ".config" / "angelos" / "settings.conf"
 
-    def run_cmd(self, args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
+    def run_cmd(self, args: list[str], timeout: float = 30.0,
+                input_text: str | None = None) -> tuple[int, str, str]:
         if self._run is not None:
             return self._run(args)
         try:
             proc = subprocess.run(
-                args, capture_output=True, text=True, timeout=timeout, env=self.env,
+                args, input=input_text, capture_output=True, text=True, timeout=timeout,
+                env=self.env,
             )
             return proc.returncode, proc.stdout, proc.stderr
         except FileNotFoundError:
@@ -603,6 +610,13 @@ class SystemState:
             raise SettingsError(f"Could not change glass strength: {exc}")
         return text
 
+    # -- users (read-only model) -------------------------------------------
+    def accounts(self) -> tuple[UserAccount, ...]:
+        return load_accounts(self.root)
+
+    def users_section(self) -> UsersSection:
+        return UsersSection(accounts=self.accounts())
+
     # -- privileged writes --------------------------------------------------
     def apply_system(self, kind: str, value: str) -> str:
         if kind not in VALUE_KINDS:
@@ -626,6 +640,243 @@ class SystemState:
             raise SettingsError("NTP value must be on or off.")
         self.apply_ntp(flag)
         return "on" if flag else "off"
+
+
+def username_error(name: str) -> str | None:
+    """Return an English error line, or None when the name is valid POSIX."""
+    if not isinstance(name, str) or not name:
+        return "Enter a user name."
+    if not USERNAME_RE.fullmatch(name):
+        return (
+            "Invalid user name. Use 1-32 lowercase letters, digits, '_' or '-', "
+            "starting with a letter or '_'."
+        )
+    if name in RESERVED_NAMES:
+        return f"Reserved account name: {name}"
+    return None
+
+
+def validate_username(name: str) -> str:
+    error = username_error(name)
+    if error:
+        raise SettingsError(error)
+    return name
+
+
+@dataclass(frozen=True)
+class UserAccount:
+    name: str
+    uid: int
+    gid: int
+    home: str
+    shell: str
+    groups: tuple[str, ...] = ()
+    password: str = "not set"
+
+    @property
+    def password_status(self) -> str:
+        return self.password
+
+    @property
+    def locked(self) -> bool:
+        return self.password == "locked"
+
+    @property
+    def is_uid0(self) -> bool:
+        return self.uid == 0
+
+    @property
+    def in_wheel(self) -> bool:
+        return "wheel" in self.groups
+
+
+@dataclass(frozen=True)
+class UserAction:
+    key: str
+    label: str
+    description: str
+
+
+@dataclass(frozen=True)
+class SectionRow:
+    key: str
+    label: str
+    value: str
+    description: str
+
+
+DEFAULT_USER_ACTIONS: tuple[UserAction, ...] = (
+    UserAction("user-add", "Create user",
+               "Create a local account with a home directory and password."),
+    UserAction("user-refresh", "Refresh list", "Reload accounts from the system."),
+)
+
+
+def account_actions(account: UserAccount) -> tuple[UserAction, ...]:
+    lock_label = "Unlock account" if account.locked else "Lock account"
+    lock_key = "user-unlock" if account.locked else "user-lock"
+    return (
+        UserAction(f"user-passwd:{account.name}", "Change password",
+                   f"Set a new password for {account.name}. The password is sent over stdin."),
+        UserAction(f"{lock_key}:{account.name}", lock_label,
+                   f"{'Unlock' if account.locked else 'Lock'} the password of {account.name}."),
+        UserAction(f"user-groups:{account.name}", "Show groups",
+                   f"Show the group memberships of {account.name}."),
+    )
+
+
+def _users_root(root: str | Path | None = None) -> Path:
+    if root is not None and str(root):
+        return Path(root)
+    value = os.environ.get("ANGEL_USER_ROOT", "").strip()
+    return Path(value) if value else Path("/")
+
+
+def _user_accounts(root: Path) -> list[dict[str, object]]:
+    accounts: list[dict[str, object]] = []
+    for line in _read_text(root / "etc/passwd").splitlines():
+        fields = line.split(":")
+        if len(fields) < 7 or not fields[0]:
+            continue
+        try:
+            uid = int(fields[2])
+            gid = int(fields[3])
+        except ValueError:
+            continue
+        accounts.append({
+            "name": fields[0], "passwd": fields[1], "uid": uid, "gid": gid,
+            "home": fields[5], "shell": fields[6],
+        })
+    return accounts
+
+
+def _user_groups(root: Path) -> tuple[dict[str, tuple[int, tuple[str, ...]]], list[str]]:
+    groups: dict[str, tuple[int, tuple[str, ...]]] = {}
+    order: list[str] = []
+    for line in _read_text(root / "etc/group").splitlines():
+        fields = line.split(":")
+        if len(fields) < 4 or not fields[0]:
+            continue
+        try:
+            gid = int(fields[2])
+        except ValueError:
+            continue
+        members = tuple(member for member in fields[3].split(",") if member)
+        groups[fields[0]] = (gid, members)
+        order.append(fields[0])
+    return groups, order
+
+
+def _user_shadow(root: Path) -> dict[str, str]:
+    shadow: dict[str, str] = {}
+    for line in _read_text(root / "etc/shadow").splitlines():
+        fields = line.split(":")
+        if len(fields) >= 2 and fields[0]:
+            shadow[fields[0]] = fields[1]
+    return shadow
+
+
+def _user_password_status(entry: dict[str, object], shadow: dict[str, str]) -> str:
+    name = str(entry["name"])
+    if name in shadow:
+        value = shadow[name]
+    else:
+        passwd_value = str(entry.get("passwd", ""))
+        value = "" if passwd_value == "x" else passwd_value
+    if not value:
+        return "not set"
+    if value.startswith(("!", "*")):
+        return "locked"
+    return "set"
+
+
+def _user_groups_for(entry: dict[str, object],
+                     groups: dict[str, tuple[int, tuple[str, ...]]],
+                     order: list[str]) -> tuple[str, ...]:
+    result: list[str] = []
+    gid = int(entry["gid"])
+    name = str(entry["name"])
+    for group_name in order:
+        group_gid, _members = groups[group_name]
+        if group_gid == gid and group_name not in result:
+            result.append(group_name)
+            break
+    for group_name in order:
+        _gid, members = groups[group_name]
+        if name in members and group_name not in result:
+            result.append(group_name)
+    return tuple(result)
+
+
+def load_accounts(root: str | Path | None = None) -> tuple[UserAccount, ...]:
+    """Read local accounts from passwd, group and shadow (read-only)."""
+    base = _users_root(root)
+    groups, order = _user_groups(base)
+    shadow = _user_shadow(base)
+    accounts: list[UserAccount] = []
+    for entry in _user_accounts(base):
+        accounts.append(UserAccount(
+            name=str(entry["name"]),
+            uid=int(entry["uid"]),
+            gid=int(entry["gid"]),
+            home=str(entry["home"]),
+            shell=str(entry["shell"]),
+            groups=_user_groups_for(entry, groups, order),
+            password=_user_password_status(entry, shadow),
+        ))
+    return tuple(accounts)
+
+
+def wheel_users(accounts: tuple[UserAccount, ...] | list[UserAccount]) -> tuple[str, ...]:
+    return tuple(account.name for account in accounts if account.uid != 0 and account.in_wheel)
+
+
+@dataclass(frozen=True)
+class UsersSection:
+    """Data model for the Users section of the settings app."""
+
+    accounts: tuple[UserAccount, ...] = ()
+    actions: tuple[UserAction, ...] = DEFAULT_USER_ACTIONS
+
+    @property
+    def title(self) -> str:
+        return "Users"
+
+    @property
+    def count(self) -> int:
+        return len(self.accounts)
+
+    @property
+    def wheel_users(self) -> tuple[str, ...]:
+        return wheel_users(self.accounts)
+
+    def account(self, name: str) -> UserAccount | None:
+        return next((account for account in self.accounts if account.name == name), None)
+
+    def actions_for(self, name: str) -> tuple[UserAction, ...]:
+        account = self.account(name)
+        if account is None:
+            raise SettingsError(f"User not found: {name}")
+        return account_actions(account)
+
+    def rows(self) -> list[SectionRow]:
+        rows = [
+            SectionRow(action.key, action.label, "->", action.description)
+            for action in self.actions
+        ]
+        for account in self.accounts:
+            rows.append(SectionRow(
+                f"user:{account.name}",
+                account.name,
+                f"UID {account.uid} - {account.password}",
+                f"Groups: {', '.join(account.groups) or '-'}  Home: {account.home}  "
+                f"Shell: {account.shell}",
+            ))
+        return rows
+
+
+def load_users_section(root: str | Path | None = None) -> UsersSection:
+    return UsersSection(accounts=load_accounts(root))
 
 
 def cli_main(argv: list[str] | None = None) -> int:

@@ -30,7 +30,7 @@ HELP_COMMANDS = (
     "center", "bar", "glass", "vd", "vencord", "firefox-theme", "media",
     "vlc", "files", "bt", "net", "audio", "settings", "launcher", "keybinds",
     "screenshot", "record", "clip", "preset", "status", "monitor",
-    "dashboard", "boot", "channel", "update", "backup", "restore", "install",
+    "dashboard", "boot", "channel", "update", "backup", "restore", "user", "install",
     "config", "theme", "color", "transparency", "profile", "history", "doctor",
     "logs", "version", "help",
 )
@@ -229,6 +229,21 @@ def test_dispatch() -> None:
             })
             check(f"{command} reaches the backup tool",
                   proc.returncode == 0 and proc.stdout.strip() == f"backup:{command} --foo bar",
+                  f"rc={proc.returncode} out={proc.stdout.strip()!r} err={proc.stderr.strip()!r}")
+
+        fake_user = stub_dir / "fake-user.py"
+        fake_user.write_text(
+            "import sys\n"
+            "print('user:' + ' '.join(sys.argv[1:]))\n",
+            encoding="utf-8",
+        )
+        for command in ("user", "users"):
+            proc = run([BASH, str(CORE), command, "list", "--json"], {
+                **env,
+                "ANGELOS_USER_TOOL": str(fake_user),
+            })
+            check(f"{command} reaches the user tool",
+                  proc.returncode == 0 and proc.stdout.strip() == "user:list --json",
                   f"rc={proc.returncode} out={proc.stdout.strip()!r} err={proc.stderr.strip()!r}")
 
 

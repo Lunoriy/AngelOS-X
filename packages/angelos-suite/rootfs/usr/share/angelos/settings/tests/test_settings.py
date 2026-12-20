@@ -154,6 +154,25 @@ def make_fixture(base: Path):
 
     write(root / "etc/locale.gen", "#de_DE.UTF-8 UTF-8\nen_US.UTF-8 UTF-8\n#fr_FR.UTF-8 UTF-8\n")
     write(root / "etc/locale.conf", 'LANG="en_US.UTF-8"\n')
+    write(root / "etc/passwd",
+          "root:x:0:0:root:/root:/bin/bash\n"
+          "admin:x:1000:1000:Admin:/home/admin:/bin/zsh\n"
+          "alice:x:1001:1001:Alice:/home/alice:/bin/zsh\n"
+          "bob:x:1002:1002:Bob:/home/bob:/bin/zsh\n")
+    write(root / "etc/group",
+          "root:x:0:\n"
+          "wheel:x:10:admin,alice\n"
+          "video:x:986:admin\n"
+          "audio:x:985:admin\n"
+          "networkmanager:x:984:admin\n"
+          "admin:x:1000:\n"
+          "alice:x:1001:\n"
+          "bob:x:1002:\n")
+    write(root / "etc/shadow",
+          "root:!*:19000:0:99999:7:::\n"
+          "admin:$6$existing$admin:19000:0:99999:7:::\n"
+          "alice:!$6$existing$alice:19000:0:99999:7:::\n"
+          "bob::19000:0:99999:7:::\n")
     write(root / "etc/vconsole.conf", "KEYMAP=us\nFONT=lat9w-16\n")
     write(root / "etc/hostname", "angelos\n")
     write(root / "etc/hosts",
@@ -486,6 +505,133 @@ def test_controller_writes(base: Path) -> None:
           (root / "etc/hostname").read_text(encoding="utf-8") == before)
 
 
+def test_users(base: Path) -> None:
+    _root, _home, _bin, _state, env = make_fixture(base / "users")
+    state = SystemState(env=env)
+    tool = SETTINGS_DIR.parent / "tools" / "angel-user.py"
+
+    section = state.users_section()
+    check("users model: title is Users", section.title == "Users", section.title)
+    check("users model: all accounts listed", section.count == 4, str(section.count))
+    admin = section.account("admin")
+    check("users model: admin parsed with groups, home, shell",
+          admin is not None and admin.uid == 1000 and admin.home == "/home/admin"
+          and admin.shell == "/bin/zsh"
+          and admin.groups == ("admin", "wheel", "video", "audio", "networkmanager"),
+          repr(admin))
+    alice = section.account("alice")
+    bob = section.account("bob")
+    check("users model: password statuses set, locked, not set",
+          admin is not None and admin.password_status == "set"
+          and alice is not None and alice.locked and alice.password_status == "locked"
+          and bob is not None and bob.password_status == "not set",
+          f"{admin} {alice} {bob}")
+    check("users model: wheel users exclude root", section.wheel_users == ("admin", "alice"),
+          repr(section.wheel_users))
+    rows = section.rows()
+    check("users model: rows have actions and accounts",
+          [row.key for row in rows] == ["user-add", "user-refresh", "user:root", "user:admin",
+                                        "user:alice", "user:bob"],
+          repr([row.key for row in rows]))
+    check("users model: account row shows UID, status and description",
+          any(row.key == "user:admin" and "1000" in row.value and "set" in row.value
+              and "Groups: admin, wheel" in row.description for row in rows), repr(rows))
+    check("users model: account actions depend on lock state",
+          [action.key for action in section.actions_for("admin")]
+          == ["user-passwd:admin", "user-lock:admin", "user-groups:admin"]
+          and section.actions_for("alice")[1].key == "user-unlock:alice",
+          repr(section.actions_for("alice")))
+
+    calls: list[tuple[list[str], str | None]] = []
+
+    def runner(command, input_text):
+        calls.append((list(command), input_text))
+        return 0, "ok\n", ""
+
+    password = "Settings-Secret-42!"
+    ui = FakeUI(prompts=["newbie", password, password], confirms=[True])
+    check("users controller: create user confirmed and applied",
+          SettingsController(state, ui, user_runner=runner).add_user() is True)
+    command, sent = calls[-1]
+    check("users controller: create uses pkexec and the user tool",
+          command == ["pkexec", str(tool), "add", "newbie"], repr(command))
+    check("users controller: create sends password over stdin only",
+          sent == password + "\n" and password not in " ".join(command), repr(sent))
+    check("users controller: create shows success line",
+          ui.messages and "Created user newbie." in ui.messages[-1][1], repr(ui.messages[-1:]))
+
+    ui = FakeUI(prompts=[password, password], confirms=[True])
+    check("users controller: password change confirmed and applied",
+          SettingsController(state, ui, user_runner=runner).edit_user_password("admin") is True)
+    command, sent = calls[-1]
+    check("users controller: password uses pkexec passwd and stdin",
+          command == ["pkexec", str(tool), "passwd", "admin"] and sent == password + "\n"
+          and password not in " ".join(command), repr((command, sent)))
+
+    ui = FakeUI(choices=[0], prompts=[password, password], confirms=[True])
+    check("users controller: account menu changes password",
+          SettingsController(state, ui, user_runner=runner).manage_user("admin") is True
+          and calls[-1][0] == ["pkexec", str(tool), "passwd", "admin"], repr(calls[-1]))
+
+    ui = FakeUI(confirms=[True])
+    check("users controller: lock confirmed and applied",
+          SettingsController(state, ui, user_runner=runner).toggle_user_lock("admin") is True
+          and calls[-1][0] == ["pkexec", str(tool), "lock", "admin"], repr(calls[-1]))
+    check("users controller: lock shows success line",
+          ui.messages and "Locked user admin." in ui.messages[-1][1], repr(ui.messages[-1:]))
+
+    ui = FakeUI(confirms=[True])
+    check("users controller: unlock for locked account confirmed and applied",
+          SettingsController(state, ui, user_runner=runner).toggle_user_lock("alice") is True
+          and calls[-1][0] == ["pkexec", str(tool), "unlock", "alice"], repr(calls[-1]))
+    check("users controller: unlock shows success line",
+          ui.messages and "Unlocked user alice." in ui.messages[-1][1], repr(ui.messages[-1:]))
+
+    ui = FakeUI(choices=[2])
+    before_calls = len(calls)
+    check("users controller: groups action shows groups without a write",
+          SettingsController(state, ui, user_runner=runner).manage_user("admin") is True
+          and ui.messages[-1][0] == "Groups" and "wheel" in ui.messages[-1][1]
+          and len(calls) == before_calls, repr(ui.messages[-1:]))
+
+    invalid = [
+        ("invalid name", FakeUI(prompts=["Bad Name"]), lambda c, u: c.add_user()),
+        ("reserved root", FakeUI(prompts=["root"]), lambda c, u: c.add_user()),
+        ("duplicate user", FakeUI(prompts=["admin"]), lambda c, u: c.add_user()),
+        ("empty password", FakeUI(prompts=["newbie", "", ""]),
+         lambda c, u: c.add_user()),
+        ("mismatched passwords", FakeUI(prompts=["newbie", "one", "two"]),
+         lambda c, u: c.add_user()),
+        ("UID 0 password", FakeUI(prompts=[password, password]),
+         lambda c, u: c.edit_user_password("root")),
+        ("UID 0 lock", FakeUI(), lambda c, u: c.toggle_user_lock("root")),
+        ("missing user", FakeUI(), lambda c, u: c.edit_user_password("ghost")),
+    ]
+    for label, fake_ui, action in invalid:
+        count = len(calls)
+        action(SettingsController(state, fake_ui, user_runner=runner), None)
+        check(f"users controller: rejects {label} with one English error line",
+              count == len(calls) and fake_ui.messages
+              and fake_ui.messages[-1][2] == "error" and "Traceback" not in fake_ui.messages[-1][1]
+              and "\n" not in fake_ui.messages[-1][1], repr(fake_ui.messages[-1:]))
+
+    count = len(calls)
+    ui = FakeUI(prompts=[password, password], confirms=[False])
+    check("users controller: cancel before confirmation writes nothing",
+          SettingsController(state, ui, user_runner=runner).edit_user_password("admin") is False
+          and len(calls) == count, repr(calls[count:]))
+
+    def deny(command, input_text):
+        return 1, "", "pkexec: Not authorized\n"
+
+    ui = FakeUI(confirms=[True])
+    SettingsController(state, ui, user_runner=deny).toggle_user_lock("admin")
+    check("users controller: pkexec failure shows one English line without traceback",
+          ui.messages and ui.messages[-1][2] == "error"
+          and "Not authorized" in ui.messages[-1][1]
+          and "\n" not in ui.messages[-1][1], repr(ui.messages[-1:]))
+
+
 def test_cli(base: Path) -> None:
     root, _home, _bin, _state, env = make_fixture(base / "cli")
     script = str(SETTINGS_DIR / "settings_core.py")
@@ -515,6 +661,7 @@ def main() -> int:
         test_invalid(base)
         test_cancel(base)
         test_controller_writes(base)
+        test_users(base)
         test_cli(base)
     print(f"\n{total} checks, {failures} failures")
     return 1 if failures else 0
