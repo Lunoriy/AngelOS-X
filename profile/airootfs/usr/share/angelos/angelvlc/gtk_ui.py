@@ -26,7 +26,7 @@ from .core import (  # noqa: E402
     format_time,
     parse_drop,
 )
-from .palette import Palette, build_css  # noqa: E402
+from .palette import GLASS as glass, Palette, build_css  # noqa: E402
 
 # Nerd Font glyphs (JetBrainsMono Nerd Font is part of the AngelOS package set).
 GLYPH_PLAY = "\uf04b"
@@ -87,16 +87,16 @@ class AngelVlcWindow(Gtk.ApplicationWindow):
 
     # -- construction -----------------------------------------------------
     def _build_ui(self) -> None:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.SM)
         self.add(root)
 
         # Top bar: brand, open actions, playlist and video fullscreen.
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.XS)
         top.get_style_context().add_class("glass-panel")
         top.get_style_context().add_class("top-bar")
-        top.set_margin_top(12)
-        top.set_margin_start(12)
-        top.set_margin_end(12)
+        top.set_margin_top(glass.MD)
+        top.set_margin_start(glass.MD)
+        top.set_margin_end(glass.MD)
         brand = Gtk.Label(label="ANGELOS VLC")
         brand.get_style_context().add_class("brand")
         brand.set_xalign(0.0)
@@ -121,11 +121,11 @@ class AngelVlcWindow(Gtk.ApplicationWindow):
         center.set_vexpand(True)
         center.set_halign(Gtk.Align.FILL)
         center.set_valign(Gtk.Align.FILL)
-        center.set_margin_start(12)
-        center.set_margin_end(12)
+        center.set_margin_start(glass.MD)
+        center.set_margin_end(glass.MD)
         content.add(center)
 
-        now = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        now = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.SM)
         now.get_style_context().add_class("glass-panel")
         now.get_style_context().add_class("now-playing")
         now.set_halign(Gtk.Align.CENTER)
@@ -160,19 +160,19 @@ class AngelVlcWindow(Gtk.ApplicationWindow):
         self._toast.set_no_show_all(True)
         self._toast_revealer = Gtk.Revealer()
         self._toast_revealer.set_transition_type(Gtk.RevealerTransitionType.CROSSFADE)
-        self._toast_revealer.set_transition_duration(160)
+        self._toast_revealer.set_transition_duration(glass.REVEAL_MS)
         self._toast_revealer.set_halign(Gtk.Align.CENTER)
         self._toast_revealer.set_valign(Gtk.Align.START)
-        self._toast_revealer.set_margin_top(12)
+        self._toast_revealer.set_margin_top(glass.MD)
         self._toast_revealer.add(self._toast)
         content.add_overlay(self._toast_revealer)
 
         # Playlist panel (slides in from the right).
-        playlist_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        playlist_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.SM)
         playlist_panel.get_style_context().add_class("glass-panel")
         playlist_panel.get_style_context().add_class("playlist-panel")
         playlist_panel.set_size_request(320, -1)
-        heading_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        heading_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.XS)
         heading = Gtk.Label(label="Playlist")
         heading.get_style_context().add_class("accent")
         heading.set_xalign(0.0)
@@ -191,22 +191,22 @@ class AngelVlcWindow(Gtk.ApplicationWindow):
         playlist_panel.pack_start(scroller, True, True, 0)
         self._playlist_revealer = Gtk.Revealer()
         self._playlist_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
-        self._playlist_revealer.set_transition_duration(200)
+        self._playlist_revealer.set_transition_duration(glass.SLOW_MS)
         self._playlist_revealer.set_valign(Gtk.Align.FILL)
         self._playlist_revealer.set_halign(Gtk.Align.END)
-        self._playlist_revealer.set_margin_top(12)
-        self._playlist_revealer.set_margin_bottom(12)
-        self._playlist_revealer.set_margin_end(12)
+        self._playlist_revealer.set_margin_top(glass.MD)
+        self._playlist_revealer.set_margin_bottom(glass.MD)
+        self._playlist_revealer.set_margin_end(glass.MD)
         self._playlist_revealer.add(playlist_panel)
         content.add_overlay(self._playlist_revealer)
 
         # Bottom control bar.
-        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         bottom.get_style_context().add_class("glass-panel")
         bottom.get_style_context().add_class("control-bar")
-        bottom.set_margin_start(12)
-        bottom.set_margin_end(12)
-        bottom.set_margin_bottom(12)
+        bottom.set_margin_start(glass.MD)
+        bottom.set_margin_end(glass.MD)
+        bottom.set_margin_bottom(glass.MD)
         bottom.pack_start(self._button(GLYPH_PREV, "Previous (P)", self._on_previous), False, False, 0)
         self._play_button = self._button(GLYPH_PLAY, "Play / Pause (Space)", self._on_play_pause, primary=True)
         bottom.pack_start(self._play_button, False, False, 0)

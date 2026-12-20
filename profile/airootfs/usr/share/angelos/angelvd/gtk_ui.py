@@ -22,7 +22,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from .angel_colors import Palette, build_css  # noqa: E402
+from .angel_colors import GLASS as glass, Palette, build_css  # noqa: E402
 from .config import Settings  # noqa: E402
 from .core import (  # noqa: E402
     PlayerCore,
@@ -115,7 +115,7 @@ class AngelVDWindow(Gtk.ApplicationWindow):
         self._overlay.add(self._video)
 
         # Top bar: title + open + playlist + fullscreen
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.XS)
         top.get_style_context().add_class("glass-panel")
         top.get_style_context().add_class("top-bar")
         self._title_label = Gtk.Label(label="AngelVD")
@@ -130,17 +130,17 @@ class AngelVDWindow(Gtk.ApplicationWindow):
 
         self._top_revealer = Gtk.Revealer()
         self._top_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self._top_revealer.set_transition_duration(180)
+        self._top_revealer.set_transition_duration(glass.REVEAL_MS)
         self._top_revealer.set_valign(Gtk.Align.START)
         self._top_revealer.set_halign(Gtk.Align.FILL)
-        self._top_revealer.set_margin_top(12)
-        self._top_revealer.set_margin_start(12)
-        self._top_revealer.set_margin_end(12)
+        self._top_revealer.set_margin_top(glass.MD)
+        self._top_revealer.set_margin_start(glass.MD)
+        self._top_revealer.set_margin_end(glass.MD)
         self._top_revealer.add(top)
         self._overlay.add_overlay(self._top_revealer)
 
         # Bottom control bar
-        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=glass.SM)
         bottom.get_style_context().add_class("glass-panel")
         bottom.get_style_context().add_class("control-bar")
         bottom.pack_start(self._button(GLYPH_PREV, "Previous (P)", self._on_previous), False, False, 0)
@@ -182,17 +182,17 @@ class AngelVDWindow(Gtk.ApplicationWindow):
 
         self._bottom_revealer = Gtk.Revealer()
         self._bottom_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
-        self._bottom_revealer.set_transition_duration(180)
+        self._bottom_revealer.set_transition_duration(glass.REVEAL_MS)
         self._bottom_revealer.set_valign(Gtk.Align.END)
         self._bottom_revealer.set_halign(Gtk.Align.FILL)
-        self._bottom_revealer.set_margin_bottom(12)
-        self._bottom_revealer.set_margin_start(12)
-        self._bottom_revealer.set_margin_end(12)
+        self._bottom_revealer.set_margin_bottom(glass.MD)
+        self._bottom_revealer.set_margin_start(glass.MD)
+        self._bottom_revealer.set_margin_end(glass.MD)
         self._bottom_revealer.add(bottom)
         self._overlay.add_overlay(self._bottom_revealer)
 
         # Playlist panel (slides in from the right)
-        playlist_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        playlist_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.SM)
         playlist_panel.get_style_context().add_class("playlist-panel")
         heading = Gtk.Label(label="Playlist")
         heading.set_xalign(0.0)
@@ -212,12 +212,12 @@ class AngelVDWindow(Gtk.ApplicationWindow):
 
         self._playlist_revealer = Gtk.Revealer()
         self._playlist_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
-        self._playlist_revealer.set_transition_duration(200)
+        self._playlist_revealer.set_transition_duration(glass.SLOW_MS)
         self._playlist_revealer.set_valign(Gtk.Align.FILL)
         self._playlist_revealer.set_halign(Gtk.Align.END)
         self._playlist_revealer.set_margin_top(64)
         self._playlist_revealer.set_margin_bottom(84)
-        self._playlist_revealer.set_margin_end(12)
+        self._playlist_revealer.set_margin_end(glass.MD)
         self._playlist_revealer.add(playlist_panel)
         self._overlay.add_overlay(self._playlist_revealer)
 
@@ -230,7 +230,7 @@ class AngelVDWindow(Gtk.ApplicationWindow):
         self._toast.set_no_show_all(True)
         self._toast_revealer = Gtk.Revealer()
         self._toast_revealer.set_transition_type(Gtk.RevealerTransitionType.CROSSFADE)
-        self._toast_revealer.set_transition_duration(160)
+        self._toast_revealer.set_transition_duration(glass.REVEAL_MS)
         self._toast_revealer.set_halign(Gtk.Align.CENTER)
         self._toast_revealer.set_valign(Gtk.Align.START)
         self._toast_revealer.set_margin_top(64)
@@ -258,7 +258,7 @@ class AngelVDWindow(Gtk.ApplicationWindow):
         label = Gtk.Label(label=glyph)
         button.add(label)
         popover = Gtk.Popover()
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=glass.XS)
         box.set_border_width(6)
         box.show_all()
         popover.add(box)
