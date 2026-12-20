@@ -71,6 +71,7 @@ def run_theme(home: Path, *args: str, env_extra: dict[str, str] | None = None,
     env.update({
         "HOME": str(home),
         "ANGEL_FIREFOX_THEME_SRC": str(THEME),
+        "ANGEL_FIREFOX_INSTALL_DIR": "/usr/lib/firefox",
         "XDG_CONFIG_HOME": str(home / ".config"),
         "PATH": f"{SCRIPT.parent}:{env.get('PATH', '/usr/bin:/bin')}",
     })
@@ -212,26 +213,46 @@ def test_hyprland() -> None:
           not re.search(r"\bopacity\s*=\s*\"0\.\d", glass), glass)
 
 
+def install_blocks(ini: str) -> list[str]:
+    return [b for b in re.split(r"(?m)^(?=\[)", ini) if b.startswith("[Install")]
+
+
+def profile_blocks(ini: str) -> list[str]:
+    return [b for b in re.split(r"(?m)^(?=\[)", ini) if b.startswith("[Profile")]
+
+
 def test_command_lifecycle() -> None:
     with tempfile.TemporaryDirectory(prefix="angel-firefox-test-") as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
-        ff = home / ".mozilla" / "firefox"
+        ff = home / ".config" / "mozilla" / "firefox"
         profile = ff / "angelos-glass"
 
         result = run_theme(home, "status")
         check("status on fresh home exits 0", result.returncode == 0, result.stderr)
         check("status on fresh home reports off", "off" in result.stdout, result.stdout)
+        check("status names the new XDG profile path",
+              str(profile) in result.stdout, result.stdout)
 
         result = run_theme(home, "on")
         check("on exits 0", result.returncode == 0, result.stderr)
         check("on reports active profile", "on" in result.stdout and str(profile) in result.stdout, result.stdout)
+        check("fresh on uses the XDG config path", ff.is_dir(), str(ff))
+        check("fresh on does not create the legacy path", not (home / ".mozilla" / "firefox").exists())
         check("on writes user.js from source", (profile / "user.js").read_bytes() == USER_JS.read_bytes())
         check("on writes userChrome.css from source",
               (profile / "chrome" / "userChrome.css").read_bytes() == CSS.read_bytes())
         ini = (ff / "profiles.ini").read_text(encoding="utf-8")
         check("on registers profile as default",
               "Path=angelos-glass" in ini and "Default=1" in ini and "StartWithLastProfile=1" in ini, ini)
+        installs = install_blocks(ini)
+        check("on writes exactly one Install section", len(installs) == 1, ini)
+        install = installs[0] if installs else ""
+        check("Install section is named from the Firefox install path",
+              install.startswith("[Install4F96D1932A9F858E]"), install)
+        check("Install section defaults to the glass profile",
+              "Default=angelos-glass" in install, install)
+        check("Install section is locked", "Locked=1" in install, install)
 
         result = run_theme(home, "status")
         check("status after on exits 0", result.returncode == 0)
@@ -242,6 +263,10 @@ def test_command_lifecycle() -> None:
         ini = (ff / "profiles.ini").read_text(encoding="utf-8")
         check("second on does not duplicate the profile block",
               ini.count("Path=angelos-glass") == 1 and ini.count("Default=1") == 1, ini)
+        check("second on does not duplicate the Install section",
+              len(install_blocks(ini)) == 1 and ini.count("Default=angelos-glass") == 1, ini)
+        check("second on keeps the Install lock",
+              "Locked=1" in install_blocks(ini)[0], ini)
 
         result = run_theme(home, "glass", "status")
         check("glass status subcommand works", result.returncode == 0 and "on" in result.stdout, result.stdout)
@@ -251,6 +276,7 @@ def test_command_lifecycle() -> None:
             env.update({
                 "HOME": str(home),
                 "ANGEL_FIREFOX_THEME_SRC": str(THEME),
+                "ANGEL_FIREFOX_INSTALL_DIR": "/usr/lib/firefox",
                 "ANGELOS_ETC": str(Path(tmp) / "no-etc"),
                 "XDG_CONFIG_HOME": str(home / ".config"),
                 "PATH": f"{SCRIPT.parent}:{env.get('PATH', '/usr/bin:/bin')}",
@@ -273,6 +299,73 @@ def test_command_lifecycle() -> None:
         check("status after off reports off", result.returncode == 0 and "off" in result.stdout, result.stdout)
         result = run_theme(home, "off")
         check("off is idempotent", result.returncode == 0, result.stderr)
+
+
+def test_xdg_and_legacy_paths() -> None:
+    with tempfile.TemporaryDirectory(prefix="angel-firefox-paths-") as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        legacy = home / ".mozilla" / "firefox"
+        xdg = home / ".config" / "mozilla" / "firefox"
+        legacy.mkdir(parents=True)
+        (legacy / "profiles.ini").write_text(
+            "[General]\nStartWithLastProfile=1\nVersion=2\n\n"
+            "[Profile0]\nName=default-release\nIsRelative=1\nPath=old.default-release\nDefault=1\n",
+            encoding="utf-8",
+        )
+        old = legacy / "old.default-release"
+        old.mkdir()
+        (old / "prefs.js").write_text("// legacy keep\n", encoding="utf-8")
+
+        result = run_theme(home, "on")
+        check("legacy on exits 0", result.returncode == 0, result.stderr)
+        check("legacy on keeps the legacy profile path",
+              (legacy / "angelos-glass" / "user.js").is_file(), result.stdout)
+        check("legacy on does not write into the XDG path", not xdg.exists(), str(xdg))
+        ini = (legacy / "profiles.ini").read_text(encoding="utf-8")
+        installs = install_blocks(ini)
+        check("legacy on writes the Install section",
+              len(installs) == 1 and "Default=angelos-glass" in installs[0] and "Locked=1" in installs[0], ini)
+        result = run_theme(home, "status")
+        check("legacy status reports on", result.returncode == 0 and "on" in result.stdout and "off" not in result.stdout, result.stdout)
+
+        result = run_theme(home, "off")
+        check("legacy off exits 0", result.returncode == 0, result.stderr)
+        ini = (legacy / "profiles.ini").read_text(encoding="utf-8")
+        check("legacy off removes the Install section", not install_blocks(ini), ini)
+        check("legacy off restores the old profile default",
+              "Path=old.default-release" in ini and "Default=1" in ini, ini)
+        check("legacy off keeps old profile data", (old / "prefs.js").read_text(encoding="utf-8") == "// legacy keep\n")
+        check("legacy off keeps the legacy ini", legacy.is_dir())
+
+
+def test_status_reports_real_state() -> None:
+    with tempfile.TemporaryDirectory(prefix="angel-firefox-status-") as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        ff = home / ".config" / "mozilla" / "firefox"
+        result = run_theme(home, "on")
+        check("status test on exits 0", result.returncode == 0, result.stderr)
+
+        ini_path = ff / "profiles.ini"
+        original = ini_path.read_text(encoding="utf-8")
+        ini_path.write_text(original.replace("Locked=1", "Locked=0"), encoding="utf-8")
+        result = run_theme(home, "status")
+        check("status reports off when the Install section is not locked",
+              result.returncode == 0 and result.stdout.startswith("AngelOS Glass: off"), result.stdout)
+
+        ini_path.write_text(original.replace("Default=angelos-glass", "Default=other"), encoding="utf-8")
+        result = run_theme(home, "status")
+        check("status reports off when the Install section points elsewhere",
+              result.returncode == 0 and result.stdout.startswith("AngelOS Glass: off"), result.stdout)
+
+        ini_path.write_text(original, encoding="utf-8")
+        result = run_theme(home, "status")
+        check("status reports on again with the real registration",
+              result.returncode == 0 and "on" in result.stdout and "off" not in result.stdout, result.stdout)
+
+        result = run_theme(home, "off")
+        check("status test off exits 0", result.returncode == 0, result.stderr)
 
 
 def test_existing_profiles_and_data() -> None:
@@ -305,6 +398,7 @@ def test_existing_profiles_and_data() -> None:
         check("glass profile has Default=1", "Default=1" in glass_block, glass_block)
         check("Glass block is not duplicated", ini.count("Path=angelos-glass") == 1, ini)
         check("Install section points to glass profile", "Default=angelos-glass" in install_block, install_block)
+        check("Install section is locked", "Locked=1" in install_block, install_block)
 
         result = run_theme(home, "off")
         check("off with existing profile exits 0", result.returncode == 0, result.stderr)
@@ -315,6 +409,7 @@ def test_existing_profiles_and_data() -> None:
         install_block = next((b for b in re.split(r"(?m)^(?=\[)", ini) if b.startswith("[Install")), "")
         check("off restores existing profile as default", "Default=1" in other_block and other_block.count("Default=1") == 1, other_block)
         check("off restores Install default", "Default=abcd.default-release" in install_block, install_block)
+        check("off keeps the restored Install lock", "Locked=1" in install_block, install_block)
         check("off keeps existing profile data", (other / "prefs.js").read_text(encoding="utf-8") == "// keep me\n")
         check("off keeps glass profile data", (profile / "cookies.sqlite").read_bytes() == b"keep-profile-data")
         check("off does not delete unmanaged files in glass profile", profile.is_dir())
@@ -385,6 +480,8 @@ def main() -> int:
     test_policies()
     test_hyprland()
     test_command_lifecycle()
+    test_xdg_and_legacy_paths()
+    test_status_reports_real_state()
     test_existing_profiles_and_data()
     test_existing_user_files_are_not_overwritten()
     test_exit_codes()
