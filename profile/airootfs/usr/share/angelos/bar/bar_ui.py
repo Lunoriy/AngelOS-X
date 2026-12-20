@@ -13,10 +13,13 @@ without python-gobject / gtk-layer-shell.
 
 from __future__ import annotations
 
+import os
+import socket
 import threading
 from datetime import datetime
 from pathlib import Path
 
+import bar_audio
 import bar_model as model
 import bar_netbt as netbt
 import bar_theme
@@ -70,7 +73,7 @@ def _setup_layer(GtkLayerShell, window, namespace: str, layer, anchors: dict,
         GtkLayerShell.set_margin(window, edge, int(value))
 
 
-class BarUi:
+class BarUi(bar_audio.AudioPanelMixin):
     """Builds and drives the bar, control center and calendar."""
 
     def __init__(self, app, probe, server=None):
@@ -97,10 +100,9 @@ class BarUi:
         self.calendar_year = 0
         self.calendar_month = 0
         self._updating = False
-        self._volume_timer = None
         self._brightness_timer = None
-        self._pending_volume: int | None = None
         self._pending_brightness: int | None = None
+        self._init_audio()
         self._status_items: list[model.StatusItem] = []
         self._notif_signature: tuple = ()
         self._css_provider = None
@@ -115,6 +117,8 @@ class BarUi:
         self._refresh_net()
         self._refresh_workspaces()
         self._refresh_info()
+        self._start_command_server()
+        self._refresh_audio()
         self._start_timers()
 
     # --- window construction ---------------------------------------------
@@ -185,6 +189,14 @@ class BarUi:
         self.status_box.set_halign(Gtk.Align.END)
         self.status_box.set_margin_end(6)
         overlay.add_overlay(self.status_box)
+
+        # Short on-screen indicator for the media keys
+        self.osd_label = self._css_class(Gtk.Label(label=""), "osd-pill")
+        self.osd_label.set_valign(Gtk.Align.CENTER)
+        self.osd_label.set_halign(Gtk.Align.CENTER)
+        self.osd_label.set_no_show_all(True)
+        self.osd_label.hide()
+        overlay.add_overlay(self.osd_label)
 
         window.add(bar_box)
         self.bar_window = window
@@ -280,31 +292,7 @@ class BarUi:
             apps.pack_start(button, True, True, 0)
         panel.pack_start(apps, False, False, 0)
 
-        # Volume
-        vol_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        vol_head.pack_start(self._section_title("Volume"), False, False, 0)
-        self.mute_button = Gtk.Button()
-        self.mute_button.set_relief(Gtk.ReliefStyle.NONE)
-        self._css_class(self.mute_button, "tile")
-        self.mute_button.set_tooltip_text("Mute / unmute")
-        self.mute_label = Gtk.Label(label=ICONS["volume"])
-        self.mute_button.add(self.mute_label)
-        self.mute_button.connect("clicked", lambda *_a: self._toggle_mute())
-        vol_head.pack_end(self.mute_button, False, False, 0)
-        panel.pack_start(vol_head, False, False, 0)
-
-        vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.volume_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-        self.volume_scale.set_draw_value(False)
-        self.volume_scale.set_hexpand(True)
-        self.volume_scale.set_value(50)
-        self.volume_scale.connect("value-changed", self._on_volume_changed)
-        self.volume_value = self._css_class(Gtk.Label(label="--"), "dim-soft")
-        self.volume_value.set_size_request(42, -1)
-        self.volume_value.set_xalign(1)
-        vol_row.pack_start(self.volume_scale, True, True, 0)
-        vol_row.pack_start(self.volume_value, False, False, 0)
-        panel.pack_start(vol_row, False, False, 0)
+        self._build_audio_section(panel)
 
         # Brightness (hidden when no backlight is present)
         self.brightness_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -562,6 +550,10 @@ class BarUi:
                 if self._net_poll >= 3 and not self.wifi_busy and not self.bt_busy:
                     self._net_poll = 0
                     self._refresh_net()
+                self._audio_poll += 1
+                if self._audio_poll >= 2 and not self.audio_busy:
+                    self._audio_poll = 0
+                    self._refresh_audio()
         except Exception:
             pass
         return True
@@ -597,13 +589,6 @@ class BarUi:
         self.bt_on = self.state.bluetooth.powered
         items = model.status_items(self.state)
         self._render_status(items)
-        self.volume_value.set_text("Muted" if self.state.volume.muted else
-                                   (f"{self.state.volume.percent}%" if self.state.volume.percent is not None else "--"))
-        self.mute_label.set_text(ICONS["volume-mute"] if self.state.volume.muted else ICONS["volume"])
-        if self.state.volume.percent is not None:
-            self._updating = True
-            self.volume_scale.set_value(self.state.volume.percent)
-            self._updating = False
         bright = self.state.brightness
         if bright.available and bright.percent is not None:
             self.brightness_section.show()
@@ -956,6 +941,9 @@ class BarUi:
             self._refresh_status()
             self._refresh_info()
             self._refresh_net()
+            self._audio_notice = ("", "dim")
+            self._audio_poll = 0
+            self._refresh_audio()
             self._render_notifications()
         else:
             self._open_calendar()
@@ -984,23 +972,6 @@ class BarUi:
 
     # --- actions ----------------------------------------------------------
 
-    def _apply_volume(self) -> bool:
-        self._volume_timer = None
-        if self._pending_volume is not None:
-            value = self._pending_volume
-            self._pending_volume = None
-            self.probe.launch(model.command_volume(value))
-        return False
-
-    def _on_volume_changed(self, scale):
-        if self._updating:
-            return
-        value = int(round(scale.get_value()))
-        self.volume_value.set_text(f"{value}%")
-        self._pending_volume = value
-        if self._volume_timer is None:
-            self._volume_timer = self.GLib.timeout_add(180, self._apply_volume)
-
     def _apply_brightness(self) -> bool:
         self._brightness_timer = None
         if self._pending_brightness is not None:
@@ -1017,10 +988,6 @@ class BarUi:
         self._pending_brightness = value
         if self._brightness_timer is None:
             self._brightness_timer = self.GLib.timeout_add(180, self._apply_brightness)
-
-    def _toggle_mute(self):
-        self.probe.launch(model.command_mute_toggle())
-        self._refresh_status()
 
     def _toggle_wifi(self):
         if self.wifi_busy:
