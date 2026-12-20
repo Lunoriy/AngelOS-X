@@ -40,8 +40,22 @@ top edge, so tiled windows never overlap it.
   device list, Pair/Connect/Disconnect; TUI shortcuts (`angel settings`,
   `angel net`, `angel bt`, `angel audio`),
   volume and brightness sliders (brightness only when a backlight exists),
-  notifications (from the built-in notification service), Dawn/Mono switch and
-  power actions (Lock, Log out, Restart, Power off).
+  notifications (from the built-in notification service), Dawn/Mono switch,
+  power profile (Saver / Balanced / Performance via `powerprofilesctl`, greyed
+  out when the tool is missing) and power actions (Lock, Log out, Suspend,
+  Restart, Power off). Every power action asks for confirmation first
+  (Cancel / Confirm); Lock, Suspend and Power off use `loginctl` and
+  `systemctl`.
+- Battery: charge level, charging/discharging state and time to empty/full
+  from `/sys/class/power_supply/BAT*`. Low-battery warnings use
+  `BATTERY_WARN_THRESHOLD` (default 20) and `BATTERY_CRITICAL_THRESHOLD`
+  (default 10) in `settings.conf` and fire once per threshold. Desktops
+  without a battery show no battery icon and no warning.
+- Brightness: the slider and the XF86MonBrightnessUp/Down keys use
+  `brightnessctl`. The value is saved in `~/.config/angelos/brightness` and
+  restored when the bar starts.
+- All probes run in worker threads; the GTK thread only renders results.
+  Failures appear as a message in the control center, never as a traceback.
 - Click outside a panel or press Esc to close it.
 
 ## Color modes and themes

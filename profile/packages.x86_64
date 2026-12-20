@@ -87,6 +87,7 @@ libnotify
 # AngelTerminal UI
 hyprland
 hyprlock
+hypridle
 xdg-desktop-portal-hyprland
 kitty
 hyprpaper
@@ -111,6 +112,8 @@ python-cairo
 # AngelOS! Bar and Launcher (GTK 3 layer shell; brightness control for the bar)
 gtk-layer-shell
 brightnessctl
+# Laptop power profiles (powerprofilesctl); optional, the bar greys it out if absent
+power-profiles-daemon
 
 # Network, Bluetooth and audio
 networkmanager
