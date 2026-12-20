@@ -190,6 +190,7 @@ jobs:
           path: |
             screenshots-out/*.png
             screenshots-out/manifest.json
+            screenshots-out/summary.md
           retention-days: 5
           if-no-files-found: ignore
 
@@ -229,6 +230,10 @@ jobs:
             fi
           }
           if [ "${PUBLISH_FIREFOX_ONLY:-false}" = "true" ]; then
+            if ! grep -q '| \*\*PASS\*\* | firefox/profile' screenshots-out/summary.md; then
+              echo "firefox/profile check is not PASS; not publishing firefox.png" >&2
+              exit 1
+            fi
             copy_if firefox.png firefox.png
           else
             copy_if boot-05.png boot-logs.png

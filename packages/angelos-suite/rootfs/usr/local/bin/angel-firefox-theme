@@ -81,19 +81,15 @@ firefox_install_dir() {
     printf '%s' "$ANGEL_FIREFOX_INSTALL_DIR"
     return 0
   fi
-  local resolved
-  if command -v firefox >/dev/null 2>&1; then
-    resolved=$(readlink -f "$(command -v firefox)" 2>/dev/null || true)
-    if [[ -n $resolved ]]; then
-      dirname "$resolved"
-      return 0
-    fi
-  fi
-  local candidate
+  local candidate resolved
+  # The Arch package provides /usr/bin/firefox as a wrapper script and keeps
+  # the real binary in /usr/lib/firefox. Firefox hashes the directory of that
+  # real binary, not /usr/bin where the wrapper lives. Check the real binary
+  # locations first, then fall back to PATH (e.g. a symlinked /usr/bin/firefox).
   for candidate in \
     /usr/lib/firefox/firefox \
-    /usr/lib/firefox-esr/firefox \
     /usr/lib64/firefox/firefox \
+    /usr/lib/firefox-esr/firefox \
     /opt/firefox/firefox; do
     if [[ -x $candidate ]]; then
       resolved=$(readlink -f "$candidate" 2>/dev/null || printf '%s' "$candidate")
@@ -101,6 +97,13 @@ firefox_install_dir() {
       return 0
     fi
   done
+  if command -v firefox >/dev/null 2>&1; then
+    resolved=$(readlink -f "$(command -v firefox)" 2>/dev/null || true)
+    if [[ -n $resolved ]]; then
+      dirname "$resolved"
+      return 0
+    fi
+  fi
   printf '%s' "/usr/lib/firefox"
 }
 
