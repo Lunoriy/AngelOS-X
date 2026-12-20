@@ -2,24 +2,36 @@
 # shellcheck shell=bash
 # AngelOS! CLI entry point. The main CLI lives in /usr/share/angelos/tools/angel-core;
 # this front end adds the desktop tool subcommands (screenshots, recording, clipboard).
+self_dir=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 ANGEL_CORE="${ANGELOS_CLI_CORE:-/usr/share/angelos/tools/angel-core}"
 if [[ ! -r $ANGEL_CORE && -z ${ANGELOS_CLI_CORE:-} ]]; then
   # Fall back to the repository layout when the installed path is missing.
-  self_dir=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
   candidate="$self_dir/../../../usr/share/angelos/tools/angel-core"
   [[ -r $candidate ]] && ANGEL_CORE=$candidate
 fi
 
+run_helper() {
+  local name=$1
+  shift
+  if command -v "$name" >/dev/null 2>&1; then
+    exec "$name" "$@"
+  fi
+  if [[ -x $self_dir/$name ]]; then
+    exec "$self_dir/$name" "$@"
+  fi
+  printf 'angel: required helper not found: %s\n' "$name" >&2
+  exit 127
+}
+
 case ${1:-} in
-  screenshot | shot) shift; exec /usr/local/bin/angel-shot "$@" ;;
-  record | rec) shift; exec /usr/local/bin/angel-record "$@" ;;
-  clip | clipboard) shift; exec /usr/local/bin/angel-clip "$@" ;;
-  vlc) shift; exec angel-vlc "$@" ;;
+  screenshot | shot) shift; run_helper angel-shot "$@" ;;
+  record | rec) shift; run_helper angel-record "$@" ;;
+  clip | clipboard) shift; run_helper angel-clip "$@" ;;
+  vlc) shift; run_helper angel-vlc "$@" ;;
   help | --help | -h)
-    # Keep the vlc entry in the angel-core help in sync with the routing above.
     if [[ -r $ANGEL_CORE ]]; then
-      bash "$ANGEL_CORE" "$@" | sed 's|^  angel vlc .*|  angel vlc [file\|URL]      VLC with the AngelOS glass interface|'
-      exit "${PIPESTATUS[0]}"
+      bash "$ANGEL_CORE" "$@"
+      exit $?
     fi
     ;;
 esac

@@ -15,7 +15,9 @@ readonly USER_CONF="${ANGEL_THEME_USER_CONF:-${XDG_CONFIG_HOME:-${HOME:-/root}/.
 readonly PHASES=(firmware kernel hardware filesystem services)
 readonly BOOT_MODES=(normal verbose recovery debug installer)
 
-mkdir -p "$STATE_DIR" 2>/dev/null || true
+ensure_state_dir() {
+  mkdir -p "$STATE_DIR" 2>/dev/null || true
+}
 
 _conf_value() {
   local file=$1 key=$2 line value
@@ -145,6 +147,7 @@ cmd_phase() {
 
   ms=$(ms_now)
   n=$(phase_number "$name")
+  ensure_state_dir
   prev=0
   if [[ -r $TIMELINE ]]; then
     prev=$(awk -F'|' 'END { print $3 }' "$TIMELINE")
@@ -169,6 +172,7 @@ cmd_ready() {
 
   local ms seconds total
   ms=$(ms_now)
+  ensure_state_dir
   seconds=$(awk -v ms="$ms" 'BEGIN { printf "%.3f", ms / 1000 }')
   printf 'ready|SYSTEM READY|%s\n' "$ms" >> "$TIMELINE"
   touch "$STATE_DIR/boot-complete"
@@ -231,6 +235,7 @@ cmd_mode() {
           mode=normal
           ;;
       esac
+      ensure_state_dir
       printf '%s\n' "$mode" > "$MODE_FILE"
       if [[ $mode == verbose || $mode == debug ]]; then
         printf '8\n' > /proc/sys/kernel/printk 2>/dev/null || true
@@ -257,6 +262,7 @@ cmd_mode() {
       set_conf BOOT_MODE "$new_mode" || return 1
       update_boot_entries "$new_mode"
       printf 'Default boot mode: %s\n' "$new_mode"
+      ensure_state_dir
       ;;
     *)
       printf 'Usage: angelboot mode [show|apply|set <mode>]\n' >&2
@@ -342,5 +348,5 @@ case ${1:-help} in
   splash) shift; cmd_splash "$@" ;;
   sound) shift; cmd_sound "$@" ;;
   help | --help | -h) cmd_help ;;
-  *) cmd_help >&2; exit 1 ;;
+  *) printf 'angelboot: unknown command: %s\n\n' "$1" >&2; cmd_help >&2; exit 2 ;;
 esac

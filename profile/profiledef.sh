@@ -60,5 +60,6 @@ file_permissions=(
   ["/usr/local/bin/angel-bar"]="0:0:755"
   ["/usr/local/bin/angel-launcher"]="0:0:755"
   ["/usr/local/bin/angel-files"]="0:0:755"
+  ["/usr/share/angelos/tools/angel-core-lib.sh"]="0:0:755"
   ["/etc/sudoers.d/angel"]="0:0:440"
 )

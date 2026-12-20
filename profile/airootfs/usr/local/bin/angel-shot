@@ -2,8 +2,25 @@
 """AngelOS! screenshot tool - loads the shared desktop tools from /usr/share/angelos/tools."""
 import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.environ.get("ANGELOS_TOOLS_DIR", "/usr/share/angelos/tools"))
-from desktop_tools import main_shot  # noqa: E402
+
+def _tools_dir() -> str:
+    installed = os.environ.get("ANGELOS_TOOLS_DIR", "/usr/share/angelos/tools")
+    if (Path(installed) / "desktop_tools.py").is_file():
+        return installed
+    repo = Path(__file__).resolve().parents[2] / "share/angelos/tools"
+    if (repo / "desktop_tools.py").is_file():
+        return str(repo)
+    return installed
+
+
+tools_dir = _tools_dir()
+sys.path.insert(0, tools_dir)
+try:
+    from desktop_tools import main_shot  # noqa: E402
+except ImportError:
+    print(f"angel-shot: desktop tools not found (desktop_tools.py missing in {tools_dir})", file=sys.stderr)
+    raise SystemExit(1)
 
 raise SystemExit(main_shot())

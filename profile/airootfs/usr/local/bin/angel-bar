@@ -3,14 +3,26 @@
 import os
 import sys
 
-for base in (os.environ.get("ANGELOS_BAR_DIR", ""),
-             os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "share", "angelos", "bar"),
-             "/usr/share/angelos/bar"):
-    if base and os.path.isfile(os.path.join(base, "bar.py")):
-        sys.path.insert(0, base)
-        break
+candidates = (
+    os.environ.get("ANGELOS_BAR_DIR", ""),
+    os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "share", "angelos", "bar"),
+    "/usr/share/angelos/bar",
+)
+base = next((c for c in candidates if c and os.path.isfile(os.path.join(c, "bar.py"))), "")
+if not base:
+    print(
+        "angel-bar: bar package not found (bar.py missing under /usr/share/angelos/bar); "
+        "set ANGELOS_BAR_DIR or reinstall the AngelOS bar files",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 
-from bar import main  # noqa: E402
+sys.path.insert(0, base)
+try:
+    from bar import main  # noqa: E402
+except ImportError as exc:
+    print(f"angel-bar: cannot load bar.py from {base}: {exc}", file=sys.stderr)
+    raise SystemExit(1)
 
 if __name__ == "__main__":
     raise SystemExit(main())

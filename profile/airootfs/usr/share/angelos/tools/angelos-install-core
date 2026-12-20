@@ -401,6 +401,7 @@ copy_live_assets() {
     /usr/local/bin/angel-files \
     /usr/local/bin/mai \
     /Wings/Mai \
+    /usr/share/angelos/tools/angel-core-lib.sh \
     /usr/share/applications/angel-vlc.desktop \
     /usr/share/applications/angelvd.desktop \
     /usr/share/applications/angelvd-tui.desktop \

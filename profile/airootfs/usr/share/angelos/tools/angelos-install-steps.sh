@@ -271,6 +271,7 @@ verify_copied_assets() {
     /usr/share/angelos/tools/angelos-install-core
     /usr/share/angelos/tools/angelos-install-steps.sh
     /usr/share/angelos/tools/angelos-install-helpers.sh
+    /usr/share/angelos/tools/angel-core-lib.sh
     /usr/share/angelos/keys/angelos-repo.asc
     /etc/systemd/system/angelos-update-check.timer
     /etc/systemd/system/angelos-update-check.service
@@ -514,6 +515,7 @@ check_prerequisites() {
     /usr/local/bin/angelos-install \
     /usr/local/bin/angel-files \
     /usr/share/angelos/tools/angelos-install-core \
+    /usr/share/angelos/tools/angel-core-lib.sh \
     /usr/share/angelos/keys/angelos-repo.asc \
     /etc/systemd/system/angelos-update-check.timer \
     /etc/systemd/system/angelos-update-check.service \
