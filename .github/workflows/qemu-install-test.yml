@@ -44,6 +44,11 @@ on:
         required: false
         type: string
         default: "1200"
+      encrypt:
+        description: "Encrypt the root partition with LUKS2 (yes or no)"
+        required: false
+        type: string
+        default: "no"
   workflow_run:
     workflows: ["iso-build", "ISO build"]
     types: [completed]
@@ -126,6 +131,7 @@ jobs:
           BOOT_TIMEOUT: ${{ github.event.inputs.boot_timeout || '1500' }}
           INSTALL_TIMEOUT: ${{ github.event.inputs.install_timeout || '3600' }}
           TARGET_TIMEOUT: ${{ github.event.inputs.target_timeout || '1200' }}
+          ENCRYPT_INSTALL: ${{ github.event.inputs.encrypt || 'no' }}
         run: |
           set +e
           mkdir -p qemu-install-out
@@ -140,10 +146,14 @@ jobs:
             echo "FAIL iso file: no .iso/.img found in artifact" > qemu-install-out/serial.log
             exit 1
           fi
+          EXTRA=()
+          if [ "${ENCRYPT_INSTALL:-no}" = "yes" ]; then
+            EXTRA+=(--encrypt)
+          fi
           python3 tools/qemu-install-test.py --iso "$ISO" --out qemu-install-out \
             --boot-timeout "${BOOT_TIMEOUT:-1500}" \
             --install-timeout "${INSTALL_TIMEOUT:-3600}" \
-            --target-timeout "${TARGET_TIMEOUT:-1200}"
+            --target-timeout "${TARGET_TIMEOUT:-1200}" "${EXTRA[@]}"
           rc=$?
           if [ -f qemu-install-out/summary.md ]; then
             cat qemu-install-out/summary.md >> "$GITHUB_STEP_SUMMARY"
