@@ -22,6 +22,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
+from . import monitors as monitor_util  # noqa: E402
 from .angel_colors import Palette, build_css  # noqa: E402
 from .config import Settings  # noqa: E402
 from .core import (  # noqa: E402
@@ -70,8 +71,12 @@ class AngelVDWindow(Gtk.ApplicationWindow):
         self._pending_subtitle: str | None = None
 
         self.set_wmclass("angelvd", "AngelVD")
-        self.set_default_size(1024, 640)
-        self.set_size_request(640, 400)
+        monitor_mod = monitor_util.load()
+        self.monitor = (monitor_mod.focused_monitor(monitor_mod.query_hyprctl_monitors())
+                        or monitor_mod.Monitor(name="", scale=1.0))
+        self.scale = self.monitor.scale
+        self.set_default_size(round(1024 * self.scale), round(640 * self.scale))
+        self.set_size_request(max(640, round(640 * self.scale)), max(400, round(400 * self.scale)))
         self.set_app_paintable(True)
         screen = self.get_screen()
         visual = screen.get_rgba_visual()
@@ -284,6 +289,11 @@ class AngelVDWindow(Gtk.ApplicationWindow):
             return False
 
         GLib.timeout_add(3000, hide)
+
+    def place_on_monitor(self) -> bool:
+        """Centre the window on the monitor that currently has the focus."""
+        return monitor_util.load().move_window_to_monitor(
+            self, Gdk, self.monitor, self.get_size())
 
     # -- attaching the video window ---------------------------------------
     def set_initial(self, sources: list[str], subtitle: str | None) -> None:
@@ -642,6 +652,7 @@ class AngelVDApplication(Gtk.Application):
             window.set_initial(self._initial_sources, self._initial_subtitle)
         window.show_all()
         window.present()
+        window.place_on_monitor()
 
 
 def create_application(
