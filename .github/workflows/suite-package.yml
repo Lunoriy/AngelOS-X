@@ -46,12 +46,15 @@ jobs:
             bash -n packages/angelos-suite/angelos-suite.install
             python3 -m py_compile tools/test-suite-package.py
             python3 tools/test-suite-package.py
-            python3 tools/ci-static-check.py
+            GITHUB_STEP_SUMMARY=/tmp/step-summary.md python3 tools/ci-static-check.py
           ' > /tmp/checks.log 2>&1; then
             tail -n 40 /tmp/checks.log
             exit 1
           fi
           tail -n 2 /tmp/checks.log
+          if [ -s /tmp/step-summary.md ]; then
+            cat /tmp/step-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Build angelos-suite with makepkg
         shell: bash
