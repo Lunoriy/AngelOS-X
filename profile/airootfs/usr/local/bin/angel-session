@@ -2,16 +2,32 @@
 # shellcheck shell=bash
 # ============================================================================
 #  angel-session – starts the AngelTerminal session on tty1
+#  When Hyprland cannot start, the session shows a clear message on the
+#  console, logs the reason and offers a menu: retry, plain text terminal,
+#  reboot or power off. Automatic retries are limited (default: 1), so a
+#  failed graphics driver never causes a boot loop.
 # ============================================================================
 set -uo pipefail
 
+# Overridable for offline tests only; the live system uses the defaults.
 LOG_DIR="${HOME}/.local/share/angelos"
-LOG_FILE="${LOG_DIR}/hyprland.log"
-MODE_FILE="/run/angelos/mode"
+LOG_FILE="${ANGEL_SESSION_HYPR_LOG:-${LOG_DIR}/hyprland.log}"
+SESSION_LOG="${ANGEL_SESSION_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/angelos/session.log}"
+SYSTEM_LOG="/var/log/angelos-session.log"
+MODE_FILE="${ANGEL_SESSION_MODE_FILE:-/run/angelos/mode}"
+CMDLINE_FILE="${ANGEL_SESSION_CMDLINE:-/proc/cmdline}"
+DRM_DIR="${ANGEL_SESSION_DRM_DIR:-/dev/dri}"
+STATE_DIR="${ANGEL_SESSION_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/angelos-session-${UID:-$(id -u)}}"
+RETRY_FILE="${STATE_DIR}/retries"
+MAX_AUTO_RETRIES="${ANGEL_SESSION_MAX_RETRIES:-1}"
+START_TIMEOUT="${ANGEL_SESSION_START_TIMEOUT:-30}"
+RETRY_DELAY="${ANGEL_SESSION_RETRY_DELAY:-1}"
+HYPRLAND_BIN="${ANGEL_SESSION_HYPRLAND:-Hyprland}"
+SHELL_BIN="${ANGEL_SESSION_SHELL:-zsh}"
 MODE="normal"
 [[ -r $MODE_FILE ]] && MODE=$(<"$MODE_FILE")
 
-mkdir -p "$LOG_DIR"
+mkdir -p "$LOG_DIR" "$(dirname -- "$SESSION_LOG")" "$STATE_DIR" 2>/dev/null || true
 
 # After the session ends, the rescue shell does not start a new Hyprland session.
 export ANGELOS_SESSION_DONE=1
@@ -74,97 +90,509 @@ else
 fi
 C_RESET='\e[0m'
 
-if [[ $MODE == installer ]]; then
-    clear
-    printf '\n'
-    printf "  ${C_ACCENT}✦  AngelOS! Installer${C_RESET}\n"
-    printf "  ${C_DIM}UEFI · GPT · systemd-boot · packages are loaded from the offline Arch repositories${C_RESET}\n\n"
-    printf '  The live system stays unchanged; the installer writes to the selected disk.\n\n'
+# ---------------------------------------------------------------------------
+#  Session log: user log file + /var/log when writable + journal via logger.
+# ---------------------------------------------------------------------------
+write_session_log() {
+  local line
+  line="$(date -Is 2>/dev/null || date) $*"
+  printf '%s\n' "$line" >> "$SESSION_LOG" 2>/dev/null || true
+  if [[ -w $SYSTEM_LOG ]]; then
+    printf '%s\n' "$line" >> "$SYSTEM_LOG" 2>/dev/null || true
+  fi
+  if command -v logger >/dev/null 2>&1; then
+    logger -t angelos-session -- "$*" 2>/dev/null || true
+  fi
+}
 
-    if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
-      printf '  The installer cannot start with root privileges.\n'
-      printf '  Start it manually with: sudo angelos-install\n\n'
-      exec zsh -f
-    fi
+# ---------------------------------------------------------------------------
+#  Kernel parameter evaluation (pure decision logic, tested offline).
+# ---------------------------------------------------------------------------
+cmdline_text() {
+  [[ -r $CMDLINE_FILE ]] && tr '\n' ' ' < "$CMDLINE_FILE" 2>/dev/null || true
+}
 
-    if sudo -n /usr/local/bin/angelos-install; then
-      installer_status=0
-    else
-      installer_status=$?
-    fi
+cmdline_has_flag() {
+  local text=$1 name=$2 token
+  for token in $text; do
+    [[ $token == "$name" ]] && return 0
+  done
+  return 1
+}
 
-    printf '\n'
-    if (( installer_status == 0 )); then
-      printf "  ${C_OK}Installation complete.${C_RESET}\n"
-    else
-      printf "  ${C_WARN}Installer exited (status %d).${C_RESET}\n" "$installer_status"
-    fi
-    printf '  Enter = reboot · s = shell\n\n'
-    read -r answer || answer=s
-    if [[ ${answer:-} == s ]]; then
-      exec zsh -f
-    fi
-    if sudo -n systemctl reboot; then
-      exit 0
-    fi
-    printf '  Reboot is not possible. You are in the shell.\n\n'
-    exec zsh -f
-elif [[ $MODE == recovery ]]; then
-    clear
-    printf '\n'
-    printf "  ${C_WARN}AngelOS! Recovery mode${C_RESET}\n"
-    printf '  No graphical session. Diagnostics and repair in the shell.\n\n'
-    printf '  angel doctor        system check\n'
-    printf '  angel boot timeline boot phases\n'
-    printf '  angellog -p err -b  errors from the current boot\n'
-    printf '  exit                end the session\n\n'
-    exec zsh -l
-else
-  case $MODE in
-    normal | verbose | debug) ;;
-    *)
-      printf 'AngelOS!: unknown boot mode "%s" – falling back to normal.\n' "$MODE" >&2
-      MODE="normal"
+cmdline_param() {
+  local text=$1 key=$2 token
+  for token in $text; do
+    case $token in
+      "$key"=*) printf '%s' "${token#*=}"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Prints: <action> TAB <renderer> TAB <reason>
+#   action:   graphical | console
+#   renderer: hardware | software
+# nomodeset and angelos.safe=1 go directly to the console. angelos.gpu=software
+# starts Hyprland with the software renderer. angelos.gpu=off/none/console
+# disables the graphical session.
+session_policy() {
+  local text=${1:-} safe gpu
+  if cmdline_has_flag "$text" nomodeset; then
+    printf 'console\tsoftware\tnomodeset is set: kernel modesetting is off\n'
+    return 0
+  fi
+  safe=$(cmdline_param "$text" angelos.safe || true)
+  case ${safe,,} in
+    1 | true | yes | on)
+      printf 'console\tsoftware\tangelos.safe=%s: safe mode requested\n' "$safe"
+      return 0
       ;;
   esac
+  gpu=$(cmdline_param "$text" angelos.gpu || true)
+  case ${gpu,,} in
+    software | soft | llvmpipe)
+      printf 'graphical\tsoftware\tangelos.gpu=%s: software renderer requested\n' "$gpu"
+      return 0
+      ;;
+    off | none | console | vesa)
+      printf 'console\tsoftware\tangelos.gpu=%s: graphical session disabled\n' "$gpu"
+      return 0
+      ;;
+    "" | auto | hardware | normal | on) ;;
+    *)
+      printf 'graphical\thardware\tunknown angelos.gpu=%s, using the hardware path\n' "$gpu"
+      return 0
+      ;;
+  esac
+  printf 'graphical\thardware\tdefault graphics path\n'
+}
+
+drm_present() {
+  compgen -G "${DRM_DIR}/card*" >/dev/null 2>&1
+}
+
+wayland_socket_exists() {
+  local runtime=${XDG_RUNTIME_DIR:-${STATE_DIR}} path
+  for path in "$runtime"/wayland-* "$runtime"/hypr/*/.socket.sock; do
+    [[ -S $path ]] && return 0
+  done
+  return 1
+}
+
+# Retry counter lives in the runtime directory (tmpfs), so each boot starts
+# with zero retries and a stale value cannot block the next boot.
+read_retry_count() {
+  local count=0
+  if [[ -r $RETRY_FILE ]]; then
+    read -r count < "$RETRY_FILE" 2>/dev/null || count=0
+  fi
+  [[ $count =~ ^[0-9]+$ ]] || count=0
+  printf '%d' "$count"
+}
+
+write_retry_count() {
+  mkdir -p "$STATE_DIR" 2>/dev/null || true
+  printf '%d\n' "$1" > "$RETRY_FILE" 2>/dev/null || true
+}
+
+# Prints: success | retry | console
+classify_outcome() {
+  local status=$1 retries=$2 limit=$MAX_AUTO_RETRIES
+  [[ $limit =~ ^[0-9]+$ ]] || limit=1
+  [[ $retries =~ ^[0-9]+$ ]] || retries=0
+  if (( status == 0 )); then
+    printf 'success'
+  elif (( retries < limit )); then
+    printf 'retry'
+  else
+    printf 'console'
+  fi
+}
+
+# The automatic retry uses the software renderer if the first attempt used
+# hardware. A manual retry from the menu keeps the software renderer.
+next_renderer() {
+  local current=${1:-hardware}
+  if [[ $current == hardware ]]; then
+    printf 'software'
+  else
+    printf '%s' "$current"
+  fi
+}
+
+diagnose_failure() {
+  local status=$1 drm=$2 socket_seen=$3 log=${4:-} lower=""
+  [[ -r $log ]] && lower=$(tail -n 80 "$log" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+  if (( drm == 0 )); then
+    printf 'no DRM device in %s (the GPU driver did not load)' "$DRM_DIR"
+    return 0
+  fi
+  if grep -Eq 'failed to (open|initialize|create).*(drm|gpu|backend|gbm|renderer)|no gpus|drm.*(failed|error)|cannot open.*(drm|backend)|egl.*fail|gbm.*fail|renderer.*(failed|unsupported)' <<<"$lower"; then
+    printf 'the DRM/GPU backend could not start'
+    return 0
+  fi
+  if grep -Eq 'config.*(error|invalid|failed)|invalid config|parse error|could not load.*config|lua.*error' <<<"$lower"; then
+    printf 'Hyprland configuration error'
+    return 0
+  fi
+  if (( socket_seen == 0 )); then
+    printf 'no Wayland socket was created'
+    return 0
+  fi
+  printf 'Hyprland exited with status %s' "$status"
+}
+
+# ---------------------------------------------------------------------------
+#  Terminal output and graphical session handling.
+# ---------------------------------------------------------------------------
+screen_reset() {
+  if [[ -t 1 ]]; then
+    stty sane 2>/dev/null || true
+    printf '\033[?25h\033[0m\033[2J\033[H'
+  fi
+}
+
+print_log_tail() {
+  local file=$1 lines=${2:-12}
+  if [[ -r $file ]]; then
+    tail -n "$lines" "$file" 2>/dev/null | sed 's/^/    /'
+  else
+    printf '    (no log yet)\n'
+  fi
+}
+
+hyprland_available() {
+  if [[ $HYPRLAND_BIN == */* ]]; then
+    [[ -x $HYPRLAND_BIN ]]
+  else
+    command -v "$HYPRLAND_BIN" >/dev/null 2>&1
+  fi
+}
+
+exec_shell() {
+  local shell_bin=$SHELL_BIN
+  if ! command -v "$shell_bin" >/dev/null 2>&1; then
+    shell_bin=/bin/bash
+  fi
+  exec "$shell_bin" -l
+}
+
+# Runs Hyprland in the foreground and watches for the Wayland socket. If no
+# socket appears within START_TIMEOUT, the process is stopped, so a hung
+# compositor cannot leave a black screen forever.
+# Result: RUN_STATUS and RUN_SOCKET_SEEN (0/1).
+run_hyprland() {
+  local renderer=$1 pid status now started socket_seen=0
+  local -a hypr_env=(env)
+  if [[ $renderer == software ]]; then
+    # Mesa software GL plus the wlroots/Hyprland software switches. Newer
+    # Hyprland versions use LIBGL_ALWAYS_SOFTWARE (llvmpipe); older ones also
+    # read the WLR_* variables.
+    hypr_env+=(
+      LIBGL_ALWAYS_SOFTWARE=1
+      GALLIUM_DRIVER=llvmpipe
+      WLR_RENDERER=pixman
+      WLR_RENDERER_ALLOW_SOFTWARE=1
+      WLR_NO_HARDWARE_CURSORS=1
+    )
+  fi
+  {
+    printf '\n===== AngelOS! attempt: renderer=%s mode=%s %s =====\n' \
+      "$renderer" "$MODE" "$(date -Is)"
+  } >> "$LOG_FILE" 2>/dev/null || true
+
+  "${hypr_env[@]}" "$HYPRLAND_BIN" >> "$LOG_FILE" 2>&1 &
+  pid=$!
+  started=$(date +%s)
+  while kill -0 "$pid" 2>/dev/null; do
+    if wayland_socket_exists; then
+      socket_seen=1
+    elif (( socket_seen == 0 )); then
+      now=$(date +%s)
+      if (( now - started >= START_TIMEOUT )); then
+        write_session_log "graphical session created no Wayland socket in ${START_TIMEOUT}s; stopping it"
+        kill -TERM "$pid" 2>/dev/null || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+          kill -0 "$pid" 2>/dev/null || break
+          sleep 0.2
+        done
+        kill -KILL "$pid" 2>/dev/null || true
+        break
+      fi
+    fi
+    sleep 0.2
+  done
+  wait "$pid" 2>/dev/null
+  status=$?
+  wayland_socket_exists && socket_seen=1
+  RUN_STATUS=$status
+  RUN_SOCKET_SEEN=$socket_seen
+  return 0
+}
+
+# Shows the rescue menu and sets MENU_CHOICE: retry | terminal | reboot | poweroff
+show_rescue_menu() {
+  local reason=$1 renderer=$2 allow_retry=$3 choice next
+  next=$(next_renderer "$renderer")
+  screen_reset
+  printf '\n'
+  printf "  ${C_ERR}AngelOS! - the graphical session could not start${C_RESET}\n"
+  printf '  Reason: %s\n' "$reason"
+  printf '  Session log: %s\n' "$SESSION_LOG"
+  printf '  Hyprland log: %s\n\n' "$LOG_FILE"
+  printf '  Last messages from %s:\n\n' "$LOG_FILE"
+  print_log_tail "$LOG_FILE" 12
+  printf '\n'
+  while true; do
+    printf '  What do you want to do?\n'
+    if (( allow_retry )); then
+      printf '    1) Retry the graphical session (%s renderer)\n' "$next"
+      printf '    2) Plain text terminal (recommended)\n'
+      printf '    3) Reboot\n'
+      printf '    4) Power off\n'
+      printf '    5) Show the session log\n'
+    else
+      printf '    1) Plain text terminal (recommended)\n'
+      printf '    2) Reboot\n'
+      printf '    3) Power off\n'
+      printf '    4) Show the session log\n'
+    fi
+    printf '  Choice [2]: '
+    if ! IFS= read -r choice; then
+      choice=2
+      printf '\n'
+    fi
+    choice=${choice:-2}
+    if (( allow_retry )); then
+      case $choice in
+        1 | r | retry) MENU_CHOICE=retry; return 0 ;;
+        2 | t | terminal | shell) MENU_CHOICE=terminal; return 0 ;;
+        3 | reboot) MENU_CHOICE=reboot; return 0 ;;
+        4 | poweroff) MENU_CHOICE=poweroff; return 0 ;;
+        5 | l | log)
+          printf '\n'
+          print_log_tail "$SESSION_LOG" 40
+          printf '\n'
+          ;;
+        *) printf '  Unknown choice: %s\n\n' "$choice" ;;
+      esac
+    else
+      case $choice in
+        1 | t | terminal | shell) MENU_CHOICE=terminal; return 0 ;;
+        2 | r | reboot) MENU_CHOICE=reboot; return 0 ;;
+        3 | p | poweroff) MENU_CHOICE=poweroff; return 0 ;;
+        4 | l | log)
+          printf '\n'
+          print_log_tail "$SESSION_LOG" 40
+          printf '\n'
+          ;;
+        *) printf '  Unknown choice: %s\n\n' "$choice" ;;
+      esac
+    fi
+  done
+}
+
+handle_menu_choice() {
+  case $MENU_CHOICE in
+    terminal)
+      write_session_log "user chose the plain text terminal"
+      exec_shell
+      ;;
+    reboot)
+      write_session_log "user chose reboot"
+      if command -v systemctl >/dev/null 2>&1 && systemctl reboot; then
+        exit 0
+      fi
+      printf '  Reboot is not possible. You are in the terminal.\n\n'
+      exec_shell
+      ;;
+    poweroff)
+      write_session_log "user chose power off"
+      if command -v systemctl >/dev/null 2>&1 && systemctl poweroff; then
+        exit 0
+      fi
+      printf '  Power off is not possible. You are in the terminal.\n\n'
+      exec_shell
+      ;;
+  esac
+}
+
+# Main path for normal/verbose/debug: evaluate kernel parameters, start
+# Hyprland, retry once at most, then offer the console menu.
+run_graphical_session() {
+  local text policy action renderer reason drm=0 status socket retries decision next
+  text=$(cmdline_text)
+  policy=$(session_policy "$text")
+  IFS=$'\t' read -r action renderer reason <<<"$policy"
+  drm_present && drm=1
+
+  write_session_log "session start: mode=$MODE policy=$action renderer=$renderer drm=$drm reason=$reason"
+
+  if [[ $action != graphical ]]; then
+    write_session_log "graphical session skipped: $reason"
+    show_rescue_menu "$reason" software 0
+    handle_menu_choice
+    exec_shell
+  fi
+
+  if (( drm == 0 )); then
+    reason="no DRM device in ${DRM_DIR} (the GPU driver did not load)"
+    write_session_log "graphical session skipped: $reason"
+    show_rescue_menu "$reason" software 0
+    handle_menu_choice
+    exec_shell
+  fi
+
+  if ! hyprland_available; then
+    write_session_log "Hyprland is not installed; starting a shell"
+    printf 'Hyprland is not installed - starting a shell.\n' >&2
+    exec_shell
+  fi
+
+  retries=$(read_retry_count)
+  while true; do
+    run_hyprland "$renderer"
+    status=$RUN_STATUS
+    socket=$RUN_SOCKET_SEEN
+
+    if (( status == 0 )); then
+      write_session_log "graphical session ended normally (renderer=$renderer)"
+      write_retry_count 0
+      screen_reset
+      printf '\n'
+      printf '  AngelOS! - the graphical session ended.\n\n'
+      printf '  You are in the terminal. `angel doctor` checks the system.\n\n'
+      exec_shell
+    fi
+
+    reason=$(diagnose_failure "$status" "$drm" "$socket" "$LOG_FILE")
+    write_session_log "graphical session failed: status=$status renderer=$renderer socket=$socket reason=$reason"
+    decision=$(classify_outcome "$status" "$retries")
+
+    if [[ $decision == retry ]]; then
+      retries=$(( retries + 1 ))
+      write_retry_count "$retries"
+      next=$(next_renderer "$renderer")
+      write_session_log "automatic retry ${retries}/${MAX_AUTO_RETRIES} with the ${next} renderer"
+      screen_reset
+      printf '\n'
+      printf "  ${C_ERR}AngelOS! - the graphical session failed.${C_RESET}\n"
+      printf '  Reason: %s\n' "$reason"
+      printf '  Automatic retry %d/%d with the %s renderer...\n\n' \
+        "$retries" "$MAX_AUTO_RETRIES" "$next"
+      if [[ $RETRY_DELAY =~ ^[0-9]+([.][0-9]+)?$ ]] && [[ $RETRY_DELAY != 0 ]]; then
+        sleep "$RETRY_DELAY"
+      fi
+      renderer=$next
+      continue
+    fi
+
+    write_session_log "no automatic retry left; showing the console menu"
+    while true; do
+      show_rescue_menu "$reason" "$renderer" 1
+      if [[ $MENU_CHOICE != retry ]]; then
+        handle_menu_choice
+      fi
+      renderer=$(next_renderer "$renderer")
+      write_session_log "manual retry with the ${renderer} renderer"
+      break
+    done
+  done
+}
+
+run_installer_mode() {
+  clear
+  printf '\n'
+  printf "  ${C_ACCENT}✦  AngelOS! Installer${C_RESET}\n"
+  printf "  ${C_DIM}UEFI · GPT · systemd-boot · packages are loaded from the offline Arch repositories${C_RESET}\n\n"
+  printf '  The live system stays unchanged; the installer writes to the selected disk.\n\n'
+
+  if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
+    printf '  The installer cannot start with root privileges.\n'
+    printf '  Start it manually with: sudo angelos-install\n\n'
+    exec_shell
+  fi
+
+  local installer_status
+  if sudo -n /usr/local/bin/angelos-install; then
+    installer_status=0
+  else
+    installer_status=$?
+  fi
+
+  printf '\n'
+  if (( installer_status == 0 )); then
+    printf "  ${C_OK}Installation complete.${C_RESET}\n"
+  else
+    printf "  ${C_WARN}Installer exited (status %d).${C_RESET}\n" "$installer_status"
+  fi
+  printf '  Enter = reboot · s = shell\n\n'
+  local answer
+  read -r answer || answer=s
+  if [[ ${answer:-} == s ]]; then
+    exec_shell
+  fi
+  if sudo -n systemctl reboot; then
+    exit 0
+  fi
+  printf '  Reboot is not possible. You are in the shell.\n\n'
+  exec_shell
+}
+
+run_recovery_mode() {
+  clear
+  printf '\n'
+  printf "  ${C_WARN}AngelOS! Recovery mode${C_RESET}\n"
+  printf '  No graphical session. Diagnostics and repair in the shell.\n\n'
+  printf '  angel doctor        system check\n'
+  printf '  angel boot timeline boot phases\n'
+  printf '  angellog -p err -b  errors from the current boot\n'
+  printf '  exit                end the session\n\n'
+  exec_shell
+}
+
+main() {
+  if [[ $MODE == installer ]]; then
+    run_installer_mode
+    return 0
+  elif [[ $MODE == recovery ]]; then
+    run_recovery_mode
+    return 0
+  else
+    case $MODE in
+      normal | verbose | debug) ;;
+      *)
+        printf 'AngelOS!: unknown boot mode "%s" - falling back to normal.\n' "$MODE" >&2
+        MODE="normal"
+        ;;
+    esac
+  fi
+
+  if [[ $MODE == debug ]]; then
+    printf 'AngelOS! debug mode: starting the terminal session; boot log: %s\n' "$LOG_FILE"
+  fi
+
+  export XDG_SESSION_TYPE=wayland
+  export XDG_SESSION_DESKTOP=Hyprland
+  export XDG_CURRENT_DESKTOP=Hyprland
+  export MOZ_ENABLE_WAYLAND=1
+  export QT_QPA_PLATFORM=wayland
+  export ELECTRON_OZONE_PLATFORM_HINT=auto
+  export GDK_BACKEND=wayland
+  export TERMINAL="${TERMINAL:-kitty}"
+
+  # Keep generated color-mode outputs (kitty, hyprlock, btop, fastfetch,
+  # Firefox) in sync with the configured mode before the session starts.
+  angel color apply >/dev/null 2>&1 || true
+
+  angelboot ready 2>/dev/null || true
+
+  angelboot sound >/dev/null 2>&1 &
+
+  run_graphical_session
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
 fi
-
-if [[ $MODE == debug ]]; then
-  printf 'AngelOS! debug mode: starting the terminal session; boot log: %s\n' "$LOG_FILE"
-fi
-
-if ! command -v Hyprland >/dev/null 2>&1; then
-  printf 'Hyprland is not installed – starting a shell.\n' >&2
-  exec zsh -l
-fi
-
-export XDG_SESSION_TYPE=wayland
-export XDG_SESSION_DESKTOP=Hyprland
-export XDG_CURRENT_DESKTOP=Hyprland
-export MOZ_ENABLE_WAYLAND=1
-export QT_QPA_PLATFORM=wayland
-export ELECTRON_OZONE_PLATFORM_HINT=auto
-export GDK_BACKEND=wayland
-export TERMINAL="${TERMINAL:-kitty}"
-
-# Keep generated color-mode outputs (kitty, hyprlock, btop, fastfetch,
-# Firefox) in sync with the configured mode before the session starts.
-angel color apply >/dev/null 2>&1 || true
-
-angelboot ready 2>/dev/null || true
-
-angelboot sound >/dev/null 2>&1 &
-
-{
-  printf '\n===== AngelOS! session start: %s =====\n' "$(date -Is)"
-} >> "$LOG_FILE"
-
-Hyprland >> "$LOG_FILE" 2>&1
-status=$?
-
-clear
-printf '\n  AngelOS! – the session ended (status %d).\n\n' "$status"
-printf '  Last messages from %s:\n\n' "$LOG_FILE"
-tail -n 20 "$LOG_FILE" | sed 's/^/    /'
-printf '\n  You are in the rescue shell. `angel doctor` checks the system.\n\n'
-exec zsh -l
