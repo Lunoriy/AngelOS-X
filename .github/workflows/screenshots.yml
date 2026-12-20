@@ -7,12 +7,17 @@ name: Screenshots
 #
 # Triggers:
 #   * workflow_run after "iso-build" finishes (uses that run's artifact)
-#   * workflow_dispatch with optional run_id / iso_artifact / iso_url
+#   * workflow_dispatch with optional artifact_id / run_id / iso_artifact / iso_url
 #   * pull requests to main
 
 on:
   workflow_dispatch:
     inputs:
+      artifact_id:
+        description: "Artifact ID of the ISO artifact to download via the GitHub API (overrides run_id and iso_artifact)"
+        required: false
+        type: string
+        default: ""
       run_id:
         description: "Run ID of the ISO build that holds the ISO artifact (empty = latest artifact)"
         required: false
@@ -52,7 +57,7 @@ jobs:
   screenshots:
     name: Capture QEMU screenshots
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 150
     steps:
       - name: Check out workflow scripts
         uses: actions/checkout@v4
@@ -70,6 +75,7 @@ jobs:
           INPUT_RUN_ID: ${{ github.event.inputs.run_id }}
           INPUT_ARTIFACT: ${{ github.event.inputs.iso_artifact }}
           INPUT_URL: ${{ github.event.inputs.iso_url }}
+          INPUT_ARTIFACT_ID: ${{ github.event.inputs.artifact_id }}
           WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
           WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           OUT_DIR: screenshots-out
@@ -93,6 +99,26 @@ jobs:
           repository: ${{ github.repository }}
           path: screenshots-out/iso
 
+      - name: Download ISO artifact by ID (GitHub API)
+        if: steps.resolve.outputs.mode == 'artifact-id'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ARTIFACT_ID: ${{ steps.resolve.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p screenshots-out/iso
+          curl -fL --retry 5 --retry-delay 10 --retry-all-errors \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o screenshots-out/iso/iso.zip \
+            "https://api.github.com/repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip"
+          echo "Downloaded artifact ZIP: $(stat -c%s screenshots-out/iso/iso.zip) bytes"
+          unzip -q -o screenshots-out/iso/iso.zip -d screenshots-out/iso
+          rm -f screenshots-out/iso/iso.zip
+          find screenshots-out/iso -maxdepth 2 -type f -printf '%p %s bytes\n'
+
       - name: Download ISO from URL
         if: steps.resolve.outputs.mode == 'url'
         env:
@@ -107,7 +133,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             qemu-system-x86 qemu-utils ovmf mtools dosfstools xorriso \
-            python3-pil
+            unzip python3-pil
 
       - name: Capture screenshots in QEMU
         if: steps.resolve.outputs.skip != 'true'
@@ -125,7 +151,7 @@ jobs:
             exit 1
           fi
           python3 tools/screenshots.py --iso "$ISO" --out screenshots-out \
-            --mode normal --timeout "${BOOT_TIMEOUT:-1500}"
+            --mode normal --timeout "${BOOT_TIMEOUT:-1500}" --cpus 4
           rc=$?
           if [ -f screenshots-out/summary.md ]; then
             cat screenshots-out/summary.md >> "$GITHUB_STEP_SUMMARY"

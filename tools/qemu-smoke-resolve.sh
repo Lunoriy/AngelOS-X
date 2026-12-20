@@ -10,6 +10,7 @@
 #    INPUT_RUN_ID             workflow_dispatch input run_id (optional)
 #    INPUT_ARTIFACT           workflow_dispatch input iso_artifact (default angelos-x-iso)
 #    INPUT_URL                workflow_dispatch input iso_url (optional)
+#    INPUT_ARTIFACT_ID        workflow_dispatch input artifact_id (optional; downloads that artifact via the GitHub API)
 #    WORKFLOW_RUN_ID          github.event.workflow_run.id (workflow_run only)
 #    WORKFLOW_RUN_CONCLUSION  github.event.workflow_run.conclusion
 #    OUT_DIR                  output directory (default qemu-smoke-out)
@@ -19,7 +20,7 @@
 #  Also used by .github/workflows/screenshots.yml (tools/screenshots.py).
 #
 #  Outputs (GITHUB_OUTPUT and stdout):
-#    skip=true|false, mode=artifact|url, run_id, artifact, iso_url, reason
+#    skip=true|false, mode=artifact|artifact-id|url, run_id, artifact, artifact_id, iso_url, reason
 #  When no ISO is available the script writes a SKIP summary and exits 0.
 # ============================================================================
 set -uo pipefail
@@ -60,6 +61,7 @@ write_skip() {
   emit mode skip
   emit run_id ""
   emit artifact "$ARTIFACT"
+  emit artifact_id ""
   emit iso_url ""
   emit reason "$reason"
   exit 0
@@ -80,6 +82,7 @@ if [[ -n ${INPUT_URL:-} ]]; then
   emit mode url
   emit run_id ""
   emit artifact ""
+  emit artifact_id ""
   emit iso_url "$INPUT_URL"
   emit reason "direct iso_url input"
   exit 0
@@ -87,6 +90,30 @@ fi
 
 if [[ -z $REPO ]]; then
   write_skip "REPO is not set; cannot look up the ISO artifact."
+fi
+
+# --- direct artifact ID input -------------------------------------------------
+if [[ -n ${INPUT_ARTIFACT_ID:-} ]]; then
+  echo "Using ISO artifact ID $INPUT_ARTIFACT_ID from the GitHub API."
+  if ! resp=$(api "/repos/$REPO/actions/artifacts/$INPUT_ARTIFACT_ID"); then
+    write_skip "Could not query artifact ID $INPUT_ARTIFACT_ID in $REPO (API error)."
+  fi
+  aid_name=$(jq -r '.name // empty' <<<"$resp")
+  aid_expired=$(jq -r '.expired // false' <<<"$resp")
+  aid_run=$(jq -r '.workflow_run.id // empty' <<<"$resp")
+  aid_size=$(jq -r '.size_in_bytes // 0' <<<"$resp")
+  if [[ -z $aid_name || $aid_expired == true ]]; then
+    write_skip "Artifact ID $INPUT_ARTIFACT_ID is not available in $REPO (name: ${aid_name:-none}, expired: ${aid_expired})."
+  fi
+  echo "Found artifact '$aid_name' (ID $INPUT_ARTIFACT_ID, run ${aid_run:-unknown}, ${aid_size} bytes)."
+  emit skip false
+  emit mode artifact-id
+  emit run_id "$aid_run"
+  emit artifact "$aid_name"
+  emit artifact_id "$INPUT_ARTIFACT_ID"
+  emit iso_url ""
+  emit reason "artifact $aid_name (ID $INPUT_ARTIFACT_ID) from run ${aid_run:-unknown}"
+  exit 0
 fi
 
 # --- determine the source run -------------------------------------------------
@@ -136,5 +163,6 @@ emit skip false
 emit mode artifact
 emit run_id "$RUN_ID"
 emit artifact "$name"
+emit artifact_id ""
 emit iso_url ""
 emit reason "artifact $name from run $RUN_ID"
