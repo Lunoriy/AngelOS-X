@@ -61,6 +61,21 @@ def _prepare_hyprland(guest, report: ShotReport) -> None:
     status, out = guest.run(f"{HYPR_PRELUDE}; hyprctl reload 2>&1", 30)
     if status != 0:
         report.add("WARN", "hyprland/reload", out[:300] or "reload failed")
+    # Make sure the bar and wallpaper processes exist after the reload. Start
+    # them explicitly when autostart did not reach them; output goes to serial.
+    status, out = guest.run(
+        f"{HYPR_PRELUDE}; "
+        "wd=$(find \"$XDG_RUNTIME_DIR\" -maxdepth 1 -name 'wayland-*' 2>/dev/null | head -n1); "
+        "[ -n \"$wd\" ] && export WAYLAND_DISPLAY=$(basename \"$wd\"); "
+        "pgrep -af 'angel-bar|bar\\.py|angelbg|hyprpaper' || true; "
+        "if ! pgrep -f 'angel-bar|bar\\.py' >/dev/null; then "
+        "nohup angel-bar >/tmp/angel-bar.log 2>&1 & fi; "
+        "if ! pgrep -x hyprpaper >/dev/null; then "
+        "nohup angelbg >/tmp/angelbg.log 2>&1 & fi; "
+        "sleep 4; hyprctl layers 2>&1 | head -n 25; "
+        "tail -n 12 /tmp/angel-bar.log /tmp/angelbg.log 2>/dev/null", 40)
+    if status != 0:
+        report.add("WARN", "hyprland/autostart", out[:300] or "autostart check failed")
 
 
 def _write_summary(out: Path, report: ShotReport, title: str, verdict: str) -> int:
