@@ -273,8 +273,10 @@ def test_hyprland() -> None:
               and re.fullmatch(pattern, "kitty") is None, pattern)
         check("hyprland: angel-files rule enables blur",
               re.search(r"\bblur\s*=\s*true\b", block) is not None, block.strip())
-        check("hyprland: angel-files rule rounds corners",
-              re.search(r"\brounding\s*=\s*12\b", block) is not None, block.strip())
+        glass_lua = (HYPR_CONF / "glass.lua").read_text(encoding="utf-8")
+        check("hyprland: angel-files rule uses the scale window radius",
+              re.search(r"\brounding\s*=\s*glass\.window_radius\b", block) is not None
+              and re.search(r"window_radius\s*=\s*12\b", glass_lua) is not None, block.strip())
         check("hyprland: angel-files rule sets float or tile",
               re.search(r"\bfloat\s*=\s*(?:true|false)\b", block) is not None, block.strip())
 
