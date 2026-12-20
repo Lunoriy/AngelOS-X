@@ -163,12 +163,23 @@ package_linux-angel-headers() {
   _kver=$(make -s kernelrelease)
   builddir="${pkgdir}/usr/lib/modules/${_kver}/build"
 
-  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
-    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map
+  # Generated files are installed only when the build produced them.
+  # vmlinux.h needs CONFIG_DEBUG_INFO_BTF and a working pahole; if the
+  # merged config does not produce BTF, the headers package still builds.
+  # DKMS modules such as nvidia-open-dkms compile through Kbuild against
+  # the installed build tree and do not need vmlinux.h or vmlinux-gdb.py.
+  local _file
+  for _file in localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h; do
+    [[ -e $_file ]] || continue
+    install -Dt "$builddir" -m644 "$_file"
+  done
   install -Dt "$builddir/kernel" -m644 kernel/Makefile
   install -Dt "$builddir/arch/x86" -m644 arch/x86/Makefile
   cp -t "$builddir" -a scripts
-  ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+  if [[ -e "$builddir/scripts/gdb/vmlinux-gdb.py" ]]; then
+    ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+  fi
 
   if [[ $(scripts/config -s CONFIG_HAVE_STACK_VALIDATION) = y ]]; then
     install -Dt "$builddir/tools/objtool" tools/objtool/objtool
@@ -214,7 +225,9 @@ package_linux-angel-headers() {
       application/x-pie-executable\;*) strip "$STRIP_SHARED" "$file" ;;
     esac
   done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
-  strip "$STRIP_STATIC" "$builddir/vmlinux"
+  if [[ -f "$builddir/vmlinux" ]]; then
+    strip "$STRIP_STATIC" "$builddir/vmlinux"
+  fi
 
   mkdir -p "$pkgdir/usr/src"
   ln -sr "$builddir" "$pkgdir/usr/src/${pkgbase}-headers"
