@@ -9,10 +9,11 @@ GTK CSS supplies the milky translucent fill, rounded corners and sharp text.
 | Path | Purpose |
 | --- | --- |
 | `/usr/local/bin/angel-bar` | Starter (also `angel bar`) |
-| `/usr/share/angelos/bar/bar.py` | CLI entry (`--selftest`, `--print-status`, `--print-theme`) |
+| `/usr/share/angelos/bar/bar.py` | CLI entry (`--selftest`, `--print-status`, `--print-theme`, `--volume ACTION`) |
 | `/usr/share/angelos/bar/bar_ui.py` | GTK 3 layer-shell UI: bar, control center, calendar |
 | `/usr/share/angelos/bar/bar_model.py` | Pure clock/date/calendar/status/notification/menu logic |
 | `/usr/share/angelos/bar/bar_netbt.py` | nmcli/bluetoothctl backend + parsers for the Wi-Fi and Bluetooth panels |
+| `/usr/share/angelos/bar/bar_audio.py` | PipeWire backend + parsers shared with the `angel audio` TUI |
 | `/usr/share/angelos/bar/bar_theme.py` | Palette (Dawn/Mono + themes) and GTK CSS |
 | `/usr/share/angelos/bar/bar_system.py` | Status probes and command execution |
 | `/usr/share/angelos/bar/bar_notifications.py` | `org.freedesktop.Notifications` D-Bus service (Gio) |
@@ -39,9 +40,14 @@ top edge, so tiled windows never overlap it.
   Connect/Disconnect; Bluetooth status (adapter, connected device), Scan,
   device list, Pair/Connect/Disconnect; TUI shortcuts (`angel settings`,
   `angel net`, `angel bt`, `angel audio`),
-  volume and brightness sliders (brightness only when a backlight exists),
-  notifications (from the built-in notification service), Dawn/Mono switch and
-  power actions (Lock, Log out, Restart, Power off).
+  audio section (default output and input, mute buttons, device switch,
+  microphone mute and one volume slider per device; brightness only when a
+  backlight exists), notifications (from the built-in notification service),
+  Dawn/Mono switch and power actions (Lock, Log out, Restart, Power off).
+- Media keys: `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute`
+  and `XF86AudioMicMute` call `angel-bar --volume up|down|mute|mic-mute`.
+  The running bar applies the change through `wpctl` and shows the result for
+  about two seconds; without a running bar the command calls `wpctl` directly.
 - Click outside a panel or press Esc to close it.
 
 ## Color modes and themes
