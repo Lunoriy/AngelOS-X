@@ -49,7 +49,8 @@ upgrade (pacman writes `.pacnew` on changes and keeps the edited file):
 - all files under `/etc/angelos` (`boot.conf`, `boot-video.conf`, `channel`,
   `channels/*.conf`, `mai.conf`, `release`, `session-user`, `terminal.conf`)
 - `/etc/pacman.d/angelos-repo.conf`
-- `/etc/zsh/zprofile`, `/etc/zsh/zshenv`, `/etc/zsh/zshrc`
+- `/etc/zsh/zshenv`, `/etc/zsh/zshrc` (`/etc/zsh/zprofile` belongs to the
+  `zsh` package; the tty1 session start lives in `zshenv`)
 - all suite defaults under `/etc/skel/.config/` (`angelos`, `angelvd`, `btop`,
   `fastfetch`, `hypr`, `kitty`, `yazi`)
 
