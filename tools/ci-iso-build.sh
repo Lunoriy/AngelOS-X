@@ -266,6 +266,16 @@ rest_phase() {
   ls -lh "$WORK_ROOT"/keyring/*.pkg.tar.zst
   end_phase
 
+  # --- 5b. angelos-suite package ----------------------------------------------
+  begin_phase "suite package"
+  cd "$WORK_ROOT"
+  runuser -u "$BUILD_USER" -- bash -c \
+    "cd '$WORK_ROOT' && make suite"
+  compgen -G "$WORK_ROOT/packages/angelos-suite/angelos-suite-*.pkg.tar.zst" >/dev/null ||
+    die "Suite package build produced no package."
+  ls -lh "$WORK_ROOT"/packages/angelos-suite/angelos-suite-*.pkg.tar.zst
+  end_phase
+
   # --- 6. Offline repository --------------------------------------------------
   begin_phase "offline repository (make-iso-repo)"
   cd "$WORK_ROOT"

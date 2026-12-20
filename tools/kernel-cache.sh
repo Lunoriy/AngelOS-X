@@ -162,9 +162,9 @@ write_cache_result() {
   local status=$1 fingerprint=$2 reason=${3:-}
   mkdir -p "$WORK_ROOT"
   {
-    printf 'KERNEL_CACHE_STATUS=%s\n' "$status"
-    printf 'KERNEL_CACHE_FINGERPRINT=%s\n' "$fingerprint"
-    printf 'KERNEL_CACHE_REASON=%s\n' "$reason"
+    printf 'KERNEL_CACHE_STATUS=%q\n' "$status"
+    printf 'KERNEL_CACHE_FINGERPRINT=%q\n' "$fingerprint"
+    printf 'KERNEL_CACHE_REASON=%q\n' "$reason"
   } > "$CACHE_RESULT_FILE"
   if [[ -n ${GITHUB_OUTPUT:-} ]]; then
     {
