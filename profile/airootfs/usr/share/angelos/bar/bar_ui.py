@@ -97,15 +97,6 @@ class BarUi(_CoreBarUi):
         self.bt_on = state.bluetooth.powered
         items = model.status_items(state)
         self._render_status(items)
-        self.volume_value.set_text("Muted" if state.volume.muted else
-                                   (f"{state.volume.percent}%"
-                                    if state.volume.percent is not None else "--"))
-        self.mute_label.set_text(ICONS["volume-mute"] if state.volume.muted
-                                 else ICONS["volume"])
-        if state.volume.percent is not None:
-            self._updating = True
-            self.volume_scale.set_value(state.volume.percent)
-            self._updating = False
         bright = state.brightness
         if bright.available and bright.percent is not None:
             self.brightness_section.show()

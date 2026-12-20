@@ -20,6 +20,7 @@ BAR_DIR = Path(__file__).resolve().parent.parent
 if str(BAR_DIR) not in sys.path:
     sys.path.insert(0, str(BAR_DIR))
 
+import bar_audio  # noqa: E402
 import bar_model as model  # noqa: E402
 import bar_system  # noqa: E402
 import bar_theme  # noqa: E402
@@ -757,6 +758,252 @@ class StubProbeTests(unittest.TestCase):
         self.assertTrue(probe.last_error)
 
 
+WPCTL_STATUS = """
+Audio
+ ├─ Devices:
+ │      41. Built-in Audio                      [alsa]
+ │
+ ├─ Sinks:
+ │  *   48. Built-in Audio Analog Stereo        [vol: 0.50]
+ │      49. USB Headphones                      [vol: 0.80]
+ │
+ ├─ Sources:
+ │  *   50. Built-in Audio Analog Stereo        [vol: 1.00]
+ │      51. USB Microphone                      [vol: 0.60]
+ │
+ ├─ Filters:
+ │
+ └─ Streams:
+        55. Firefox
+             56. output_FR                        [vol: 1.00]
+
+Video
+ └─ Devices:
+"""
+
+
+class AudioBackendTests(unittest.TestCase):
+    """Audio state and actions with faked wpctl / pactl output (no PipeWire)."""
+
+    def _backend(self, outputs, tools=("wpctl", "pactl")):
+        calls: list[list[str]] = []
+
+        def runner(args, timeout=3.0):
+            calls.append(list(args))
+            return outputs.get(tuple(args), (127, "", "not stubbed"))
+
+        backend = bar_audio.AudioBackend(runner=runner,
+                                         have=lambda name: name in tools)
+        return backend, calls
+
+    def _status_outputs(self, status=WPCTL_STATUS, volumes=None):
+        outputs = {("wpctl", "status"): (0, status, "")}
+        for node_id, text in (volumes or {}).items():
+            outputs[("wpctl", "get-volume", str(node_id))] = (0, text, "")
+        return outputs
+
+    def test_standard_default_sink(self):
+        outputs = self._status_outputs(volumes={
+            48: "Volume: 0.50\n", 49: "Volume: 0.80\n",
+            50: "Volume: 1.00\n", 51: "Volume: 0.60\n", 56: "Volume: 1.00\n",
+        })
+        backend, calls = self._backend(outputs)
+        state = backend.read_state()
+        self.assertTrue(state.available)
+        self.assertEqual(state.error, "")
+        sink = state.default_sink()
+        self.assertIsNotNone(sink)
+        self.assertEqual((sink.node_id, sink.name, sink.percent, sink.muted), (48, "Built-in Audio Analog Stereo", 50, False))
+        self.assertTrue(sink.default)
+        self.assertEqual([node.name for node in state.sinks],
+                         ["Built-in Audio Analog Stereo", "USB Headphones"])
+        self.assertEqual(len(state.sources), 2)
+        self.assertEqual(state.default_source().node_id, 50)
+        self.assertEqual(len(state.streams), 1)
+        self.assertIn(["wpctl", "get-volume", "48"], calls)
+
+    def test_multiple_devices_and_switch_default(self):
+        volumes = {48: "Volume: 0.50\n", 49: "Volume: 0.80\n"}
+        outputs = self._status_outputs(volumes=volumes)
+        outputs[("wpctl", "set-default", "49")] = (0, "", "")
+        backend, calls = self._backend(outputs)
+        ok, message = backend.set_default(49)
+        self.assertTrue(ok)
+        self.assertIn("default", message.lower())
+        self.assertIn(["wpctl", "set-default", "49"], calls)
+        switched = WPCTL_STATUS.replace("│  *   48.", "│      48.").replace("│      49. USB", "│  *   49. USB")
+        outputs[("wpctl", "status")] = (0, switched, "")
+        state = backend.read_state()
+        self.assertEqual(state.default_sink().node_id, 49)
+        self.assertEqual(state.default_sink().name, "USB Headphones")
+        self.assertTrue(state.default_sink().default)
+
+    def test_muted_sink(self):
+        outputs = self._status_outputs(volumes={48: "Volume: 0.10 [MUTED]\n"})
+        backend, _ = self._backend(outputs)
+        sink = backend.read_state().default_sink()
+        self.assertTrue(sink.muted)
+        self.assertEqual(sink.percent, 10)
+        self.assertEqual(bar_audio.parse_get_volume("Volume: 0.00 [MUTED]\n"), (0.0, True))
+        self.assertEqual(bar_audio.parse_get_volume("garbage"), (None, False))
+
+    def test_volume_bounds_zero_and_above_hundred(self):
+        self.assertEqual(bar_audio.command_set_volume(48, -25),
+                         ["wpctl", "set-volume", "48", "0%"])
+        self.assertEqual(bar_audio.command_set_volume(48, 0),
+                         ["wpctl", "set-volume", "48", "0%"])
+        self.assertEqual(bar_audio.command_set_volume(48, 100),
+                         ["wpctl", "set-volume", "48", "100%"])
+        self.assertEqual(bar_audio.command_set_volume(48, 250),
+                         ["wpctl", "set-volume", "48", "100%"])
+        self.assertEqual(bar_audio.clamp_percent(-5), 0)
+        self.assertEqual(bar_audio.clamp_percent(100), 100)
+        self.assertEqual(bar_audio.clamp_percent(140), 100)
+        self.assertEqual(bar_audio.AudioNode(1, "Loud", "sink", 1.5).percent, 100)
+        self.assertEqual(bar_audio.AudioNode(1, "Zero", "sink", 0.0).percent, 0)
+        sinks, _, _ = bar_audio.parse_status(
+            "Audio\n ├─ Sinks:\n │  *   7. Amplified   [vol: 1.25]\n │      8. Silent      [vol: 0.00]\n")
+        self.assertEqual([node.percent for node in sinks], [100, 0])
+        outputs = self._status_outputs(volumes={48: "Volume: 0.50\n"})
+        outputs[("wpctl", "set-volume", "48", "100%")] = (0, "", "")
+        outputs[("wpctl", "set-volume", "48", "0%")] = (0, "", "")
+        backend, calls = self._backend(outputs)
+        self.assertEqual(backend.set_volume(48, 180), (True, "Volume 100%"))
+        self.assertEqual(backend.set_volume(48, -10), (True, "Volume 0%"))
+        self.assertIn(["wpctl", "set-volume", "48", "100%"], calls)
+        self.assertIn(["wpctl", "set-volume", "48", "0%"], calls)
+
+    def test_missing_wpctl_gives_clear_message(self):
+        backend, calls = self._backend({}, tools=("pactl",))
+        state = backend.read_state()
+        self.assertFalse(state.available)
+        self.assertIn("wpctl is missing", state.error)
+        self.assertEqual(calls, [])
+        self.assertEqual(backend.set_volume(48, 50), (False, bar_audio.MISSING_WPCT))
+        self.assertEqual(backend.set_default(48), (False, bar_audio.MISSING_WPCT))
+        self.assertEqual(backend.change_default("mute"), (False, bar_audio.MISSING_WPCT))
+        self.assertEqual(bar_audio.state_message(state),
+                         (bar_audio.MISSING_WPCT, "error"))
+
+    def test_pipewire_not_reachable(self):
+        outputs = {("wpctl", "status"): (1, "", "Failed to connect to PipeWire\n")}
+        backend, _ = self._backend(outputs, tools=("wpctl",))
+        state = backend.read_state()
+        self.assertFalse(state.available)
+        self.assertIn("PipeWire", state.error)
+        self.assertNotIn("Traceback", state.error)
+        self.assertEqual(bar_audio.state_message(state)[1], "error")
+
+    def test_no_sink_state_message(self):
+        only_sources = """
+Audio
+ ├─ Sinks:
+ ├─ Sources:
+ │  *   50. Built-in Audio Analog Stereo        [vol: 1.00]
+"""
+        outputs = self._status_outputs(status=only_sources,
+                                       volumes={50: "Volume: 1.00\n"})
+        outputs[("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")] = (
+            1, "", "Error: No such device '@DEFAULT_AUDIO_SINK@'\n")
+        backend, _ = self._backend(outputs)
+        state = backend.read_state()
+        self.assertTrue(state.available)
+        self.assertEqual(state.sinks, [])
+        text, level = bar_audio.state_message(state)
+        self.assertIn("No output device found", text)
+        self.assertEqual(level, "warn")
+        ok, message = backend.change_default("mute")
+        self.assertFalse(ok)
+        self.assertIn("No such device", message)
+
+    def test_pactl_json_fallback(self):
+        sinks_json = json.dumps([{
+            "index": 10, "name": "alsa_output.pci",
+            "description": "Built-in Audio Analog Stereo", "mute": True,
+            "volume": {"front-left": {"value_percent": "40%", "value": 26214},
+                       "front-right": {"value_percent": "40%", "value": 26214}},
+            "properties": {"object.id": "48"},
+        }])
+        sources_json = json.dumps([{
+            "index": 11, "name": "alsa_input.pci",
+            "description": "Built-in Audio Microphone", "mute": False,
+            "volume": {"mono": {"value_percent": "75%", "value": 49152}},
+            "properties": {"object.id": "50"},
+        }])
+        info_json = json.dumps({"default_sink_name": "alsa_output.pci",
+                                "default_source_name": "alsa_input.pci"})
+        outputs = {
+            ("wpctl", "status"): (1, "", "wpctl: command failed\n"),
+            ("pactl", "-f", "json", "list", "sinks"): (0, sinks_json, ""),
+            ("pactl", "-f", "json", "list", "sources"): (0, sources_json, ""),
+            ("pactl", "-f", "json", "info"): (0, info_json, ""),
+        }
+        backend, _ = self._backend(outputs)
+        state = backend.read_state()
+        self.assertTrue(state.available)
+        sink = state.default_sink()
+        self.assertEqual((sink.node_id, sink.name, sink.percent, sink.muted),
+                         (48, "Built-in Audio Analog Stereo", 40, True))
+        self.assertTrue(sink.default)
+        source = state.default_source()
+        self.assertEqual((source.node_id, source.percent, source.muted), (50, 75, False))
+        self.assertTrue(source.default)
+
+    def test_device_disappears_during_change(self):
+        outputs = self._status_outputs(volumes={48: "Volume: 0.50\n"})
+        outputs[("wpctl", "set-volume", "48", "60%")] = (1, "", "Error: Object 48 not found\n")
+        outputs[("wpctl", "set-default", "48")] = (1, "", "Error: Object 48 not found\n")
+        outputs_after = {
+            ("wpctl", "status"): (0, "Audio\n ├─ Sinks:\n ├─ Sources:\n", ""),
+        }
+        backend, _ = self._backend(outputs)
+        ok, message = backend.set_volume(48, 60)
+        self.assertFalse(ok)
+        self.assertEqual(message, "Object 48 not found")
+        ok, message = backend.set_default(48)
+        self.assertFalse(ok)
+        self.assertIn("not found", message)
+        backend._run = lambda args, timeout=3.0: outputs_after.get(tuple(args), (0, "", ""))
+        state = backend.read_state()
+        self.assertTrue(state.available)
+        self.assertIsNone(state.default_sink())
+        self.assertEqual(bar_audio.state_message(state)[1], "warn")
+
+    def test_media_key_actions(self):
+        outputs = self._status_outputs(volumes={"@DEFAULT_AUDIO_SINK@": "Volume: 0.45\n",
+                                                "@DEFAULT_AUDIO_SOURCE@": "Volume: 0.80\n"})
+        outputs[("wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+")] = (0, "", "")
+        outputs[("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-")] = (0, "", "")
+        outputs[("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")] = (0, "", "")
+        outputs[("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle")] = (0, "", "")
+        backend, calls = self._backend(outputs)
+        self.assertEqual(backend.change_default("up"), (True, "Volume 45%"))
+        self.assertIn(["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"], calls)
+        self.assertEqual(backend.change_default("down"), (True, "Volume 45%"))
+        self.assertIn(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"], calls)
+        self.assertEqual(backend.change_default("mute"), (True, "Unmuted · 45%"))
+        self.assertEqual(backend.change_default("mic-mute"), (True, "Microphone on"))
+        outputs[("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")] = (0, "Volume: 0.45 [MUTED]\n", "")
+        outputs[("wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@")] = (0, "Volume: 0.80 [MUTED]\n", "")
+        self.assertEqual(backend.change_default("mute"), (True, "Muted · 45%"))
+        self.assertEqual(backend.change_default("mic-mute"), (True, "Microphone muted"))
+        self.assertEqual(backend.change_default("bogus"), (False, "Unknown audio action."))
+
+    def test_set_mute_and_volume_commands(self):
+        outputs = self._status_outputs(volumes={48: "Volume: 0.50\n"})
+        outputs[("wpctl", "set-mute", "48", "toggle")] = (0, "", "")
+        outputs[("wpctl", "set-volume", "48", "42%")] = (0, "", "")
+        backend, calls = self._backend(outputs)
+        self.assertEqual(backend.set_mute(48), (True, "Mute toggled."))
+        self.assertEqual(backend.set_volume(48, 42), (True, "Volume 42%"))
+        self.assertIn(["wpctl", "set-mute", "48", "toggle"], calls)
+        self.assertIn(["wpctl", "set-volume", "48", "42%"], calls)
+        self.assertEqual(bar_audio.command_step_volume(48, -10),
+                         ["wpctl", "set-volume", "48", "10%-"])
+        self.assertEqual(bar_audio.command_step_volume("@DEFAULT_AUDIO_SINK@", 5, limit=1.0),
+                         ["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"])
+
+
 class PackageConsistencyTests(unittest.TestCase):
     """Guard the package/integration wiring inside the repository checkout."""
 
@@ -790,6 +1037,12 @@ class PackageConsistencyTests(unittest.TestCase):
         layer_block = rules.split("hl.layer_rule({", 1)[1]
         self.assertRegex(layer_block, r"blur\s*=\s*true")
         self.assertRegex(layer_block, r"ignore_alpha\s*=\s*[0-9.]+")
+
+    def test_media_keys_use_bar_volume(self):
+        keybinds = (self.root / "profile/airootfs/etc/skel/.config/hypr/conf/keybinds.lua").read_text(encoding="utf-8")
+        for action in ("up", "down", "mute", "mic-mute"):
+            self.assertIn(f"angel-bar --volume {action}", keybinds)
+        self.assertNotIn("exec_cmd(\"wpctl", keybinds)
 
     def test_profile_permissions_and_settings(self):
         profiledef = (self.root / "profile/profiledef.sh").read_text(encoding="utf-8")

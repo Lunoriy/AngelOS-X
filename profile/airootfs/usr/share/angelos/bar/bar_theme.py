@@ -397,6 +397,14 @@ entry:focus {{
   color: {dim};
   font-size: 11px;
 }}
+.osd-pill {{
+  background-color: {panel};
+  border: 1px solid {border_strong};
+  border-radius: 999px;
+  padding: 2px 14px;
+  color: {fg};
+  font-weight: bold;
+}}
 .error-text {{
   color: {p.rgba(p.err, 1.0)};
 }}

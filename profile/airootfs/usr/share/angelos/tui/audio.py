@@ -9,87 +9,31 @@ from __future__ import annotations
 
 import concurrent.futures
 import curses
-import re
 import sys
 import time
-from dataclasses import dataclass
+from pathlib import Path
 
-import ui
-from system import have, run
+_TUI_DIR = Path(__file__).resolve().parent
+if str(_TUI_DIR) not in sys.path:
+    sys.path.insert(0, str(_TUI_DIR))
+_BAR_DIR = _TUI_DIR.parent / "bar"
+if str(_BAR_DIR) not in sys.path:
+    sys.path.insert(0, str(_BAR_DIR))
 
-_LINE = re.compile(r"^\s*(?:[│├└─]\s*)*(\*)?\s*(\d+)\.\s+(.*?)\s*$")
-_VOLUME = re.compile(r"\[vol:\s*([0-9.]+)\s*\]")
-_MUTED = re.compile(r"\[MUTED\]")
+import ui  # noqa: E402
+from system import have, run  # noqa: E402
 
-
-@dataclass
-class AudioNode:
-    node_id: int
-    name: str
-    kind: str
-    volume: float = 1.0
-    muted: bool = False
-    default: bool = False
-
-    @property
-    def percent(self) -> int:
-        return int(round(self.volume * 100))
-
-
-def parse_status(text: str) -> tuple[list[AudioNode], list[AudioNode], list[AudioNode]]:
-    sinks: list[AudioNode] = []
-    sources: list[AudioNode] = []
-    streams: list[AudioNode] = []
-    section = ""
-    in_audio = False
-    stream_parent = ""
-
-    for raw in text.splitlines():
-        line = raw.rstrip()
-        stripped = line.strip(" │├└─")
-        if stripped == "Audio":
-            in_audio = True
-            continue
-        if stripped in ("Video", "Settings") and in_audio:
-            break
-        if not in_audio:
-            continue
-        if stripped in ("Sinks:", "Sources:", "Streams:", "Devices:", "Filters:"):
-            section = stripped[:-1]
-            stream_parent = ""
-            continue
-        match = _LINE.match(line)
-        if not match or section not in ("Sinks", "Sources", "Streams"):
-            continue
-        star, raw_id, rest = match.group(1), match.group(2), match.group(3)
-        volume_match = _VOLUME.search(rest)
-        volume = float(volume_match.group(1)) if volume_match else 0.0
-        name = _VOLUME.sub("", rest).strip()
-        muted = bool(_MUTED.search(rest))
-        if section == "Streams":
-            if not volume_match:
-                stream_parent = name
-                continue
-            node_name = f"{stream_parent} · {name}" if stream_parent else name
-            node = AudioNode(int(raw_id), node_name, "Stream", volume, muted, False)
-            streams.append(node)
-        else:
-            if not name:
-                continue
-            if not volume_match:
-                volume = 1.0
-            node = AudioNode(int(raw_id), name, section[:-1].lower(), volume, muted, bool(star))
-            (sinks if section == "Sinks" else sources).append(node)
-    return sinks, sources, streams
+# The parsing and wpctl command builders live in the bar package so the TUI
+# and the control center share one audio implementation.
+import bar_audio  # noqa: E402
+from bar_audio import AudioNode, parse_get_volume, parse_status  # noqa: E402,F401
 
 
 def get_volume(node_id: int) -> tuple[float | None, bool | None]:
-    rc, out, _ = run(["wpctl", "get-volume", str(node_id)], timeout=2)
+    rc, out, _ = run(bar_audio.command_get_volume(node_id), timeout=2)
     if rc != 0:
         return None, None
-    match = re.search(r"Volume:\s*([0-9.]+)", out)
-    volume = float(match.group(1)) if match else None
-    return volume, "[MUTED]" in out
+    return parse_get_volume(out)
 
 
 class AudioApp:
@@ -148,7 +92,7 @@ class AudioApp:
         if not node or node.kind == "Stream":
             self.notify("Streams have no default device")
             return
-        rc, out, err = run(["wpctl", "set-default", str(node.node_id)], timeout=3)
+        rc, out, err = run(bar_audio.command_set_default(node.node_id), timeout=3)
         if rc == 0:
             self.notify(f"Default: {node.name}", 4)
         else:
@@ -159,8 +103,8 @@ class AudioApp:
         node = self.current()
         if not node:
             return
-        amount = f"{abs(int(round(delta * 100)))}%{'+' if delta > 0 else '-'}"
-        rc, out, err = run(["wpctl", "set-volume", str(node.node_id), amount], timeout=3)
+        args = bar_audio.command_step_volume(node.node_id, int(round(delta * 100)))
+        rc, out, err = run(args, timeout=3)
         if rc == 0:
             self.notify(f"Volume {node.percent}%")
         else:
@@ -171,7 +115,7 @@ class AudioApp:
         node = self.current()
         if not node:
             return
-        rc, out, err = run(["wpctl", "set-volume", str(node.node_id), f"{value:.2f}"], timeout=3)
+        rc, out, err = run(bar_audio.command_set_volume(node.node_id, round(value * 100)), timeout=3)
         if rc == 0:
             self.notify(f"Volume {int(round(value * 100))}%")
         else:
@@ -182,7 +126,7 @@ class AudioApp:
         node = self.current()
         if not node:
             return
-        rc, out, err = run(["wpctl", "set-mute", str(node.node_id), "toggle"], timeout=3)
+        rc, out, err = run(bar_audio.command_set_mute(node.node_id), timeout=3)
         if rc == 0:
             self.notify("Unmuted" if node.muted else "Muted")
         else:
