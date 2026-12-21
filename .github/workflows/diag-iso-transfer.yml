@@ -1,0 +1,61 @@
+name: diag-iso-transfer
+on:
+  push:
+    branches: [diag/iso-transfer]
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download ISO artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: angelos-x-iso
+          run-id: 50700656292
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: iso
+      - name: Split ISO
+        run: |
+          set -euo pipefail
+          ISO=$(find iso -name '*.iso' | head -n1)
+          echo "ISO=$ISO"
+          ls -l "$ISO"
+          mkdir -p transfer/parts
+          sha256sum "$ISO" > transfer/parts/sha256.txt
+          split -b 1500M -d -a 2 "$ISO" transfer/parts/part-
+          ls -lh transfer/parts
+      - name: Upload meta
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-meta
+          path: transfer/parts/sha256.txt
+          compression-level: 0
+          retention-days: 2
+      - name: Upload part 0
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-part-00
+          path: transfer/parts/part-00
+          compression-level: 0
+          retention-days: 2
+      - name: Upload part 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-part-01
+          path: transfer/parts/part-01
+          compression-level: 0
+          retention-days: 2
+      - name: Upload part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-part-02
+          path: transfer/parts/part-02
+          compression-level: 0
+          retention-days: 2
+      - name: Upload part 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-part-03
+          path: transfer/parts/part-03
+          compression-level: 0
+          retention-days: 2
