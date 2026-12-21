@@ -34,6 +34,9 @@ iproute2
 inetutils
 # gpg: angel update signature checks and pacman-key; tzdata: time zone files
 gnupg
+# Arch package signature verification and HTTPS mirror list for pacman
+archlinux-keyring
+pacman-mirrorlist
 tzdata
 git
 less

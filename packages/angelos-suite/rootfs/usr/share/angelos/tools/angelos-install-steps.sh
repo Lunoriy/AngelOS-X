@@ -467,6 +467,86 @@ update_mkinitcpio_crypto() {
   say "  mkinitcpio HOOKS: $hooks"
 }
 
+angelos_release_server() {
+  local conf=/etc/angelos/channels/stable.conf server=""
+  if [[ -r $conf ]]; then
+    server=$(sed -n 's/^CHANNEL_SERVER="\([^"]*\)"[[:space:]]*$/\1/p' "$conf" | head -n1)
+  fi
+  [[ -n $server ]] || server="https://github.com/Lunoriy/AngelOS-X/releases/download/stable"
+  printf '%s' "${server%/}"
+}
+
+angelos_release_available() {
+  # A published repository is usable only when both the database and its
+  # signature exist. A missing release (HTTP 404) or a network error returns 1.
+  local server=$1 url
+  command -v curl >/dev/null 2>&1 || return 1
+  [[ $server == https://* ]] || return 1
+  for url in "$server/angelos.db" "$server/angelos.db.sig"; do
+    curl -fsSLI --max-time 20 --output /dev/null "$url" || return 1
+  done
+  return 0
+}
+
+configure_angelos_repository() {
+  step "Configuring the AngelOS! update repository"
+  local server repo_conf pacman_conf tmp
+  server=$(angelos_release_server)
+  repo_conf="$TARGET/etc/pacman.d/angelos-repo.conf"
+  pacman_conf="$TARGET/etc/pacman.conf"
+  if (( DRY_RUN )); then
+    say "  + release check: $server/angelos.db and angelos.db.sig"
+    say "  + add [angelos] to /etc/pacman.conf only when the release exists"
+    return 0
+  fi
+  # The suite package ships /etc/pacman.d/angelos-repo.conf. Keep it only
+  # when a published, signed repository exists; otherwise pacman would try
+  # to fetch a missing database on every sync (HTTP 404).
+  if angelos_release_available "$server"; then
+    run install -Dm644 /dev/stdin "$repo_conf" <<EOF ||
+# AngelOS! repository – published release verified by angelos-install.
+SigLevel = Required DatabaseRequired
+Server = $server
+EOF
+    die_step "Could not write $repo_conf (exit $?)."
+    tmp=$(mktemp) || die_step "Could not create a temporary file for pacman.conf."
+    awk -v section="[angelos]" \
+      -v include="Include = /etc/pacman.d/angelos-repo.conf" \
+      '!done && /^\[core\]/ {
+         print section
+         print include
+         print ""
+         done = 1
+       }
+       { print }' "$pacman_conf" > "$tmp" ||
+      { rm -f "$tmp"; die_step "Could not render $pacman_conf (exit $?)."; }
+    if ! grep -Eq '^[[:space:]]*\[angelos\]' "$tmp"; then
+      rm -f "$tmp"
+      die_step "$pacman_conf has no [core] section; [angelos] was not added."
+    fi
+    run install -m 644 "$tmp" "$pacman_conf" ||
+      { rm -f "$tmp"; die_step "Could not write $pacman_conf (exit $?)."; }
+    rm -f "$tmp"
+    say "  Published repository found: $server – [angelos] configured."
+    log "Published repository found: $server"
+  else
+    run rm -f "$repo_conf" || die_step "Could not remove $repo_conf (exit $?)."
+    if grep -Eq '^[[:space:]]*\[angelos\]' "$pacman_conf"; then
+      tmp=$(mktemp) || die_step "Could not create a temporary file for pacman.conf."
+      awk '/^[[:space:]]*\[angelos\][[:space:]]*$/ { skip = 1; next }
+           /^[[:space:]]*\[/ { skip = 0 }
+           !skip { print }' "$pacman_conf" > "$tmp" ||
+        { rm -f "$tmp"; die_step "Could not render $pacman_conf (exit $?)."; }
+      run install -m 644 "$tmp" "$pacman_conf" ||
+        { rm -f "$tmp"; die_step "Could not write $pacman_conf (exit $?)."; }
+      rm -f "$tmp"
+    fi
+    say "  No published AngelOS! release at $server."
+    say "  [angelos] is not configured; pacman uses the Arch repositories."
+    log "No published AngelOS! release at $server; [angelos] omitted"
+  fi
+}
+
 configure_system() {
   step "Configuring time zone, locale, keyring and initramfs"
   local key_file=/usr/share/angelos/keys/angelos-repo.asc key_fpr=""
@@ -479,13 +559,15 @@ configure_system() {
     fi
     say "  + ln -sf /usr/share/zoneinfo/$TIMEZONE $TARGET/etc/localtime"
     say "  + arch-chroot $TARGET locale-gen"
+    say "  + arch-chroot $TARGET pacman-key --init/--populate archlinux"
     if [[ -r $key_file ]]; then
-      say "  + arch-chroot $TARGET pacman-key --init/--add/--lsign-key"
+      say "  + arch-chroot $TARGET pacman-key --add/--lsign-key"
     fi
     say "  + arch-chroot $TARGET systemd-machine-id-setup"
     say "  + arch-chroot $TARGET mkinitcpio -P"
     return 0
   fi
+  configure_angelos_repository
   if (( ENCRYPT == 1 )); then
     write_crypttab
     update_mkinitcpio_crypto "$TARGET/etc/mkinitcpio.conf"
@@ -500,13 +582,17 @@ configure_system() {
   fi
   run arch-chroot "$TARGET" locale-gen ||
     die_step "locale-gen failed (exit $?)."
+  run arch-chroot "$TARGET" pacman-key --init ||
+    die_step "pacman-key --init failed (exit $?)."
+  # Trust the Arch Linux signing keys so pacman verifies packages from
+  # [core], [extra] and [multilib]. Requires archlinux-keyring in the target.
+  run arch-chroot "$TARGET" pacman-key --populate archlinux ||
+    die_step "pacman-key --populate archlinux failed (exit $?)."
   if [[ -r $key_file ]]; then
     if command -v gpg >/dev/null 2>&1; then
       key_fpr=$(gpg --with-colons --import-options show-only --import "$key_file" 2>/dev/null |
         awk -F: '/^fpr:/ { print $10; exit }' || true)
     fi
-    run arch-chroot "$TARGET" pacman-key --init ||
-      die_step "pacman-key --init failed (exit $?)."
     run arch-chroot "$TARGET" pacman-key --add "$key_file" ||
       die_step "pacman-key --add failed (exit $?)."
     if [[ -n $key_fpr ]]; then
@@ -516,7 +602,7 @@ configure_system() {
       warn "Could not read the repository key fingerprint; key not locally signed."
     fi
   else
-    warn "Repository key missing; pacman-key was not initialised."
+    warn "AngelOS! repository key missing; key was not added to the pacman keyring."
   fi
   run arch-chroot "$TARGET" systemd-machine-id-setup ||
     die_step "systemd-machine-id-setup failed (exit $?)."
@@ -682,6 +768,7 @@ check_prerequisites() {
   [[ -r $PACKAGE_LIST ]] || die_env "Package list missing: $PACKAGE_LIST"
   [[ -r $MKINITCPIO_TEMPLATE ]] || die_env "mkinitcpio template missing: $MKINITCPIO_TEMPLATE"
   [[ -r $PACMAN_TEMPLATE ]] || die_env "pacman template missing: $PACMAN_TEMPLATE"
+  [[ -r $MIRRORLIST_TEMPLATE ]] || die_env "Arch mirror list template missing: $MIRRORLIST_TEMPLATE"
   [[ -r $PACMAN_LIVE ]] || die_env "Live pacman configuration missing: $PACMAN_LIVE"
   [[ -r /usr/share/angelos/repo/angelos-local.db.tar.zst ]] ||
     die_env "Offline repository missing in the live system – ISO incomplete."

@@ -21,6 +21,7 @@ EXTRA_CATALOG="${ANGELOS_INSTALL_EXTRA_CATALOG:-/usr/share/angelos/install/extra
 EXTRA_PICKER="/usr/local/bin/angelos-extra-packages"
 MKINITCPIO_TEMPLATE="${ANGELOS_INSTALL_MKINITCPIO_TEMPLATE:-/usr/share/angelos/install/mkinitcpio.conf}"
 PACMAN_TEMPLATE="${ANGELOS_INSTALL_PACMAN_TEMPLATE:-/usr/share/angelos/install/pacman.conf}"
+MIRRORLIST_TEMPLATE="${ANGELOS_INSTALL_MIRRORLIST:-/usr/share/angelos/install/mirrorlist}"
 PACMAN_LIVE="${ANGELOS_INSTALL_PACMAN_LIVE:-/usr/share/angelos/install/pacman-live.conf}"
 readonly LUKS_NAME="cryptroot"
 readonly LUKS_MIN_PASSPHRASE=8
@@ -485,6 +486,8 @@ EOF
     die_step "Could not write /etc/vconsole.conf (exit $?)."
   install -Dm644 "$MKINITCPIO_TEMPLATE" "$TARGET/etc/mkinitcpio.conf" ||
     die_step "Could not install the mkinitcpio configuration (exit $?)."
+  install -Dm644 "$MIRRORLIST_TEMPLATE" "$TARGET/etc/pacman.d/mirrorlist" ||
+    die_step "Could not install the Arch mirror list (exit $?)."
   install -Dm644 "$PACMAN_TEMPLATE" "$TARGET/etc/pacman.conf" ||
     die_step "Could not install the pacman configuration (exit $?)."
   printf '%s\n' "$HOSTNAME" >"$TARGET/etc/hostname" ||

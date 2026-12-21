@@ -1,0 +1,16 @@
+##
+## Arch Linux repository mirrorlist for AngelOS!
+##
+## The mirror list uses real HTTPS Arch Linux mirrors with the standard
+## $repo/os/$arch placeholders. [core], [extra] and [multilib] include this
+## file from /etc/pacman.conf.
+##
+
+## Germany
+Server = https://ftp.halifax.rwth-aachen.de/archlinux/$repo/os/$arch
+
+## Germany
+Server = https://mirror.f4st.host/archlinux/$repo/os/$arch
+
+## Worldwide (Arch Linux official mirror)
+Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch

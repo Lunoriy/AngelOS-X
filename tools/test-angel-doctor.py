@@ -167,6 +167,8 @@ def make_fixture(base: Path, *, packages: list[str] | None = None,
           "[multilib]\nInclude = /etc/pacman.d/mirrorlist\n")
     write(root / "etc/pacman.d/angelos-repo.conf",
           "SigLevel = Required DatabaseRequired\nServer = https://repo.angelos.example/$arch\n")
+    write(root / "etc/pacman.d/mirrorlist",
+          "## Germany\nServer = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n")
     write(root / "usr/share/angelos/keys/angelos-repo.asc",
           "-----BEGIN PGP PUBLIC KEY BLOCK-----\nfake\n-----END PGP PUBLIC KEY BLOCK-----\n")
     pkg_dest = root / "usr/share/angelos/install/packages"
@@ -412,6 +414,34 @@ def main() -> int:
         check("multilib missing: exit code 1 and WARN",
               res_ml.returncode == 1 and "[multilib] is not enabled" in res_ml.stdout
               and "[FAIL]" not in res_ml.stdout, res_ml.stdout[:600])
+
+        # No [angelos] section (no published release) -> clean OK, no FAIL.
+        noang_dir = base / "no-angelos"
+        root_na, home_na, bin_na = make_fixture(noang_dir / "sys")
+        write(root_na / "etc/pacman.conf",
+              "[options]\nArchitecture = auto\n\n[core]\n"
+              "Include = /etc/pacman.d/mirrorlist\n\n[extra]\n"
+              "Include = /etc/pacman.d/mirrorlist\n\n[multilib]\n"
+              "Include = /etc/pacman.d/mirrorlist\n")
+        (root_na / "etc/pacman.d/angelos-repo.conf").unlink()
+        res_na = run_doctor(root_na, home_na, bin_na)
+        check("no [angelos]: exit code 0 and no FAIL",
+              res_na.returncode == 0 and "[FAIL]" not in res_na.stdout
+              and "[WARN]" not in res_na.stdout, res_na.stdout[:900])
+        check("no [angelos]: clean hint in pacman checks",
+              "does not enable [angelos]" in res_na.stdout
+              and "[angelos] is not configured" in res_na.stdout,
+              res_na.stdout[:900])
+
+        # [multilib] without an active HTTPS mirror -> WARN.
+        nomirror_dir = base / "multilib-no-mirror"
+        root_nm, home_nm, bin_nm = make_fixture(nomirror_dir / "sys")
+        write(root_nm / "etc/pacman.d/mirrorlist", "# no servers\n")
+        res_nm = run_doctor(root_nm, home_nm, bin_nm)
+        check("multilib without mirror: WARN, not FAIL",
+              res_nm.returncode == 1 and "[FAIL]" not in res_nm.stdout
+              and "no active HTTPS Server line" in res_nm.stdout,
+              res_nm.stdout[:900])
 
         # ------------------------------------------------- WARN only (exit 1)
         warn_dir = base / "warn"

@@ -326,7 +326,6 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         "/etc/skel/.config/yazi/keymap.toml",
         "/etc/skel/.config/yazi/theme.toml",
         "/usr/share/pacman/keyrings/angelos-repo.asc",
-        "/etc/pacman.d/angelos-repo.conf",
         "/usr/local/bin/angel-files",
         "/usr/local/bin/angelos-install",
         "/usr/share/angelos/tools/angelos-install-core",
@@ -507,18 +506,140 @@ def run_target_checks(guest: Guest, vm: QemuVm, result: Result,
         result.fail("target/network",
                     "no IPv4 address or default route: " + " | ".join(net_out.splitlines()[-8:])[:300])
 
+    # ---------------- pacman repositories, mirrors, sync and install --------
+    _status, repo_out = guest.run(
+        "echo '---PACMAN-CONF---'; cat /etc/pacman.conf 2>&1; "
+        "echo '---REPO-CONF---'; if [ -e /etc/pacman.d/angelos-repo.conf ]; then "
+        "cat /etc/pacman.d/angelos-repo.conf; else echo ABSENT; fi; "
+        "echo '---MIRRORLIST---'; cat /etc/pacman.d/mirrorlist 2>&1; "
+        "echo '---KEYRING---'; pacman -Q archlinux-keyring pacman-mirrorlist 2>&1; "
+        "ls /usr/share/pacman/keyrings/ 2>&1; "
+        "echo '---GPG---'; [ -e /etc/pacman.d/gnupg/trustdb.gpg ] && echo TRUSTDB_PRESENT "
+        "|| echo TRUSTDB_MISSING", 90)
+    result.findings["Target pacman repositories"] = _lines(repo_out)
+    pacman_conf_text = repo_out.partition("---PACMAN-CONF---")[2].partition("---REPO-CONF---")[0]
+    repo_conf_text = repo_out.partition("---REPO-CONF---")[2].partition("---MIRRORLIST---")[0]
+    mirrorlist_text = repo_out.partition("---MIRRORLIST---")[2].partition("---KEYRING---")[0]
+    keyring_text = repo_out.partition("---KEYRING---")[2].partition("---GPG---")[0]
+    gpg_text = repo_out.partition("---GPG---")[2]
+    active_conf = "\n".join(line.split("#", 1)[0] for line in pacman_conf_text.splitlines())
+    active_mirrors = "\n".join(line.split("#", 1)[0] for line in mirrorlist_text.splitlines())
+    has_angelos = bool(re.search(r"^\s*\[angelos\]", active_conf, re.M))
+    missing_upstream = [
+        name for name in ("core", "extra", "multilib")
+        if not re.search(rf"^\s*\[{name}\]", active_conf, re.M)
+    ]
+    mirror_servers = re.findall(
+        r"^\s*Server\s*=\s*(https://\S+)", active_mirrors, re.M)
+    if not missing_upstream and mirror_servers:
+        result.add("PASS", "target/pacman-repos-config",
+                   "[core], [extra] and [multilib] enabled; mirrorlist has "
+                   f"{len(mirror_servers)} HTTPS server(s)")
+    else:
+        detail = []
+        if missing_upstream:
+            detail.append("missing sections: " + ", ".join(missing_upstream))
+        if not mirror_servers:
+            detail.append("mirrorlist has no active HTTPS Server")
+        result.fail("target/pacman-repos-config",
+                    "; ".join(detail) + ": " + " | ".join(_lines(mirrorlist_text)[:4])[:250])
+
+    repo_conf_absent = repo_conf_text.strip() == "ABSENT"
+    if has_angelos:
+        server_match = re.search(r"^\s*Server\s*=\s*(\S+)", repo_conf_text, re.M)
+        if not server_match:
+            result.fail("target/pacman-angelos-optional",
+                        "[angelos] is enabled, but angelos-repo.conf has no Server line")
+        else:
+            server = server_match.group(1).rstrip("/")
+            status, probe = guest.run(
+                f"curl -fsSLI --max-time 20 --output /dev/null {shlex.quote(server + '/angelos.db')} "
+                "&& echo RELEASE_REACHABLE || echo RELEASE_MISSING", 45)
+            result.findings["AngelOS! release probe"] = probe.splitlines()[-5:]
+            if status == 0 and "RELEASE_REACHABLE" in probe:
+                result.add("PASS", "target/pacman-angelos-optional",
+                           f"[angelos] configured with reachable release {server}")
+            else:
+                result.fail("target/pacman-angelos-optional",
+                            f"[angelos] is configured, but {server}/angelos.db is not reachable")
+    elif repo_conf_absent:
+        result.add("PASS", "target/pacman-angelos-optional",
+                   "no published AngelOS! release: [angelos] omitted and angelos-repo.conf absent")
+    else:
+        result.fail("target/pacman-angelos-optional",
+                    "[angelos] is not enabled in pacman.conf, but angelos-repo.conf exists")
+
+    keyring_ok = ("archlinux-keyring" in keyring_text and "pacman-mirrorlist" in keyring_text
+                  and "archlinux.gpg" in keyring_text
+                  and "TRUSTDB_PRESENT" in gpg_text)
+    if keyring_ok:
+        result.add("PASS", "target/pacman-keyring",
+                   "archlinux-keyring and pacman-mirrorlist installed; pacman keyring initialized")
+    else:
+        result.fail("target/pacman-keyring",
+                    "keyring incomplete: " + " | ".join(_lines(keyring_text)[:6])[:250]
+                    + f" gpg={gpg_text.strip()[:60]}")
+
+    for run_no in (1, 2):
+        if user_password:
+            _status, sy_out = _run_sudo(guest, "pacman -Sy --noconfirm", user_password, 300)
+        else:
+            _status, sy_out = guest.run("sudo -n pacman -Sy --noconfirm 2>&1", 300)
+        result.findings[f"pacman -Sy run {run_no}"] = sy_out.splitlines()[-40:]
+        if _status == 0 and "error" not in sy_out.lower() and re.search(
+                r"synchronizing package databases|starting full system upgrade|there is nothing to do",
+                sy_out, re.I):
+            result.add("PASS", f"target/pacman-sy-{run_no}",
+                       f"pacman -Sy run {run_no} synchronized the repository databases")
+        else:
+            result.fail(f"target/pacman-sy-{run_no}",
+                        f"pacman -Sy run {run_no} failed (status {_status}): "
+                        + " | ".join(sy_out.splitlines()[-5:])[:300])
+
     if user_password:
-        _status, sy_out = _run_sudo(guest, "pacman -Sy --noconfirm", user_password, 300)
+        _status, si_out = _run_sudo(guest, "pacman -Si nano", user_password, 120)
     else:
-        _status, sy_out = guest.run("sudo -n pacman -Sy --noconfirm 2>&1", 300)
-    result.findings["pacman -Sy"] = sy_out.splitlines()[-40:]
-    if _status == 0 and "error" not in sy_out.lower() and re.search(
-            r"synchronizing package lists|starting full system upgrade|there is nothing to do",
-            sy_out, re.I):
-        result.add("PASS", "target/pacman-sy", "pacman -Sy synchronized the repository database")
+        _status, si_out = guest.run("sudo -n pacman -Si nano 2>&1", 120)
+    result.findings["pacman -Si nano"] = si_out.splitlines()[-25:]
+    repo_line = next((line for line in si_out.splitlines()
+                      if line.lower().startswith("repository")), "")
+    if _status == 0 and re.search(r"repository\s*:\s*(core|extra)", repo_line, re.I):
+        result.add("PASS", "target/pacman-core-extra",
+                   f"nano is offered by the upstream Arch repository ({repo_line.strip()})")
     else:
-        result.fail("target/pacman-sy",
-                    f"pacman -Sy failed (status {_status}): " + " | ".join(sy_out.splitlines()[-5:])[:300])
+        result.fail("target/pacman-core-extra",
+                    "nano not found in [core]/[extra] after sync: "
+                    + " | ".join(_lines(si_out)[-5:])[:250])
+
+    # Real package download proof: remove nano, then install it again from the
+    # Arch repositories. pacman verifies the package signature with the
+    # populated Arch keyring.
+    if user_password:
+        _status, rm_out = _run_sudo(guest, "pacman -R --noconfirm nano", user_password, 180)
+    else:
+        _status, rm_out = guest.run("sudo -n pacman -R --noconfirm nano 2>&1", 180)
+    result.findings["pacman -R nano (before reinstall)"] = rm_out.splitlines()[-20:]
+    if user_password:
+        _status, nano_out = _run_sudo(
+            guest, "pacman -S --noconfirm --needed nano", user_password, 300)
+    else:
+        _status, nano_out = guest.run("sudo -n pacman -S --noconfirm --needed nano 2>&1", 300)
+    result.findings["pacman -S --noconfirm --needed nano"] = nano_out.splitlines()[-40:]
+    nano_low = nano_out.lower()
+    if _status == 0 and "error" not in nano_low and "downloading" in nano_low and \
+            "checking package integrity" in nano_low and "installing nano" in nano_low:
+        result.add("PASS", "target/pacman-install-nano",
+                   "downloaded, signature-checked and installed nano from the Arch repositories")
+    else:
+        result.fail("target/pacman-install-nano",
+                    f"nano install failed (status {_status}): "
+                    + " | ".join(nano_out.splitlines()[-6:])[:300])
+    status, nano_q = guest.run("pacman -Q nano 2>&1", 60)
+    result.findings["pacman -Q nano"] = nano_q.splitlines()[-5:]
+    if status == 0 and nano_q.strip().startswith("nano "):
+        result.add("PASS", "target/pacman-nano-present", nano_q.strip()[:120])
+    else:
+        result.fail("target/pacman-nano-present", f"nano not installed: {nano_q.strip()[:200]}")
 
     _status, doctor_out = guest.run("angel doctor 2>&1", 180)
     result.findings["angel doctor"] = doctor_out.splitlines()[-80:]
