@@ -1,0 +1,33 @@
+name: diag-iso-apply
+on:
+  push:
+    branches: [diag/iso-build]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: diag/iso-build
+          fetch-depth: 0
+      - name: Apply pending patch
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --max-time 60 https://paste.rs/2Kikh -o /tmp/pacman-fix.patch
+          echo 'a50f517e827b1f8ab022e251108a0ecec897296db49eaa74ca02e7af215c50bd  /tmp/pacman-fix.patch' | sha256sum -c -
+          git apply --check /tmp/pacman-fix.patch
+          git apply /tmp/pacman-fix.patch
+          git status --short
+      - name: Commit and push as Lunoriy
+        run: |
+          set -euo pipefail
+          git config user.name 'Lunoriy'
+          git config user.email '297418407+Lunoriy@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'nothing to commit'; exit 0; fi
+          git commit -m 'Fix pacman repositories: conditional [angelos], Arch mirrors, keyring and QEMU checks'
+          git log -1 --format='%H %an <%ae> | %cn <%ce>'
+          git push origin HEAD:diag/iso-build
