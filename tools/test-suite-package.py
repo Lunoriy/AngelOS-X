@@ -124,7 +124,10 @@ def is_suite_path(rel: str) -> bool:
         name = rest.split("/")[0]
         if name.startswith("angel"):
             return True
-        return rest == "getty@tty1.service.d/boot-video.conf"
+        return rest in (
+            "getty@tty1.service.d/boot-video.conf",
+            "systemd-firstboot.service.d/disable.conf",
+        )
     if rel == "etc/systemd/logind.conf.d/angelos-power.conf":
         return True
     if rel in (
